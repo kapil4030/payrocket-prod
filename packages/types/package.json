@@ -1,0 +1,16 @@
+{
+  "name": "@field-os/types",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Domain model for the wedge spine. Cents everywhere, ULID ids. Pure types plus a ULID generator.",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@field-os/agent": "*",
+    "@field-os/ledger": "*"
+  }
+}

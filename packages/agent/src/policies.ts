@@ -1,0 +1,122 @@
+import type { AgentAction, DomainEvent, Policy, PolicyContext, Proposal, TrustLevel } from './types.ts';
+
+let seq = 0;
+const pid = () => `prop-${Date.now().toString(36)}-${(++seq).toString(36)}`;
+
+function propose(event: DomainEvent, action: AgentAction, trust: TrustLevel, rationale: string, ctx: PolicyContext): Proposal {
+  // The owner's dial can only make the agent MORE cautious than the policy,
+  // never less: a 'human' override wins over 'auto', not the other way round.
+  const override = ctx.trustOverrides?.[action.kind];
+  const rank: Record<TrustLevel, number> = { auto: 0, draft: 1, human: 2 };
+  const effective = override && rank[override] > rank[trust] ? override : trust;
+  return { id: pid(), createdAt: ctx.now, event, action, trust: effective, rationale, status: 'pending' };
+}
+
+const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** A finished job with no invoice → draft it from what was logged. */
+export const invoiceOnCompletion: Policy = (e, ctx) => {
+  if (e.type !== 'job.completed' || e.hasInvoice || e.amount <= 0) return null;
+  return propose(e, { kind: 'draft_invoice', jobId: e.jobId, amount: e.amount }, 'draft',
+    `Job "${e.title}" is complete with ${money(e.amount)} of logged work and no invoice. Drafted from the line items — one tap to send.`, ctx);
+};
+
+/** A new unassigned job → assign the best-fit tech automatically (reversible: it's a calendar move). */
+export const autoAssign: Policy = (e, ctx) => {
+  if (e.type !== 'job.created' || e.technicianId) return null;
+  const s = ctx.suggestTechnician?.(e.jobId);
+  if (!s) return propose(e, { kind: 'notify_owner', title: 'Unassigned job needs a tech', body: `No available ${e.trade} tech found for ${e.date}.` }, 'human', 'No candidate cleared the scheduling checks.', ctx);
+  return propose(e, { kind: 'assign_job', jobId: e.jobId, technicianId: s.technicianId, technicianName: s.technicianName, reason: s.reason }, 'auto',
+    `Assigned automatically — ${s.reason}. Reassign from Dispatch if you disagree.`, ctx);
+};
+
+export const ESCALATION_DAYS = { secondReminder: 3, escalateToHuman: 4 } as const;
+
+/** Overdue invoice → escalating reminders; the owner is only looped in after two were ignored. */
+export const reminderEscalation: Policy = (e, ctx) => {
+  if (e.type !== 'invoice.overdue') return null;
+  const flag = ctx.customerFlag?.(e.customerId) ?? 'none';
+  if (flag === 'frustrated') {
+    return propose(e, { kind: 'notify_owner', title: `Overdue: ${money(e.amount)}`, body: `Invoice ${e.invoiceId} is ${e.daysOverdue} days late and this customer is flagged. Handle personally.` }, 'human',
+      'Customer is flagged — an automated nudge would cost more trust than it saves.', ctx);
+  }
+  // Escalation is paced in days, not renders: nothing happens until the
+  // previous nudge has had time to work.
+  const since = e.daysSinceLastReminder ?? Infinity;
+  if (e.remindersSent === 1 && since < ESCALATION_DAYS.secondReminder) return null;
+  if (e.remindersSent >= 2 && since < ESCALATION_DAYS.escalateToHuman) return null;
+  if (e.remindersSent === 0) {
+    return propose(e, { kind: 'send_reminder', invoiceId: e.invoiceId, channel: 'email', text: `Friendly reminder: invoice ${e.invoiceId} for ${money(e.amount)} was due ${e.daysOverdue} day${e.daysOverdue === 1 ? '' : 's'} ago. Pay online any time.` }, 'auto',
+      'First reminder on an overdue invoice is routine and reversible — sent automatically.', ctx);
+  }
+  if (e.remindersSent === 1) {
+    return propose(e, { kind: 'send_reminder', invoiceId: e.invoiceId, channel: 'sms', text: `Hi — invoice ${e.invoiceId} (${money(e.amount)}) is now ${e.daysOverdue} days past due. Reply here if something's wrong, or pay in one tap.` }, 'auto',
+      'Second reminder escalates channel (email → text). Still routine.', ctx);
+  }
+  return propose(e, { kind: 'notify_owner', title: `Two reminders ignored: ${money(e.amount)}`, body: `Invoice ${e.invoiceId} is ${e.daysOverdue} days overdue after email and text. Suggested next step: a call.` }, 'human',
+    'Two automated reminders were ignored — a person should decide what happens next.', ctx);
+};
+
+const EMERGENCY = /\b(no heat|no cooling|no ac|flood|flooding|gas smell|smell gas|sparks?|burning|leak(ing)? bad|emergency)\b/i;
+const STATUS_Q = /\b(where|when|what time|eta|on (his|her|their|the) way|running late|arriv)/i;
+const BALANCE_Q = /\b(owe|balance|how much|pay|invoice|bill)\b/i;
+const RESCHEDULE = /\b(reschedule|move|change|cancel|different (day|time)|can'?t make)\b/i;
+const COMPLAINT = /\b(unhappy|angry|terrible|worst|refund|not fixed|still broken|complain|ridiculous|unacceptable)\b/i;
+
+/** Inbound customer message → auto-answer lookups; draft the rest; complaints always human. */
+export const inboundTriage: Policy = (e, ctx) => {
+  if (e.type !== 'message.received') return null;
+  const t = e.text;
+  if (EMERGENCY.test(t)) {
+    return propose(e, { kind: 'page_oncall', reason: `Emergency keyword in customer message: "${t.slice(0, 80)}"`, threadId: e.threadId }, 'auto',
+      'Emergency keywords skip triage — speed beats routing accuracy here.', ctx);
+  }
+  if (COMPLAINT.test(t)) {
+    return propose(e, { kind: 'notify_owner', title: 'Customer message needs a person', body: t.slice(0, 200) }, 'human',
+      'Emotionally charged message — never auto-sent.', ctx);
+  }
+  if (STATUS_Q.test(t)) {
+    const appt = ctx.lookup?.nextAppointment?.(e.customerId);
+    if (appt) {
+      const first = appt.technicianName.split(' ')[0];
+      const tail = appt.etaMinutes != null ? ` ${first} is on the way — about ${appt.etaMinutes} minutes out.` : ` We'll text you when ${first} is on the way.`;
+      return propose(e, { kind: 'reply_customer', threadId: e.threadId, text: `Your appointment is ${appt.when} with ${appt.technicianName}.${tail}` }, 'auto',
+        'Pure lookup against live schedule data — zero downside if correct.', ctx);
+    }
+  }
+  if (BALANCE_Q.test(t)) {
+    const due = ctx.lookup?.balanceDue?.(e.customerId);
+    if (due) {
+      const link = due.payLink ? ` Pay online any time: ${due.payLink}` : ' You can pay online any time from your account.';
+      const text = due.amount > 0
+        ? `Your balance is ${money(due.amount)} across ${due.invoiceIds.length} invoice${due.invoiceIds.length === 1 ? '' : 's'}.${link}`
+        : `You're all paid up — no balance due. Thanks!`;
+      return propose(e, { kind: 'reply_customer', threadId: e.threadId, text }, 'auto', 'Pure lookup against the ledger — zero downside if correct.', ctx);
+    }
+  }
+  if (RESCHEDULE.test(t)) {
+    const openings = ctx.nextOpenings?.(e.customerId) ?? [];
+    const offer = openings.length ? `Here are the next openings: ${openings.join(' or ')} — reply with the one that works.` : `What day works best for you? I'll find the nearest opening.`;
+    return propose(e, { kind: 'reply_customer', threadId: e.threadId, text: `Happy to move it. ${offer}` }, 'draft',
+      'Reschedules touch the board; drafted for the dispatcher to confirm.', ctx);
+  }
+  return propose(e, { kind: 'reply_customer', threadId: e.threadId, text: `Thanks for the message — a member of the team will get back to you shortly.` }, 'draft',
+    'Intent unclear — drafted, not sent.', ctx);
+};
+
+/** Negative cash-flow projection → explain it, don't just show a number. */
+export const cashflowExplainer: Policy = (e, ctx) => {
+  if (e.type !== 'cashflow.negative') return null;
+  return propose(e, { kind: 'explain_cashflow', weekOf: e.weekOf, text: `Week of ${e.weekOf} projects ${money(e.projected)}: ${e.drivers.join('; ')}.` }, 'auto',
+    'An explanation is informational — always safe to show.', ctx);
+};
+
+/** A job running late with no status → customer gets an update without anyone tapping. */
+export const atRiskUpdate: Policy = (e, ctx) => {
+  if (e.type !== 'job.at_risk') return null;
+  if (e.minutesLate < 15) return null;
+  return propose(e, { kind: 'reply_customer', threadId: e.customerId, text: `Quick update: we're running about ${e.minutesLate} minutes behind on your appointment. Sorry for the wait — we'll text when the tech is on the way.` }, 'draft',
+    'Lateness messages are drafted — a dispatcher confirms the ETA before it goes out.', ctx);
+};
+
+export const DEFAULT_POLICIES: Policy[] = [invoiceOnCompletion, autoAssign, reminderEscalation, inboundTriage, cashflowExplainer, atRiskUpdate];

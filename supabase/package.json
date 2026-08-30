@@ -1,0 +1,15 @@
+{
+  "name": "@field-os/supabase",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Postgres schema (migrations), RLS, Edge Function contracts, and invariant tests run in-process on PGlite.",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.8",
+    "@field-os/types": "*"
+  }
+}

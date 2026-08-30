@@ -1,0 +1,88 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { decide, triage } from '../src/index.ts';
+import type { PolicyContext } from '../src/index.ts';
+
+const NOW = '2026-08-27T10:00:00';
+const ctx = (extra: Partial<PolicyContext> = {}): PolicyContext => ({ now: NOW, ...extra });
+
+test('job.completed without an invoice → draft invoice (never auto)', () => {
+  const ps = decide({ type: 'job.completed', at: NOW, jobId: 'j1', customerId: 'c1', technicianId: 't1', hasInvoice: false, amount: 340, title: 'Blower motor repair' }, ctx());
+  assert.equal(ps.length, 1);
+  assert.equal(ps[0].action.kind, 'draft_invoice');
+  assert.equal(ps[0].trust, 'draft');
+  const already = decide({ type: 'job.completed', at: NOW, jobId: 'j1', customerId: 'c1', technicianId: 't1', hasInvoice: true, amount: 340, title: 'x' }, ctx());
+  assert.equal(already.length, 0);
+});
+
+test('job.created unassigned → auto-assign when the scheduler has a candidate, human otherwise', () => {
+  const withCandidate = decide({ type: 'job.created', at: NOW, jobId: 'j2', technicianId: null, trade: 'HVAC', date: '2026-08-28' }, ctx({ suggestTechnician: () => ({ technicianId: 't3', reason: 'closest HVAC tech, 2 jobs today' }) }));
+  assert.equal(withCandidate[0].action.kind, 'assign_job');
+  assert.equal(withCandidate[0].trust, 'auto');
+  const none = decide({ type: 'job.created', at: NOW, jobId: 'j2', technicianId: null, trade: 'HVAC', date: '2026-08-28' }, ctx({ suggestTechnician: () => null }));
+  assert.equal(none[0].trust, 'human');
+});
+
+test('reminder escalation: email → text → human', () => {
+  const base = { type: 'invoice.overdue' as const, at: NOW, invoiceId: 'inv-1', customerId: 'c1', amount: 450, daysOverdue: 3, daysSinceLastReminder: null as number | null };
+  const first = decide({ ...base, remindersSent: 0 }, ctx())[0];
+  const second = decide({ ...base, remindersSent: 1, daysOverdue: 10, daysSinceLastReminder: 5 }, ctx())[0];
+  const third = decide({ ...base, remindersSent: 2, daysOverdue: 17, daysSinceLastReminder: 6 }, ctx())[0];
+  // too soon after the last nudge → nothing happens yet
+  assert.equal(decide({ ...base, remindersSent: 1, daysOverdue: 4, daysSinceLastReminder: 0 }, ctx()).length, 0);
+  assert.equal(decide({ ...base, remindersSent: 2, daysOverdue: 8, daysSinceLastReminder: 1 }, ctx()).length, 0);
+  assert.deepEqual([first.trust, second.trust, third.trust], ['auto', 'auto', 'human']);
+  assert.equal(first.action.kind === 'send_reminder' && first.action.channel, 'email');
+  assert.equal(second.action.kind === 'send_reminder' && second.action.channel, 'sms');
+  assert.equal(third.action.kind, 'notify_owner');
+});
+
+test('a flagged customer is always a human decision', () => {
+  const p = decide({ type: 'invoice.overdue', at: NOW, invoiceId: 'inv-1', customerId: 'c9', amount: 450, daysOverdue: 3, remindersSent: 0, daysSinceLastReminder: null }, ctx({ customerFlag: () => 'frustrated' }))[0];
+  assert.equal(p.trust, 'human');
+});
+
+test('inbound triage: lookups auto-answer, emergencies page, complaints go to a person, unclear drafts', () => {
+  const c = ctx({
+    lookup: {
+      nextAppointment: () => ({ when: 'today 2:00 PM', technicianName: 'Marcus', etaMinutes: 12 }),
+      balanceDue: () => ({ amount: 310, invoiceIds: ['inv-7'] }),
+    },
+  });
+  const msg = (text: string) => decide({ type: 'message.received', at: NOW, threadId: 'c1', customerId: 'c1', text }, c)[0];
+  const eta = msg("Hey where's the tech? what time is he arriving");
+  assert.equal(eta.trust, 'auto');
+  assert.match(eta.action.kind === 'reply_customer' ? eta.action.text : '', /Marcus.*12 minutes/);
+  const bal = msg('how much do I owe you?');
+  assert.equal(bal.trust, 'auto');
+  assert.match(bal.action.kind === 'reply_customer' ? bal.action.text : '', /\$310\.00/);
+  const emerg = msg('we have NO HEAT and it is freezing');
+  assert.equal(emerg.action.kind, 'page_oncall');
+  assert.equal(emerg.trust, 'auto');
+  const angry = msg('this is unacceptable, the unit is still broken and I want a refund');
+  assert.equal(angry.trust, 'human');
+  const resched = msg('can we move it to a different day?');
+  assert.equal(resched.trust, 'draft');
+  const vague = msg('hello?');
+  assert.equal(vague.trust, 'draft');
+});
+
+test("the owner's trust dial can tighten a policy but never loosen it", () => {
+  const ev = { type: 'invoice.overdue' as const, at: NOW, invoiceId: 'i', customerId: 'c', amount: 100, daysOverdue: 2, remindersSent: 0, daysSinceLastReminder: null };
+  const tightened = decide(ev, ctx({ trustOverrides: { send_reminder: 'draft' } }))[0];
+  assert.equal(tightened.trust, 'draft');
+  const complaint = decide({ type: 'message.received', at: NOW, threadId: 'c', customerId: 'c', text: 'worst service, refund me' }, ctx({ trustOverrides: { notify_owner: 'auto' } }))[0];
+  assert.equal(complaint.trust, 'human');
+});
+
+test('triage buckets proposals by trust', () => {
+  const ps = [
+    ...decide({ type: 'cashflow.negative', at: NOW, weekOf: '2026-09-07', projected: -4200, drivers: ['payroll on the 11th', '$4,200 outstanding across 3 invoices'] }, ctx()),
+    ...decide({ type: 'job.at_risk', at: NOW, jobId: 'j', customerId: 'c', minutesLate: 25 }, ctx()),
+    ...decide({ type: 'job.at_risk', at: NOW, jobId: 'j', customerId: 'c', minutesLate: 5 }, ctx()),
+  ];
+  const t = triage(ps);
+  assert.equal(t.execute.length, 1);
+  assert.equal(t.review.length, 1);
+  assert.equal(t.escalate.length, 0);
+});

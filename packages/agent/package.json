@@ -1,0 +1,12 @@
+{
+  "name": "@field-os/agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Agent spine: DomainEvent -> Policy -> Proposal{action, trust, rationale}. Pure TS, no I/O.",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  }
+}

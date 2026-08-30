@@ -1,0 +1,218 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  openingBalance,
+  invoiceIssued,
+  invoiceVoided,
+  paymentReceived,
+  payout,
+  payrollRun,
+  billPaid,
+  expenseLogged,
+  financingDraw,
+  financingRemittance,
+  balance,
+  balances,
+  cashBalance,
+  receivables,
+  outstandingFinancing,
+  techCardBalance,
+  gpv,
+  windowEndingAt,
+  historyDays,
+  netCashFlow,
+  statement,
+  financingOffer,
+  UNDERWRITING,
+} from '../src/index.ts';
+import type { LedgerEvent, PaymentMethod } from '../src/index.ts';
+
+const T0 = '2026-08-27T12:00:00.000Z';
+const daysAgo = (n: number, from = T0) => new Date(new Date(from).getTime() - n * 86_400_000).toISOString();
+
+test('every builder produces balanced postings', () => {
+  const evs: LedgerEvent[] = [
+    openingBalance(T0, 1000),
+    invoiceIssued(T0, 250.5, { invoiceId: 'i1' }),
+    invoiceVoided(T0, 250.5, { invoiceId: 'i1' }),
+    paymentReceived(T0, 99.99, 'card', { invoiceId: 'i2', customerId: 'c1' }),
+    payout(T0, 'tech-1', 400, 'card'),
+    payout(T0, 'tech-1', 400, 'bank', 7),
+    payrollRun(T0, 'tech-1', 1000, 220),
+    payrollRun(T0, 'tech-2', 1000, 0),
+    billPaid(T0, 300, { billId: 'b1' }),
+    expenseLogged(T0, 'tech-1', 45.25),
+    financingDraw(T0, 5000, { advanceId: 'a1' }),
+    financingRemittance(T0, 100, 12, { advanceId: 'a1' }),
+  ];
+  for (const e of evs) {
+    const sum = e.postings.reduce((s, p) => s + p.deltaCents, 0);
+    assert.equal(sum, 0, `${e.kind} unbalanced`);
+    assert.ok(e.amountCents >= 0);
+  }
+});
+
+test('cash balance is derived, not stored', () => {
+  const evs = [
+    openingBalance(T0, 24_500),
+    invoiceIssued(T0, 1200, { invoiceId: 'i1' }),
+    paymentReceived(T0, 1200, 'ach', { invoiceId: 'i1', customerId: 'c1' }),
+    payrollRun(T0, 'tech-1', 2000, 440), // net 1560 leaves cash
+    billPaid(T0, 350, { billId: 'b1' }),
+    payout(T0, 'tech-2', 500, 'card'), // internal move: cash → tech card
+  ];
+  assert.equal(cashBalance(evs), 24_500 + 1200 - 1560 - 350 - 500);
+  assert.equal(receivables(evs), 0);
+  assert.equal(techCardBalance(evs, 'tech-2'), 500);
+  assert.equal(balance(evs, 'business:tax_withheld'), -440);
+  const all = balances(evs);
+  assert.equal(all['business:revenue'], -1200);
+});
+
+test('money never leaks: sum of all balances is zero', () => {
+  const evs = [
+    openingBalance(T0, 10_000),
+    invoiceIssued(T0, 800, { invoiceId: 'i1' }),
+    paymentReceived(T0, 800, 'check', { invoiceId: 'i1', customerId: 'c1' }),
+    financingDraw(T0, 3000, { advanceId: 'a1' }),
+    financingRemittance(T0, 300, 36, { advanceId: 'a1' }),
+    expenseLogged(T0, 'tech-1', 20),
+  ];
+  const total = Object.values(balances(evs)).reduce((s, v) => s + v, 0);
+  assert.ok(Math.abs(total) < 1e-9);
+  assert.equal(outstandingFinancing(evs), 2700);
+});
+
+test('float-unsafe dollar amounts round-trip exactly through cents', () => {
+  const evs = [paymentReceived(T0, 0.1, 'card', {}), paymentReceived(T0, 0.2, 'card', {})];
+  assert.equal(cashBalance(evs), 0.3);
+});
+
+test('gpv splits by rail and measures concentration', () => {
+  const evs = [
+    paymentReceived(daysAgo(5), 1000, 'card', { customerId: 'a' }),
+    paymentReceived(daysAgo(10), 1000, 'check', { customerId: 'b' }),
+    paymentReceived(daysAgo(20), 2000, 'ach', { customerId: 'a' }),
+    paymentReceived(daysAgo(200), 9999, 'card', { customerId: 'z' }), // outside window
+  ];
+  const g = gpv(evs, windowEndingAt(T0, 90));
+  assert.equal(g.total, 4000);
+  assert.equal(g.byMethod.card, 1000);
+  assert.equal(g.byMethod.check, 1000);
+  assert.equal(g.digitalShare, 0.75);
+  assert.equal(g.paymentCount, 3);
+  assert.equal(g.distinctCustomers, 2);
+  assert.equal(g.topCustomerShare, 0.75);
+  assert.equal(historyDays(evs, T0), 200);
+});
+
+test('netCashFlow and statement only look at the cash account', () => {
+  const evs = [
+    openingBalance(daysAgo(100), 5000),
+    paymentReceived(daysAgo(2), 300, 'card', {}),
+    invoiceIssued(daysAgo(1), 900, {}), // no cash impact
+    billPaid(daysAgo(1), 100, {}),
+  ];
+  assert.equal(netCashFlow(evs, windowEndingAt(T0, 7)), 200);
+  const rows = statement(evs);
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].delta, -100); // newest first
+});
+
+function seedBusiness(opts: { days: number; monthly: number; digital: number; customers: number; from?: string }) {
+  const evs: LedgerEvent[] = [openingBalance(daysAgo(opts.days + 1), 20_000)];
+  const perDay = opts.monthly / 30;
+  let i = 0;
+  for (let d = opts.days; d >= 1; d--) {
+    const method: PaymentMethod = i % 100 < opts.digital * 100 ? 'card' : 'check';
+    evs.push(paymentReceived(daysAgo(d), perDay, method, { customerId: `c${i % opts.customers}` }));
+    i += 1;
+  }
+  return evs;
+}
+
+test('financing: not enough history → ineligible with a reason', () => {
+  const o = financingOffer(seedBusiness({ days: 30, monthly: 40_000, digital: 1, customers: 10 }), T0);
+  assert.equal(o.eligible, false);
+  assert.equal(o.amount, 0);
+  assert.match(o.reasons[0], /days of payment history/);
+});
+
+test('financing: healthy diversified digital business gets the best price', () => {
+  const evs = seedBusiness({ days: 200, monthly: 45_000, digital: 0.9, customers: 30 });
+  const o = financingOffer(evs, T0);
+  assert.equal(o.eligible, true);
+  // ~135k trailing-90 × 0.33 × (0.9 + 0.05) ≈ 42k, rounded down to $100
+  assert.ok(o.amount > 35_000 && o.amount < 50_000, `amount ${o.amount}`);
+  assert.equal(o.factorRate, UNDERWRITING.bestFactorRate);
+  assert.equal(o.fee, Math.round(o.amount * (o.factorRate - 1) * 100) / 100);
+  assert.ok(o.estimatedDaysToRepay > 30 && o.estimatedDaysToRepay < 400);
+  assert.ok(o.reasons.some((r) => /fully verified/.test(r)));
+});
+
+test('financing: check-heavy business gets a haircut and a worse rate', () => {
+  const digital = financingOffer(seedBusiness({ days: 200, monthly: 45_000, digital: 0.9, customers: 30 }), T0);
+  const checks = financingOffer(seedBusiness({ days: 200, monthly: 45_000, digital: 0.2, customers: 30 }), T0);
+  assert.ok(checks.amount < digital.amount);
+  assert.ok(checks.factorRate > digital.factorRate);
+  assert.ok(checks.reasons.some((r) => /half weight/.test(r)));
+});
+
+test('financing: concentration reduces the offer', () => {
+  const spread = financingOffer(seedBusiness({ days: 200, monthly: 45_000, digital: 0.9, customers: 30 }), T0);
+  const concentrated = financingOffer(seedBusiness({ days: 200, monthly: 45_000, digital: 0.9, customers: 2 }), T0);
+  assert.ok(concentrated.amount < spread.amount);
+  assert.ok(concentrated.reasons.some((r) => /one customer/.test(r)));
+});
+
+test('financing: an outstanding advance blocks a new draw, remittance re-opens it', () => {
+  const evs = seedBusiness({ days: 200, monthly: 45_000, digital: 0.9, customers: 30 });
+  const first = financingOffer(evs, T0);
+  evs.push(financingDraw(daysAgo(0.5), first.amount, { advanceId: 'a1' }, 'Advance', first.fee));
+  assert.equal(financingOffer(evs, T0).eligible, false);
+  assert.equal(outstandingFinancing(evs), Math.round((first.amount + first.fee) * 100) / 100); // payoff includes the flat fee
+  evs.push(financingRemittance(daysAgo(0.25), first.amount + first.fee, 0, { advanceId: 'a1' }));
+  assert.equal(financingOffer(evs, T0).eligible, true);
+});
+
+test('seedLedger: derived cash lands on target, offer is eligible, history is ≥ 90 days', async () => {
+  const { seedLedger } = await import('../src/seed.ts');
+  const today = '2026-08-27';
+  const invoices = Array.from({ length: 60 }, (_, i) => ({
+    id: `inv-${i}`,
+    jobId: `j-${i}`,
+    customerId: `c-${i % 12}`,
+    amount: 150 + (i % 5) * 40,
+    status: i % 4 === 0 ? 'sent' : 'paid',
+    issuedDate: `2026-08-${String(1 + (i % 26)).padStart(2, '0')}`,
+    dueDate: '2026-09-15',
+    paidVia: ['card', 'check', 'ach', 'cash'][i % 4],
+  }));
+  const evs = seedLedger({
+    today,
+    targetCash: 24_500,
+    invoices,
+    payStubs: [{ id: 'ps-1', technicianId: 't1', gross: 1309, taxWithheld: 288, createdAt: '2026-08-14T09:00:00' }],
+    bills: [{ id: 'b1', vendor: 'Insurer', amount: 900, status: 'paid', paidDate: '2026-08-10' }],
+    customerIds: Array.from({ length: 12 }, (_, i) => `c-${i}`),
+  });
+  const total = Object.values(balances(evs)).reduce((s, v) => s + v, 0);
+  assert.ok(Math.abs(total) < 1e-9, 'seed ledger is balanced');
+  assert.ok(historyDays(evs, `${today}T12:00:00`) >= 90);
+  const o = financingOffer(evs, `${today}T12:00:00`);
+  assert.equal(o.eligible, true, o.reasons.join(' / '));
+  assert.ok(o.amount >= 5_000 && o.amount <= 60_000, `amount ${o.amount}`);
+  // opening balance is the first event and is what makes cash land on target
+  assert.equal(evs[0].kind, 'opening_balance');
+  assert.ok(cashBalance(evs) >= 24_500 - 0.01);
+});
+
+test('refs carry the estimate an invoice came from, through issue and payment', () => {
+  const refs = { invoiceId: 'i1', estimateId: 'est-1', customerId: 'c1', jobId: 'j1' };
+  const issued = invoiceIssued(T0, 500, refs);
+  const paid = paymentReceived(T0, 500, 'financing', { ...refs, paymentId: 'pay-1' });
+  assert.equal(issued.refs.estimateId, 'est-1');
+  assert.equal(paid.refs.estimateId, 'est-1');
+  assert.equal(paid.refs.paymentId, 'pay-1');
+  assert.equal(receivables([issued, paid]), 0);
+});

@@ -1,0 +1,61 @@
+# Edge Functions — the three to write first
+
+No function code ships in this scaffold; a thin Hono outline would only have been glue. Each function
+imports `@field-os/ledger`, `@field-os/agent`, `@field-os/types` (pure TS, no Supabase imports — ADR-2)
+and talks to Postgres with the service role, which bypasses RLS. Nothing else writes money (ADR-3).
+
+Run locally with `supabase functions serve` after `supabase start` and `supabase db reset`
+(applies `../migrations/0001_init.sql`). `FIELD_OS_RAILS=mock` (default) must never call a vendor.
+
+## 1. `ledger-post` — the only writer of ledger rows
+
+Contract: `POST /ledger-post` (service role only; called by the other two functions and by command
+handlers, never by the app directly).
+
+```
+Request  { tenantId, idempotencyKey, event: LedgerEvent }     // built with @field-os/ledger post.ts
+Response 201 { eventId } | 200 { eventId, replayed: true } | 422 { error }
+```
+
+Behaviour: one transaction — insert `ledger_event` (refs as snake_case jsonb), insert every posting,
+commit. The deferred constraint trigger enforces sum = 0 and the payout overdraft rule at commit;
+`(tenant_id, idempotency_key)` makes retries safe — a duplicate returns the existing id, never a 500.
+Convert `amountCents`/`deltaCents` as-is; never accept dollars. Rejects any `kind` whose builder does
+not exist in `post.ts`.
+
+## 2. `agent-worker` — drains the outbox through the policies
+
+Contract: invoked by `pg_cron` every minute (or `POST /agent-worker` for a manual run). No request body.
+
+```
+loop: select from domain_event_outbox where published_at is null order by created_at limit 100 for update skip locked
+  ctx = PolicyContext built from tenant.trust_overrides + lookups (next appointment, balance due via `balances`)
+  proposals = decide(payload, ctx)                      // @field-os/agent
+  for each proposal: insert proposal(outbox_id, event, action, trust, rationale, status='pending')
+    -- unique (outbox_id, action->>'kind') makes replays idempotent (ADR-4)
+  triage(proposals): execute `auto` (side effect, then status='executed' + activity_log row),
+                     leave `draft`/`human` pending for the app's approval surface
+  set published_at = now()
+Response 200 { drained: n, proposals: m }
+```
+
+Rule 4 of CLAUDE.md: the proposal row is written *before* the side effect. Claude is called only
+inside policies for classification/drafting (docs/04); it never sets trust. Every executed proposal
+gets exactly one `activity_log` row (invariant 12) with `actor_id` = the tenant's system user.
+
+## 3. `stripe-webhook` — rail events into `payment` and the ledger
+
+Contract: `POST /stripe-webhook`, raw body, `Stripe-Signature` header verified with `STRIPE_WEBHOOK_SECRET`
+before anything is parsed. 400 on bad signature; 200 on every handled or ignored event (Stripe retries non-2xx).
+
+| Stripe event | Effect |
+|---|---|
+| `payment_intent.succeeded` | find `payment` by `(rail='stripe', rail_ref=pi.id)`; call `ledger-post` with `paymentReceived` (`cash +(c−f)`, `receivables −c`, `expenses +f`); set `payment.status='succeeded'`, `ledger_event_id`, `settled_at`; set `invoice.status='paid'`, `paid_via`, `paid_at`; write `invoice.paid` to the outbox — all in one transaction |
+| `payment_intent.payment_failed` | `payment.status='failed'` (terminal); no ledger event |
+| `transfer.paid` / `transfer.failed` (payouts) | `payout.status='settled'|'failed'`; the `payout` ledger event was posted at `sent` |
+| anything else | log and 200 |
+
+Idempotency comes from `unique (rail, rail_ref)` and the ledger idempotency key `stripe:{event.id}`; a
+replayed webhook is a no-op. Record every fixture from test mode into `supabase/tests/fixtures/` with
+secrets scrubbed (CLAUDE.md "Test strategy"). Wisetack gets its own function later with the same shape
+(`method='financing'`, `verified=true`).

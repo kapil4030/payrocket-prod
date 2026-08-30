@@ -1,0 +1,12 @@
+{
+  "name": "@field-os/ledger",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Event-sourced ledger: balanced postings, derivations, underwriting. Pure TS, no I/O.",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  }
+}

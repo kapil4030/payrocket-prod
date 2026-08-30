@@ -1,0 +1,67 @@
+/**
+ * Field OS agent spine — Notice → Decide → Act-or-handoff.
+ *
+ * Domain events are facts ("this invoice just went overdue"). Policies map an
+ * event to a proposed action with a TRUST LEVEL:
+ *   auto  — reversible and unambiguous: perform it, log it, tell the human after.
+ *   draft — do the work, but a human taps "send"/"approve".
+ *   human — never act; route to a person with context attached.
+ * The trust level is per (action, context), not per feature — the same
+ * "send reminder" is auto on the 1st reminder and draft once a customer is
+ * frustrated. Pure TypeScript; no React. Tested in tests/agent.test.ts.
+ * In production the worker persists every Proposal to the `proposal` table
+ * (supabase/migrations/0001_init.sql) before any side effect.
+ */
+
+export type DomainEvent =
+  | { type: 'job.completed'; at: string; jobId: string; customerId: string; technicianId: string | null; hasInvoice: boolean; amount: number; title: string }
+  | { type: 'job.created'; at: string; jobId: string; technicianId: string | null; trade: string; date: string; address?: string; title?: string; startTime?: string; endTime?: string }
+  | { type: 'invoice.overdue'; at: string; invoiceId: string; customerId: string; amount: number; daysOverdue: number; remindersSent: number; daysSinceLastReminder: number | null }
+  | { type: 'invoice.paid'; at: string; invoiceId: string; customerId: string; amount: number; method: string }
+  | { type: 'message.received'; at: string; threadId: string; customerId: string; text: string }
+  | { type: 'cashflow.negative'; at: string; weekOf: string; projected: number; drivers: string[] }
+  | { type: 'job.at_risk'; at: string; jobId: string; customerId: string; minutesLate: number };
+
+export type TrustLevel = 'auto' | 'draft' | 'human';
+
+/** What the agent proposes to do. Each kind maps to one app action the UI can execute. */
+export type AgentAction =
+  | { kind: 'assign_job'; jobId: string; technicianId: string; technicianName?: string; reason: string }
+  | { kind: 'draft_invoice'; jobId: string; amount: number }
+  | { kind: 'draft_estimate'; jobId: string; customerId: string }
+  | { kind: 'send_reminder'; invoiceId: string; channel: 'sms' | 'email' | 'call'; text: string }
+  | { kind: 'reply_customer'; threadId: string; text: string }
+  | { kind: 'notify_owner'; title: string; body: string }
+  | { kind: 'page_oncall'; reason: string; threadId?: string }
+  | { kind: 'explain_cashflow'; weekOf: string; text: string };
+
+export interface Proposal {
+  id: string;
+  createdAt: string;
+  event: DomainEvent;
+  action: AgentAction;
+  trust: TrustLevel;
+  /** why this trust level — shown to the human, logged either way */
+  rationale: string;
+  status: 'pending' | 'executed' | 'approved' | 'dismissed';
+}
+
+/** What a policy may look at. Kept narrow so policies stay testable. */
+export interface PolicyContext {
+  now: string;
+  /** trust the business has granted the agent, per action kind — the owner's dial */
+  trustOverrides?: Partial<Record<AgentAction['kind'], TrustLevel>>;
+  /** ranked technician suggestion for a job, if the scheduler has one */
+  suggestTechnician?: (jobId: string) => { technicianId: string; technicianName?: string; reason: string } | null;
+  /** the next two real openings for a customer's reschedule, if the board can offer any */
+  nextOpenings?: (customerId: string) => string[];
+  /** is this customer flagged (complaint, dispute, VIP)? */
+  customerFlag?: (customerId: string) => 'none' | 'frustrated' | 'vip';
+  /** lookup for auto-answers */
+  lookup?: {
+    nextAppointment?: (customerId: string) => { when: string; technicianName: string; etaMinutes?: number } | null;
+    balanceDue?: (customerId: string) => { amount: number; invoiceIds: string[]; payLink?: string } | null;
+  };
+}
+
+export type Policy = (event: DomainEvent, ctx: PolicyContext) => Proposal[] | Proposal | null;
