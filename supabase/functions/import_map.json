@@ -1,0 +1,8 @@
+{
+  "imports": {
+    "@field-os/ledger": "../../packages/ledger/src/index.ts",
+    "@field-os/agent": "../../packages/agent/src/index.ts",
+    "@field-os/types": "../../packages/types/src/index.ts",
+    "postgres": "npm:postgres@3.4.5"
+  }
+}

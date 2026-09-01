@@ -1,0 +1,541 @@
+<title>Field OS Blueprint</title>
+<meta name="description" content="The key build decisions in one place: the vendor stack, the banking-core fork, and how crews and smart scheduling work.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+  :root {
+    --bg: #E9EEF3; --surface: #FBFCFE; --surface-2: #F1F5F9;
+    --ink: #16202E; --ink-soft: #33465A; --muted: #5A6C7E; --faint: #8496A6;
+    --line: #D3DDE7; --line-soft: #E3EAF1;
+    --accent: #E1701A; --accent-ink: #B0560C; --accent-wash: #FBEADB;
+    --ok: #1C8A59; --ok-ink: #17724A; --ok-wash: #E3F2EA;
+    --fork: #B5791C; --fork-ink: #935F12; --fork-wash: #FAEED7;
+    --bad: #C0442E; --bad-ink: #A2381F; --bad-wash: #F8E4DF;
+    /* Financial-rails band — committed always-dark surface, both themes. */
+    --rail-bg: #14253A; --rail-bg-2: #1B3049; --rail-ink: #EAF1F8; --rail-muted: #9DB4CB;
+    --rail-line: #2B415C; --rail-chip: #1E344C; --rail-chip-line: #33506F;
+    --shadow: 0 1px 2px rgba(20,37,58,.05), 0 4px 14px rgba(20,37,58,.06);
+    --shadow-lift: 0 2px 6px rgba(20,37,58,.08), 0 10px 26px rgba(20,37,58,.10);
+    --radius: 14px; --radius-sm: 9px; --maxw: 1180px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0C1420; --surface: #14202D; --surface-2: #101A26;
+      --ink: #E9EFF5; --ink-soft: #C2D0DD; --muted: #93A6B8; --faint: #6E8296;
+      --line: #253545; --line-soft: #1C2B39;
+      --accent: #F0872F; --accent-ink: #F39D53; --accent-wash: #2E1E10;
+      --ok: #43B481; --ok-ink: #6FC79E; --ok-wash: #10281D;
+      --fork: #DDA43C; --fork-ink: #E7BA63; --fork-wash: #2C2210;
+      --bad: #E27158; --bad-ink: #EB8E78; --bad-wash: #2E140D;
+      --rail-bg: #0A1420; --rail-bg-2: #10202F; --rail-chip: #16283A; --rail-chip-line: #294159;
+      --shadow: 0 1px 2px rgba(0,0,0,.35), 0 4px 16px rgba(0,0,0,.4);
+      --shadow-lift: 0 2px 8px rgba(0,0,0,.45), 0 12px 30px rgba(0,0,0,.5);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0C1420; --surface: #14202D; --surface-2: #101A26;
+    --ink: #E9EFF5; --ink-soft: #C2D0DD; --muted: #93A6B8; --faint: #6E8296;
+    --line: #253545; --line-soft: #1C2B39;
+    --accent: #F0872F; --accent-ink: #F39D53; --accent-wash: #2E1E10;
+    --ok: #43B481; --ok-ink: #6FC79E; --ok-wash: #10281D;
+    --fork: #DDA43C; --fork-ink: #E7BA63; --fork-wash: #2C2210;
+    --bad: #E27158; --bad-ink: #EB8E78; --bad-wash: #2E140D;
+    --rail-bg: #0A1420; --rail-bg-2: #10202F; --rail-chip: #16283A; --rail-chip-line: #294159;
+    --shadow: 0 1px 2px rgba(0,0,0,.35), 0 4px 16px rgba(0,0,0,.4);
+    --shadow-lift: 0 2px 8px rgba(0,0,0,.45), 0 12px 30px rgba(0,0,0,.5);
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif; font-size: 15px; line-height: 1.5;
+    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  .wrap { max-width: var(--maxw); margin: 0 auto; padding: clamp(22px, 4vw, 52px) clamp(16px, 4vw, 40px) 64px; }
+
+  .eyebrow { font-family: "IBM Plex Mono", monospace; font-size: 12px; font-weight: 500; letter-spacing: .16em;
+    text-transform: uppercase; color: var(--accent-ink); display: inline-flex; align-items: center; gap: 9px; }
+  .eyebrow::before { content: ""; width: 22px; height: 2px; background: var(--accent); display: inline-block; }
+  h1 { font-family: "Archivo", sans-serif; font-weight: 800; font-size: clamp(32px, 5.4vw, 54px);
+    line-height: 1.0; letter-spacing: -.022em; margin: 14px 0 0; text-wrap: balance; }
+  .thesis { margin: 14px 0 0; max-width: 66ch; font-size: clamp(14.5px, 1.6vw, 16.5px); line-height: 1.55; color: var(--ink-soft); }
+  .thesis strong { color: var(--ink); font-weight: 600; } .thesis .amark { color: var(--accent-ink); font-weight: 600; }
+  .stamp { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; color: var(--faint); letter-spacing: .02em; margin-top: 10px; }
+
+  /* ---- Tabs ---- */
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 26px 0 0; border-bottom: 1px solid var(--line); }
+  .tab { appearance: none; border: 0; background: none; cursor: pointer; font-family: "Archivo", sans-serif;
+    font-size: 14.5px; font-weight: 600; letter-spacing: -.005em; color: var(--muted); padding: 11px 16px 13px;
+    border-bottom: 2.5px solid transparent; margin-bottom: -1px; display: inline-flex; align-items: center; gap: 8px;
+    transition: color .14s ease, border-color .14s ease; }
+  .tab .tnum { font-family: "IBM Plex Mono", monospace; font-size: 11px; color: var(--faint); }
+  .tab:hover { color: var(--ink-soft); }
+  .tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+  .tab[aria-selected="true"] .tnum { color: var(--accent-ink); }
+  .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  .panel { padding-top: 26px; }
+  .panel[hidden] { display: none !important; }
+  .lead-in { font-size: clamp(15px, 1.7vw, 17px); line-height: 1.55; color: var(--ink-soft); max-width: 72ch; margin: 0 0 22px; }
+  .lead-in strong { color: var(--ink); font-weight: 600; }
+  .lead-in .amark { color: var(--accent-ink); font-weight: 600; }
+
+  /* ---- Legend / stackhead (shared) ---- */
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 22px; }
+  .lg { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+  .lg .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .lg .dot.d { background: var(--ok); } .lg .dot.f { background: var(--fork); }
+  .lg .dot.a { background: transparent; border: 1.5px solid var(--faint); }
+  .stackhead { display: flex; align-items: baseline; gap: 12px; margin: 8px 0 12px; }
+  .stackhead h2 { font-family: "Archivo", sans-serif; font-size: 14px; font-weight: 700; letter-spacing: .04em;
+    text-transform: uppercase; margin: 0; color: var(--muted); }
+  .stackhead .rule { flex: 1; height: 1px; background: var(--line); }
+
+  /* ---- Fork callout ---- */
+  .fork { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+  .fork__head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 20px clamp(18px,3vw,26px) 4px; }
+  .fork__tag { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; font-weight: 600; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--accent-ink); background: var(--accent-wash); padding: 4px 9px; border-radius: 6px; }
+  .fork__title { font-family: "Archivo", sans-serif; font-weight: 700; font-size: clamp(18px,2.6vw,23px); letter-spacing: -.01em; margin: 0; }
+  .fork__body { padding: 6px clamp(18px,3vw,26px) 0; color: var(--ink-soft); max-width: 78ch; font-size: 14.5px; }
+  .paths { display: grid; grid-template-columns: 1fr auto 1fr; gap: 0; align-items: stretch; padding: 18px clamp(14px,3vw,22px) 20px; }
+  .path { padding: 16px 18px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--line-soft); }
+  .path h4 { margin: 0; font-family: "Archivo", sans-serif; font-size: 15px; font-weight: 700; letter-spacing: -.005em; display: flex; align-items: center; gap: 8px; }
+  .path .when { font-family: "IBM Plex Mono", monospace; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
+  .path p { margin: 9px 0 0; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
+  .path--b { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+  .path h4 .pill { font-family: "IBM Plex Mono", monospace; font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; padding: 2px 7px; border-radius: 20px; }
+  .path--a .pill { background: var(--ok-wash); color: var(--ok-ink); } .path--b .pill { background: var(--accent-wash); color: var(--accent-ink); }
+  .arrowcol { display: flex; align-items: center; justify-content: center; padding: 0 6px; }
+  .arrowcol span { font-family: "Archivo", sans-serif; font-weight: 700; font-size: 22px; color: var(--accent); }
+  .fork__foot { border-top: 1px dashed var(--line); padding: 13px clamp(18px,3vw,26px); font-size: 13px; color: var(--muted); display: flex; gap: 9px; align-items: flex-start; }
+  .fork__foot code, .inline-code { font-family: "IBM Plex Mono", monospace; font-size: 12px; background: var(--surface-2); border: 1px solid var(--line-soft); padding: 1px 6px; border-radius: 5px; color: var(--ink-soft); }
+
+  /* ---- Stack layers ---- */
+  .stack { display: flex; flex-direction: column; gap: 12px; margin-top: 20px; }
+  .layer { display: grid; grid-template-columns: 172px 1fr; gap: 4px 22px; align-items: start;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); }
+  .layer__name { font-family: "Archivo", sans-serif; font-weight: 700; font-size: 15.5px; letter-spacing: -.008em; line-height: 1.15; }
+  .layer__sub { font-family: "IBM Plex Mono", monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--faint); margin-top: 5px; }
+  .layer__chips { display: flex; flex-wrap: wrap; gap: 9px; }
+  .chip { display: flex; flex-direction: column; gap: 3px; min-width: 148px; background: var(--surface-2);
+    border: 1px solid var(--line-soft); border-radius: var(--radius-sm); padding: 9px 12px 10px; position: relative;
+    transition: transform .14s ease, box-shadow .14s ease, border-color .14s ease; }
+  .chip:hover { transform: translateY(-2px); box-shadow: var(--shadow-lift); border-color: var(--line); }
+  .chip__role { font-family: "IBM Plex Mono", monospace; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); padding-right: 12px; }
+  .chip__name { font-weight: 600; font-size: 13.5px; letter-spacing: -.006em; color: var(--ink); line-height: 1.25; padding-right: 12px; }
+  .chip__name .to { color: var(--fork-ink); font-weight: 600; } .chip__name .arr { color: var(--accent); font-weight: 700; padding: 0 2px; }
+  .chip__alt { font-size: 11px; color: var(--muted); padding-right: 12px; }
+  .chip::before { content: ""; position: absolute; top: 11px; right: 11px; width: 8px; height: 8px; border-radius: 50%; }
+  .chip--decided::before { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-wash); }
+  .chip--fork::before { background: var(--fork); box-shadow: 0 0 0 3px var(--fork-wash); }
+  .chip--add::before { background: transparent; border: 1.5px solid var(--faint); }
+  .chip--decided { border-color: color-mix(in srgb, var(--ok) 28%, var(--line-soft)); }
+  .chip--fork { border-color: color-mix(in srgb, var(--fork) 34%, var(--line-soft)); }
+  .chip--add { border-style: dashed; } .chip--later { opacity: .72; }
+  .layer--rails { background: var(--rail-bg); border-color: var(--rail-bg-2); box-shadow: 0 2px 8px rgba(0,0,0,.18), 0 14px 34px rgba(10,20,32,.24); }
+  .layer--rails .layer__name { color: var(--rail-ink); } .layer--rails .layer__sub { color: var(--rail-muted); }
+  .layer--rails .layer__flag { display: inline-block; margin-top: 9px; font-family: "IBM Plex Mono", monospace; font-size: 10px;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 20px; padding: 3px 8px; }
+  .layer--rails .chip { background: var(--rail-chip); border-color: var(--rail-chip-line); }
+  .layer--rails .chip:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--rail-chip-line)); box-shadow: 0 8px 22px rgba(0,0,0,.4); }
+  .layer--rails .chip__role { color: #7E97AE; } .layer--rails .chip__name { color: var(--rail-ink); } .layer--rails .chip__alt { color: #8AA1B6; }
+  .layer--rails .chip--fork { border-color: color-mix(in srgb, var(--fork) 42%, var(--rail-chip-line)); }
+  .layer--rails .chip--decided { border-color: color-mix(in srgb, var(--ok) 34%, var(--rail-chip-line)); }
+  .layer--rails .chip__name .to { color: var(--fork); }
+
+  /* ---- Phasing ---- */
+  .phase-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 4px; }
+  .phase { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); }
+  .phase h3 { margin: 0; font-family: "Archivo", sans-serif; font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 9px; letter-spacing: -.005em; }
+  .phase h3 .n { font-family: "IBM Plex Mono", monospace; font-size: 11px; font-weight: 600; color: var(--accent-ink); background: var(--accent-wash); width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; }
+  .phase p { margin: 11px 0 0; font-size: 13px; color: var(--muted); line-height: 1.55; } .phase p b { color: var(--ink-soft); font-weight: 600; }
+
+  /* ---- Comparison table (banking) ---- */
+  .tbl-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); background: var(--surface); }
+  table.cmp { border-collapse: collapse; width: 100%; min-width: 720px; font-size: 13.5px; }
+  table.cmp th, table.cmp td { text-align: left; padding: 12px 15px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+  table.cmp thead th { position: sticky; top: 0; background: var(--surface); font-family: "Archivo", sans-serif; font-weight: 700; font-size: 13.5px; letter-spacing: -.005em; border-bottom: 1.5px solid var(--line); }
+  table.cmp thead th .sub { display: block; font-family: "IBM Plex Mono", monospace; font-weight: 400; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); margin-top: 3px; }
+  table.cmp tbody th { font-family: "IBM Plex Mono", monospace; font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); white-space: nowrap; background: var(--surface-2); }
+  table.cmp td.pick { color: var(--ink); } table.cmp tr:last-child td, table.cmp tr:last-child th { border-bottom: 0; }
+  .tag { display: inline-block; font-family: "IBM Plex Mono", monospace; font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 20px; letter-spacing: .02em; white-space: nowrap; }
+  .tag.ok { background: var(--ok-wash); color: var(--ok-ink); } .tag.warn { background: var(--fork-wash); color: var(--fork-ink); }
+  .tag.bad { background: var(--bad-wash); color: var(--bad-ink); } .tag.neut { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line-soft); }
+  .col-rec { background: color-mix(in srgb, var(--ok) 7%, var(--surface)); }
+  .col-rec-head { border-top: 2.5px solid var(--ok) !important; }
+
+  .callout { margin-top: 20px; display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: start;
+    background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--radius); padding: 18px 20px; box-shadow: var(--shadow); }
+  .callout .mark { font-family: "Archivo", sans-serif; font-weight: 800; font-size: 13px; color: var(--accent-ink); background: var(--accent-wash); border-radius: 8px; padding: 6px 10px; white-space: nowrap; }
+  .callout h3 { margin: 0 0 6px; font-family: "Archivo", sans-serif; font-size: 16px; font-weight: 700; letter-spacing: -.008em; }
+  .callout p { margin: 0; font-size: 13.5px; color: var(--ink-soft); line-height: 1.55; } .callout p + p { margin-top: 8px; }
+  .callout strong { color: var(--ink); font-weight: 600; }
+
+  .traps { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 16px; }
+  .trap { flex: 1 1 220px; background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: var(--radius-sm); padding: 11px 13px; }
+  .trap b { display: block; font-family: "Archivo", sans-serif; font-size: 13px; font-weight: 700; margin-bottom: 3px; }
+  .trap span { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+
+  /* ---- Generic cards / grids (crews, schedule) ---- */
+  .cards2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; box-shadow: var(--shadow); }
+  .card h3 { margin: 0 0 4px; font-family: "Archivo", sans-serif; font-size: 16.5px; font-weight: 700; letter-spacing: -.01em; display: flex; align-items: center; gap: 9px; }
+  .card h3 .kn { font-family: "IBM Plex Mono", monospace; font-size: 11px; font-weight: 600; color: var(--accent-ink); background: var(--accent-wash); width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; }
+  .card .sub { font-family: "IBM Plex Mono", monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
+  .card p { font-size: 13.5px; color: var(--ink-soft); line-height: 1.55; margin: 10px 0 0; } .card p b { color: var(--ink); font-weight: 600; }
+  .card ul { margin: 10px 0 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; }
+  .card ul li { font-size: 13px; color: var(--muted); line-height: 1.45; padding-left: 18px; position: relative; }
+  .card ul li::before { content: ""; position: absolute; left: 2px; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+  .card ul li b { color: var(--ink-soft); font-weight: 600; }
+
+  /* crew diagram */
+  .crewviz { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; margin: 4px 0 4px; padding: 16px 18px; background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: var(--radius-sm); }
+  .crew-unit { display: flex; align-items: center; gap: 10px; }
+  .crew-label { font-family: "IBM Plex Mono", monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .avatars { display: flex; }
+  .av { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-family: "Archivo", sans-serif; font-weight: 700; font-size: 12.5px; color: #fff; border: 2px solid var(--surface-2); margin-left: -8px; }
+  .av:first-child { margin-left: 0; }
+  .av.lead { background: var(--accent); } .av.m1 { background: #3E6E8E; } .av.m2 { background: #6A8A5E; }
+  .av.off { background: transparent; color: var(--faint); border: 2px dashed var(--faint); }
+  .crewviz .arrowto { font-family: "Archivo", sans-serif; font-weight: 700; font-size: 20px; color: var(--accent); }
+  .crew-cap { font-size: 12.5px; color: var(--muted); }
+  .crew-cap b { color: var(--ink-soft); }
+
+  .persona-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 16px; }
+  .persona { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 13px 14px; box-shadow: var(--shadow); }
+  .persona .who { font-family: "Archivo", sans-serif; font-weight: 700; font-size: 13.5px; }
+  .persona p { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+
+  .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin-top: 6px; }
+  .flow .step { flex: 1 1 150px; background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: var(--radius-sm); padding: 12px 14px; position: relative; }
+  .flow .step .n { font-family: "IBM Plex Mono", monospace; font-size: 11px; color: var(--accent-ink); font-weight: 600; }
+  .flow .step b { display: block; font-family: "Archivo", sans-serif; font-size: 13.5px; margin: 3px 0; }
+  .flow .step span { font-size: 12px; color: var(--muted); line-height: 1.4; }
+  .flow .step .draftmark { display: inline-block; margin-top: 6px; font-family: "IBM Plex Mono", monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: .06em; padding: 2px 6px; border-radius: 12px; background: var(--fork-wash); color: var(--fork-ink); }
+
+  footer { margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12.5px; line-height: 1.6; }
+  footer code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; } footer .flag { color: var(--fork-ink); font-weight: 600; }
+  .subhead { font-family: "Archivo", sans-serif; font-size: 15px; font-weight: 700; letter-spacing: -.008em; margin: 26px 0 12px; }
+
+  @media (max-width: 760px) {
+    .layer { grid-template-columns: 1fr; gap: 12px; }
+    .paths { grid-template-columns: 1fr; } .arrowcol span { transform: rotate(90deg); }
+    .phase-grid, .cards2, .persona-strip { grid-template-columns: 1fr; }
+    .chip { min-width: 0; flex: 1 1 46%; }
+    .callout { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <span class="eyebrow">Field OS &middot; Build decisions</span>
+    <h1>Field OS Blueprint</h1>
+    <p class="thesis">
+      The key decisions in one place: the <strong>vendor stack</strong> we buy vs. build, the
+      <strong>banking-core fork</strong> everything hangs on, and how <strong>crews</strong> and
+      <span class="amark">smart scheduling</span> work. Four tabs &mdash; scan the one you need.
+    </p>
+    <div class="stamp">Reviewed 2026-08-31 &middot; US</div>
+  </header>
+
+  <div class="tabs" role="tablist" aria-label="Sections">
+    <button class="tab" role="tab" id="tab-stack" aria-controls="p-stack" aria-selected="true"><span class="tnum">01</span> Stack</button>
+    <button class="tab" role="tab" id="tab-bank" aria-controls="p-bank" aria-selected="false" tabindex="-1"><span class="tnum">02</span> Banking core</button>
+    <button class="tab" role="tab" id="tab-crew" aria-controls="p-crew" aria-selected="false" tabindex="-1"><span class="tnum">03</span> Crews</button>
+    <button class="tab" role="tab" id="tab-sched" aria-controls="p-sched" aria-selected="false" tabindex="-1"><span class="tnum">04</span> Smart schedule</button>
+  </div>
+
+  <!-- ============ TAB 1: STACK ============ -->
+  <section class="panel" id="p-stack" role="tabpanel" aria-labelledby="tab-stack" tabindex="0">
+    <p class="lead-in">Most of the stack is a commodity we <strong>buy</strong>, so engineering goes to the two things that are the product: the <strong>event-sourced money ledger</strong> and the <span class="amark">agentic layer</span>. Layered client&#8209;to&#8209;rails; each partner is decided, a fork, or still to add.</p>
+    <div class="legend">
+      <span class="lg"><span class="dot d"></span> Decided</span>
+      <span class="lg"><span class="dot f"></span> Fork &mdash; start simple <span style="color:var(--accent);font-weight:700">&rarr;</span> migrate at scale</span>
+      <span class="lg"><span class="dot a"></span> To add</span>
+    </div>
+
+    <section class="fork" aria-label="The core decision">
+      <div class="fork__head"><span class="fork__tag">The one decision</span><h3 class="fork__title">Who holds the money</h3></div>
+      <p class="fork__body">One fork reshapes the rest of the map: who holds the operating account and moves the money &mdash; the Field OS Balance, the technician card, payouts, advances. The ledger stays the source of truth either way, so it's speed now vs. margin and control later. <em>(Full comparison in the Banking core tab.)</em></p>
+      <div class="paths">
+        <div class="path path--a"><span class="when">Launch &middot; design partners</span><h4>Path A &mdash; All-Stripe <span class="pill">Now</span></h4><p>Connect + Treasury + Issuing + Capital + Tax. One integration, fastest to real money. Cedes margin; Treasury is middleware on a sponsor bank, not a bank.</p></div>
+        <div class="arrowcol" aria-hidden="true"><span>&rarr;</span></div>
+        <div class="path path--b"><span class="when">At scale &middot; margin &amp; control</span><h4>Path B &mdash; Column-core <span class="pill">Later</span></h4><p>A chartered bank that is also the API (Column) as the money core &mdash; Lithic issuing, Parafin capital, Avalara tax. Cleaner structure, better economics, higher build.</p></div>
+      </div>
+      <div class="fork__foot"><span aria-hidden="true">&#8627;</span><span>Rails live behind <code>_shared/rails.ts</code> and every rail is mockable &mdash; so A&rarr;B is a swap, not a rewrite.</span></div>
+    </section>
+
+    <div class="stack">
+      <div class="stackhead"><h2>Client</h2><span class="rule"></span></div>
+      <section class="layer">
+        <div><div class="layer__name">Apps &amp; client</div><div class="layer__sub">What techs &amp; customers touch</div></div>
+        <div class="layer__chips">
+          <div class="chip chip--decided"><span class="chip__role">Mobile</span><span class="chip__name">Expo / React Native</span></div>
+          <div class="chip chip--decided"><span class="chip__role">Build &middot; OTA</span><span class="chip__name">EAS</span></div>
+          <div class="chip chip--add"><span class="chip__role">Web app</span><span class="chip__name">Vercel</span></div>
+          <div class="chip chip--add"><span class="chip__role">Marketing site</span><span class="chip__name">Cloudflare Pages</span></div>
+          <div class="chip chip--add"><span class="chip__role">Maps &middot; routing</span><span class="chip__name">Google Maps</span><span class="chip__alt">alt &middot; Mapbox</span></div>
+        </div>
+      </section>
+      <section class="layer">
+        <div><div class="layer__name">Communications</div><div class="layer__sub">Reaching people</div></div>
+        <div class="layer__chips">
+          <div class="chip chip--decided"><span class="chip__role">SMS &middot; customers</span><span class="chip__name">Twilio</span><span class="chip__alt">alt &middot; Telnyx</span></div>
+          <div class="chip chip--decided"><span class="chip__role">Push &middot; team</span><span class="chip__name">Expo Push</span><span class="chip__alt">alt &middot; OneSignal</span></div>
+          <div class="chip chip--add"><span class="chip__role">Email &middot; transactional</span><span class="chip__name">Resend</span><span class="chip__alt">alt &middot; Postmark</span></div>
+          <div class="chip chip--add"><span class="chip__role">Masked calling</span><span class="chip__name">Twilio Voice</span></div>
+          <div class="chip chip--later chip--add"><span class="chip__role">Lifecycle</span><span class="chip__name">Customer.io / Knock</span></div>
+        </div>
+      </section>
+      <div class="stackhead"><h2>The product</h2><span class="rule"></span></div>
+      <section class="layer layer--rails">
+        <div><div class="layer__name">Financial rails</div><div class="layer__sub">Money in, money out</div><span class="layer__flag">Our differentiator</span></div>
+        <div class="layer__chips">
+          <div class="chip chip--decided"><span class="chip__role">Processing</span><span class="chip__name">Stripe Connect</span><span class="chip__alt">alt &middot; Finix</span></div>
+          <div class="chip chip--fork"><span class="chip__role">Banking core</span><span class="chip__name">Stripe Treasury <span class="arr">&rarr;</span> <span class="to">Column</span></span></div>
+          <div class="chip chip--fork"><span class="chip__role">Card issuing</span><span class="chip__name">Stripe Issuing <span class="arr">&rarr;</span> <span class="to">Lithic</span></span></div>
+          <div class="chip chip--add"><span class="chip__role">Instant payout</span><span class="chip__name">Stripe Instant + RTP/FedNow</span></div>
+          <div class="chip chip--decided"><span class="chip__role">Pay over time</span><span class="chip__name">Wisetack</span><span class="chip__alt">+ Sunbit 2nd-look</span></div>
+          <div class="chip chip--fork"><span class="chip__role">Working capital</span><span class="chip__name">Stripe Capital <span class="arr">&rarr;</span> <span class="to">Parafin</span></span></div>
+          <div class="chip chip--add"><span class="chip__role">Bank linking</span><span class="chip__name">Plaid</span><span class="chip__alt">alt &middot; MX</span></div>
+          <div class="chip chip--fork"><span class="chip__role">Sales tax</span><span class="chip__name">Stripe Tax <span class="arr">&rarr;</span> <span class="to">Avalara</span></span></div>
+          <div class="chip chip--add"><span class="chip__role">Embedded payroll</span><span class="chip__name">Check</span><span class="chip__alt">alt &middot; Gusto Embedded</span></div>
+        </div>
+      </section>
+      <section class="layer">
+        <div><div class="layer__name">Agentic core</div><div class="layer__sub">Also the product</div></div>
+        <div class="layer__chips">
+          <div class="chip chip--decided"><span class="chip__role">LLM &middot; agent layer</span><span class="chip__name">Anthropic Claude</span><span class="chip__alt">fallback &middot; OpenAI</span></div>
+          <div class="chip chip--add"><span class="chip__role">RAG &middot; vectors</span><span class="chip__name">pgvector (in Supabase)</span></div>
+        </div>
+      </section>
+      <div class="stackhead"><h2>Foundation</h2><span class="rule"></span></div>
+      <section class="layer">
+        <div><div class="layer__name">Platform &amp; hosting</div><div class="layer__sub">Where it runs</div></div>
+        <div class="layer__chips">
+          <div class="chip chip--decided"><span class="chip__role">DB &middot; auth &middot; functions</span><span class="chip__name">Supabase</span></div>
+          <div class="chip chip--add"><span class="chip__role">Object storage</span><span class="chip__name">Cloudflare R2</span><span class="chip__alt">$0 egress</span></div>
+          <div class="chip chip--add"><span class="chip__role">CDN &middot; DNS &middot; WAF</span><span class="chip__name">Cloudflare</span></div>
+          <div class="chip chip--add"><span class="chip__role">Secrets</span><span class="chip__name">Doppler</span></div>
+        </div>
+      </section>
+      <section class="layer">
+        <div><div class="layer__name">Data &amp; analytics</div><div class="layer__sub">Seeing what happens</div></div>
+        <div class="layer__chips">
+          <div class="chip chip--add"><span class="chip__role">Product analytics</span><span class="chip__name">PostHog</span><span class="chip__alt">replay &middot; flags</span></div>
+          <div class="chip chip--add"><span class="chip__role">Errors &middot; APM</span><span class="chip__name">Sentry</span><span class="chip__alt">+ Axiom later</span></div>
+        </div>
+      </section>
+      <section class="layer">
+        <div><div class="layer__name">Identity, risk &amp; compliance</div><div class="layer__sub">Gate to financial services</div></div>
+        <div class="layer__chips">
+          <div class="chip chip--add"><span class="chip__role">KYC &middot; owners</span><span class="chip__name">Persona</span></div>
+          <div class="chip chip--add"><span class="chip__role">KYB &middot; businesses</span><span class="chip__name">Middesk</span></div>
+          <div class="chip chip--add"><span class="chip__role">SOC 2</span><span class="chip__name">Vanta</span><span class="chip__alt">start early</span></div>
+          <div class="chip chip--add"><span class="chip__role">Internal admin</span><span class="chip__name">Retool</span><span class="chip__alt">&rarr; custom later</span></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="stackhead" style="margin-top:26px"><h2>When we wire each thing</h2><span class="rule"></span></div>
+    <div class="phase-grid">
+      <div class="phase"><h3><span class="n">1</span> Now</h3><p><b>Run real money for a handful of partners.</b> Stripe stack, Wisetack, Plaid, Stripe Tax, Twilio SMS, Expo Push, Resend, Supabase, EAS, Sentry, PostHog.</p></div>
+      <div class="phase"><h3><span class="n">2</span> Before scale</h3><p><b>Long-lead items &mdash; start now.</b> SOC 2 (Vanta) and A2P 10DLC registration both take weeks-to-months. Add Persona + Middesk when real businesses onboard.</p></div>
+      <div class="phase"><h3><span class="n">3</span> At scale</h3><p><b>Margin &amp; control.</b> Migrate the money core to Column + Lithic + Parafin + Avalara; evaluate Finix; Telnyx if SMS spend is material.</p></div>
+    </div>
+  </section>
+
+  <!-- ============ TAB 2: BANKING CORE ============ -->
+  <section class="panel" id="p-bank" role="tabpanel" aria-labelledby="tab-bank" tabindex="0" hidden>
+    <p class="lead-in"><strong>As of July 2026 the field split in two.</strong> Two of the four are now chartered banks, not middleware &mdash; Column always was, and <strong>Increase just became one</strong> (it bought a small FDIC bank). So &ldquo;migrate at scale&rdquo; is now a <span class="amark">two-bank race, not bank-vs-middleware</span>. The question that sorts them: <strong>who actually holds the money, and can a middleware ledger diverge from the bank's?</strong></p>
+
+    <div class="tbl-scroll">
+      <table class="cmp">
+        <thead>
+          <tr>
+            <th scope="col"></th>
+            <th scope="col">Stripe Treasury <span class="sub">launch pick</span></th>
+            <th scope="col" class="col-rec-head">Column <span class="sub">scale &middot; primary</span></th>
+            <th scope="col">Increase <span class="sub">co-finalist</span></th>
+            <th scope="col">Unit <span class="sub">not recommended</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Is it a bank?</th>
+            <td><span class="tag warn">No &middot; BaaS</span></td>
+            <td class="col-rec"><span class="tag ok">Yes &middot; OCC bank</span></td>
+            <td><span class="tag ok">Yes (Jul 2026)</span></td>
+            <td><span class="tag bad">No &middot; middleware</span></td></tr>
+          <tr><th scope="row">Money held at</th>
+            <td>Goldman, Citi, Fifth Third</td>
+            <td class="col-rec pick">Column N.A. (itself)</td>
+            <td>Increase Bank / partners</td>
+            <td>Thread, Piermont, Lewis &amp; Clark</td></tr>
+          <tr><th scope="row">Middleware risk</th>
+            <td><span class="tag warn">Low</span></td>
+            <td class="col-rec"><span class="tag ok">None</span></td>
+            <td><span class="tag ok">None on-charter</span></td>
+            <td><span class="tag bad">Highest (Synapse shape)</span></td></tr>
+          <tr><th scope="row">Rails</th>
+            <td>ACH, wire, instant; RTP/FedNow thinner</td>
+            <td class="col-rec pick">ACH, wire, Swift, RTP + FedNow direct</td>
+            <td>ACH, wire, RTP, FedNow, Check21</td>
+            <td>via sponsor (varies)</td></tr>
+          <tr><th scope="row">Card issuing</th>
+            <td class="pick">Stripe Issuing <span class="tag ok">already on it</span></td>
+            <td class="col-rec">Own BIN, on balance sheet</td>
+            <td>Own Visa issuing</td>
+            <td>via sponsor + processor</td></tr>
+          <tr><th scope="row">Lending / capital</th>
+            <td>Stripe Capital (turnkey)</td>
+            <td class="col-rec pick">Originate + warehouse + loan-purchase</td>
+            <td>Native; lending less documented</td>
+            <td>via sponsor programs</td></tr>
+          <tr><th scope="row">Pricing</th>
+            <td>Rev-share, quote-only</td>
+            <td class="col-rec">~$0.50/ACH, ~$5/wire + minimums</td>
+            <td>Quote-only</td>
+            <td>Platform + per-acct, quote-only</td></tr>
+          <tr><th scope="row">2026 posture</th>
+            <td><span class="tag ok">Stable</span> pruned Evolve, added Fifth Third</td>
+            <td class="col-rec"><span class="tag ok">Net winner</span> profitable, founder-owned</td>
+            <td><span class="tag warn">Strengthening</span> new, small bank</td>
+            <td><span class="tag bad">Stressed</span> &minus;15% staff; sponsor orders</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout">
+      <span class="mark">CALL</span>
+      <div>
+        <h3>Launch on Stripe &rarr; migrate to Column (Increase co-finalist)</h3>
+        <p>Launch on <strong>Stripe Treasury + Issuing</strong> &mdash; smallest delta on our existing Connect stack, and because our <strong>event-sourced ledger is the source of truth we use almost none of Stripe's ledger</strong>, which is exactly what makes the later swap clean. At scale, migrate the money core to <strong>Column</strong>: its originate + warehouse + loan-purchase lending stack is the tiebreaker for our financing ambitions. <strong>Increase</strong> is the strong co-finalist (nicest API, now a single-entity bank).</p>
+        <p><strong>Out:</strong> Unit (wrong structure post-Synapse). <strong>Not needed:</strong> Modern Treasury &mdash; it's a ledger/payment-ops layer we've largely already built.</p>
+      </div>
+    </div>
+
+    <div class="subhead">Migration is a swap &mdash; if we avoid these traps</div>
+    <div class="traps">
+      <div class="trap"><b>Card BINs don't port</b><span>Re-issue every technician card on the new bank's BIN &mdash; the heaviest cost. Dual-run reissue in waves, not a cutover.</span></div>
+      <div class="trap"><b>Account + routing change</b><span>Field OS Balances get new numbers; migrate contractor direct-deposits and ACH mandates &mdash; favor instant rails.</span></div>
+      <div class="trap"><b>Ledger stays authoritative</b><span>Never let a vendor's balances become the source of truth; treat them as reconciliation targets.</span></div>
+      <div class="trap"><b>KYC/KYB re-verify</b><span>The new bank runs its own onboarding; plan a re-KYC or a portfolio transfer with sign-off.</span></div>
+    </div>
+  </section>
+
+  <!-- ============ TAB 3: CREWS ============ -->
+  <section class="panel" id="p-crew" role="tabpanel" aria-labelledby="tab-crew" tabindex="0" hidden>
+    <p class="lead-in">Field OS assumed one technician per job. Cleaning &mdash; and plenty of trades &mdash; run <strong>crews</strong>: three go to a job together, one might be off but the team still runs, and the office has <strong>one dispatcher, sometimes two</strong>. Here's how <span class="amark">multiple people on one job</span> works.</p>
+
+    <div class="cards2">
+      <div class="card">
+        <h3><span class="kn">1</span> Crew &amp; team model</h3>
+        <span class="sub">Team of 3 &middot; one can be off</span>
+        <p>A <b>crew</b> is a saved team (&ldquo;Maria's team&rdquo;) dispatch assigns as one unit. The people who actually show up are recorded <b>per job instance</b> &mdash; so a crew of three with one on PTO just runs that day with two. The crew template is unchanged; recurring jobs pull current availability automatically.</p>
+        <div class="crewviz">
+          <div class="crew-unit">
+            <span class="crew-label">Crew A</span>
+            <div class="avatars"><span class="av lead" title="lead">MA</span><span class="av m1">LU</span><span class="av m2">SA</span></div>
+          </div>
+          <span class="arrowto" aria-hidden="true">&rarr;</span>
+          <div class="crew-unit">
+            <span class="crew-label">Today &middot; Sam off</span>
+            <div class="avatars"><span class="av lead">MA</span><span class="av m1">LU</span><span class="av off" title="off">&mdash;</span></div>
+          </div>
+          <span class="crew-cap"><b>Runs with 2.</b> No template edit.</span>
+        </div>
+      </div>
+      <div class="card">
+        <h3><span class="kn">3</span> Multiple people, one job</h3>
+        <span class="sub">Job.assignees[] &middot; lead + members</span>
+        <p>A job drops the single <span class="inline-code">technicianId</span> and gains a set of <b>assignees</b> &mdash; one <b>lead</b> (customer-facing, owns the checklist &amp; sign-off, closes the job) and N <b>members</b>. A solo job is just one assignee, so today's behavior is the simple case.</p>
+        <ul>
+          <li><b>Dispatch</b> assigns a crew in one action, not three individual assigns.</li>
+          <li><b>Everyone clocks in/out</b> individually &mdash; hours are per person.</li>
+          <li><b>1&ndash;2 dispatchers:</b> drop the single-dispatcher assumption; add a soft-lock so two don't fight over one job.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout" style="border-left-color: var(--ok);">
+      <span class="mark" style="color:var(--ok-ink);background:var(--ok-wash);">$</span>
+      <div>
+        <h3>Where the money barely changes</h3>
+        <p>The ledger already keys hours, pay, and payout by person, so a shared job just emits <strong>one timesheet per assignee</strong> instead of one. <strong>Revenue and invoicing are unchanged</strong>; <strong>instant payout is per person</strong> on their own hours. The one genuinely new policy: <strong>commission split</strong> when several people work a job &mdash; default <strong>by hours</strong>, configurable (equal / by-role), computed in the ledger.</p>
+      </div>
+    </div>
+
+    <div class="subhead">What each persona sees</div>
+    <div class="persona-strip">
+      <div class="persona"><div class="who">Dispatcher</div><p>Assigns a crew as a unit; board shows &ldquo;Crew A &middot; Maria +2&rdquo;; can drop/lend a person for the day.</p></div>
+      <div class="persona"><div class="who">Technician</div><p>&ldquo;Your jobs&rdquo; shows teammates (&ldquo;with Luis &amp; Sam&rdquo;) and who's lead; each clocks in individually.</p></div>
+      <div class="persona"><div class="who">Owner</div><p>Crews in Team &amp; Permissions; payroll &amp; utilization stay per person, rolled up per crew.</p></div>
+      <div class="persona"><div class="who">Customer</div><p>&ldquo;Your team&rdquo; replaces &ldquo;your tech&rdquo;; reminder reads &ldquo;Maria's team is on the way.&rdquo;</p></div>
+    </div>
+  </section>
+
+  <!-- ============ TAB 4: SMART SCHEDULE ============ -->
+  <section class="panel" id="p-sched" role="tabpanel" aria-labelledby="tab-sched" tabindex="0" hidden>
+    <p class="lead-in">Travel is dead time &mdash; a cleaning or HVAC business bleeds margin into windshield hours. <strong>Smart schedule</strong> proposes a week (or a compressed few days) that <span class="amark">minimizes total travel</span>, and it routes <strong>crews</strong>, not individuals &mdash; which is why crews come first.</p>
+
+    <div class="cards2">
+      <div class="card">
+        <h3><span class="kn">A</span> Cluster</h3>
+        <span class="sub">Shortest travel &middot; 1&ndash;2 week window</span>
+        <p>Given the flexible jobs in the window, assign each to a <b>day and a crew</b> and order them so geographically-near jobs land on the same route &mdash; minimizing total driving across the window while balancing crew load.</p>
+      </div>
+      <div class="card">
+        <h3><span class="kn">B</span> Compress</h3>
+        <span class="sub">Shortest travel &middot; in X days</span>
+        <p>Fit the jobs into the <b>fewest (or a set X) days</b> with the least travel &mdash; to batch a route or free up days. Surfaces what doesn't fit: <b>&ldquo;2 jobs couldn't fit in 3 days &mdash; bump to next week?&rdquo;</b></p>
+      </div>
+    </div>
+
+    <div class="subhead">How it fits &mdash; a human-approved agent draft</div>
+    <div class="flow">
+      <div class="step"><span class="n">01</span><b>Agent proposes</b><span>New <span class="inline-code">optimize_schedule</span> policy runs the route optimizer over flexible jobs + crew availability.</span></div>
+      <div class="step"><span class="n">02</span><b>Rationale attached</b><span>&ldquo;Clusters Tue/Thu &mdash; saves ~3.2 hrs of driving this week.&rdquo; Every proposal carries its reason.</span></div>
+      <div class="step"><span class="n">03</span><b>Dispatcher reviews</b><span>Sees a diff, accepts or edits. Never auto-applied.<span class="draftmark">Draft &middot; human-approved</span></span></div>
+      <div class="step"><span class="n">04</span><b>Pinned stay put</b><span>Customer-confirmed times are fixed &mdash; routed around, moved only by a person (with a Twilio notify).</span></div>
+    </div>
+
+    <div class="callout">
+      <span class="mark">ALGO</span>
+      <div>
+        <h3>Vehicle routing with time windows</h3>
+        <p>One &ldquo;vehicle&rdquo; per crew per day. Exact solutions are NP-hard, so: <strong>V1 (prototype)</strong> &mdash; a heuristic (nearest-neighbor + 2-opt) on geocoded coordinates with haversine distance; fast, deterministic, enough to show real savings. <strong>V2 (production)</strong> &mdash; a real distance-matrix API (Google Maps / Mapbox, the maps pick in the Stack tab) with live traffic and Google OR-Tools. Constraints: customer time windows, crew hours, job durations, crew&#8596;job-type match, reduced capacity when someone's off. Keep the optimizer a <strong>pure, tested function</strong> &mdash; like the ledger &mdash; so proposals are reproducible.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    Full write-ups: <code>field-os-prod/docs/06-tech-partner-map.md</code> &amp; <code>07-banking-core-comparison.md</code>, and <code>field-os/docs/15-crews-and-smart-scheduling.md</code>.
+    <span class="flag">Deal-specific / recently changed:</span> embedded-finance economics, the Wisetack&harr;LendingClub cap lift, A2P 10DLC carrier fees, and Google Maps' post-2025 SKU allotments &mdash; confirm before budgeting.
+  </footer>
+</div>
+
+<script>
+  (function () {
+    var tabs = Array.prototype.slice.call(document.querySelectorAll('[role="tab"]'));
+    function select(tab, focus) {
+      tabs.forEach(function (t) {
+        var on = t === tab;
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+        t.tabIndex = on ? 0 : -1;
+        document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+      });
+      if (focus) tab.focus();
+    }
+    tabs.forEach(function (tab, i) {
+      tab.addEventListener('click', function () { select(tab, false); });
+      tab.addEventListener('keydown', function (e) {
+        var idx = null;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') idx = (i + 1) % tabs.length;
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') idx = (i - 1 + tabs.length) % tabs.length;
+        else if (e.key === 'Home') idx = 0;
+        else if (e.key === 'End') idx = tabs.length - 1;
+        if (idx !== null) { e.preventDefault(); select(tabs[idx], true); }
+      });
+    });
+  })();
+</script>

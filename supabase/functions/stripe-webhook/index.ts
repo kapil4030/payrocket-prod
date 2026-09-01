@@ -1,0 +1,100 @@
+// `stripe-webhook` — rail events into `payment` and the ledger. Verifies the
+// Stripe signature before parsing anything, then maps the event with the pure
+// classifier in _shared/rails.ts and books it in ONE transaction (payment +
+// ledger + invoice + outbox). Idempotency: unique (rail, rail_ref) and the
+// ledger key `stripe:{event.id}` — a replay is a no-op. Returns 400 on a bad
+// signature; 200 on every handled or ignored event (Stripe retries non-2xx).
+import { sql } from '../_shared/db.ts';
+import { json } from '../_shared/http.ts';
+import { insertLedgerEvent } from '../_shared/ledger-write.ts';
+import { classifyStripeEvent, paymentReceivedPlan } from '../_shared/rails.ts';
+import { verifyStripeSignature } from '../_shared/stripe-sig.ts';
+
+const WEBHOOK_SECRET = Deno.env.get('STRIPE_WEBHOOK_SECRET') ?? '';
+
+/** Just the fields this handler reads off a Stripe event — no SDK dependency. */
+interface StripeEvent {
+  id: string;
+  type: string;
+  data?: { object?: Record<string, unknown> };
+}
+
+Deno.serve(async (req: Request): Promise<Response> => {
+  if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
+
+  const sig = req.headers.get('stripe-signature');
+  // Verify against the RAW bytes before parsing — re-serializing would change
+  // the signed payload and break the HMAC. (_shared/stripe-sig.ts, tested.)
+  const raw = await req.text();
+  const verdict = await verifyStripeSignature(raw, sig, WEBHOOK_SECRET);
+  if (!verdict.ok) {
+    console.warn('stripe-webhook rejected signature:', verdict.reason);
+    return json({ error: 'bad signature' }, 400);
+  }
+
+  let event: StripeEvent;
+  try {
+    event = JSON.parse(raw) as StripeEvent;
+  } catch {
+    return json({ error: 'invalid JSON' }, 400);
+  }
+
+  const intent = classifyStripeEvent(event);
+
+  try {
+    switch (intent.kind) {
+      case 'payment_succeeded': {
+        await sql.begin(async (tx) => {
+          const rows = await tx`
+            select id, tenant_id, invoice_id, customer_id, method, status
+            from payment where rail = 'stripe' and rail_ref = ${intent.railRef} limit 1`;
+          if (!rows.length) return; // payment intent we never recorded; ignore (200)
+          const p = rows[0] as { id: string; tenant_id: string; invoice_id: string; method: string; status: string };
+          if (p.status === 'succeeded') return; // idempotent replay
+
+          const plan = paymentReceivedPlan(intent.amountCents, intent.feeCents, p.method as 'card');
+          const { eventId } = await insertLedgerEvent(tx, {
+            tenantId: p.tenant_id,
+            idempotencyKey: `stripe:${event.id}`,
+            kind: plan.kind,
+            at: new Date().toISOString(),
+            amountCents: plan.amountCents,
+            method: plan.method,
+            memo: plan.memo,
+            refs: { invoiceId: p.invoice_id, paymentId: p.id },
+            postings: plan.postings,
+          });
+
+          await tx`update payment set status = 'succeeded', ledger_event_id = ${eventId}, settled_at = now() where id = ${p.id}`;
+          await tx`update invoice set status = 'paid', paid_via = ${p.method}, paid_at = now() where tenant_id = ${p.tenant_id} and id = ${p.invoice_id}`;
+          await tx`
+            insert into domain_event_outbox (id, tenant_id, type, payload)
+            values (${crypto.randomUUID().replace(/-/g, '').slice(0, 26).toUpperCase()}, ${p.tenant_id}, 'invoice.paid',
+                    ${tx.json({ invoice_id: p.invoice_id, amount_cents: intent.amountCents })})`;
+        });
+        break;
+      }
+      case 'payment_failed': {
+        await sql`update payment set status = 'failed' where rail = 'stripe' and rail_ref = ${intent.railRef} and status <> 'succeeded'`;
+        break;
+      }
+      case 'transfer_paid': {
+        await sql`update payout set status = 'settled' where destination is not null and id in (select id from payout where id = ${intent.railRef})`;
+        break;
+      }
+      case 'transfer_failed': {
+        await sql`update payout set status = 'failed' where id = ${intent.railRef}`;
+        break;
+      }
+      case 'ignored':
+      default:
+        break;
+    }
+  } catch (e) {
+    // Log and still 200 so Stripe does not hammer retries on a poison event;
+    // the unique constraints keep a real replay safe.
+    console.error('stripe-webhook error', event.type, e);
+  }
+
+  return json({ received: true, handled: intent.kind });
+});

@@ -1,3 +1,13 @@
+> **Status (implemented).** All three functions below are now written:
+> `ledger-post/`, `agent-worker/`, `stripe-webhook/`, sharing `_shared/` (db client,
+> the pure `rails.ts` rail→ledger mapping — unit-tested in `../tests/rails.test.ts`,
+> and `ledger-write.ts`, the single ledger insert used by both writers). `import_map.json`
+> maps the `@field-os/*` packages to source. Webhook signature verification is now a pure,
+> unit-tested helper (`_shared/stripe-sig.ts` + `../tests/stripe-sig.test.ts`); `npm run check`
+> covers the pure money-mapping, the signature trust boundary, and the 12 DB invariants.
+> Remaining before prod: standing the functions up against a live `supabase start` (Docker
+> Postgres + the pg_cron schedule that ticks `agent-worker`) and recording sandbox fixtures.
+
 # Edge Functions — the three to write first
 
 No function code ships in this scaffold; a thin Hono outline would only have been glue. Each function
@@ -47,6 +57,12 @@ gets exactly one `activity_log` row (invariant 12) with `actor_id` = the tenant'
 
 Contract: `POST /stripe-webhook`, raw body, `Stripe-Signature` header verified with `STRIPE_WEBHOOK_SECRET`
 before anything is parsed. 400 on bad signature; 200 on every handled or ignored event (Stripe retries non-2xx).
+
+Verification is a pure Web-Crypto helper (`_shared/stripe-sig.ts`, HMAC-SHA256 over `${t}.${rawBody}`, 300s
+tolerance), not the Stripe SDK — so the trust boundary in front of the money handler is unit-tested in Node
+without Deno or the SDK (`supabase/tests/stripe-sig.test.ts`: genuine accept, tampered body, wrong secret,
+stale timestamp, key rotation, malformed/missing header). The event body is `JSON.parse`d only after the raw
+bytes verify.
 
 | Stripe event | Effect |
 |---|---|
