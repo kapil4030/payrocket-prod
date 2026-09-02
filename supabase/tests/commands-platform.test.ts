@@ -15,6 +15,7 @@ import { CommandError } from '../functions/_shared/commands/context.ts';
 import { resolveActor } from '../functions/_shared/auth.ts';
 import { signJwt, verifyJwt } from '../functions/_shared/jwt.ts';
 import { COMMANDS, dispatch, statusFor } from '../functions/_shared/commands/registry.ts';
+import { COMMAND_NAMES } from '../functions/_shared/commands/contracts.ts';
 import { updateSettings } from '../functions/_shared/commands/settings.ts';
 import { assignCrew, clockIn, clockOut, createCrew, deactivateCrew, updateCrew } from '../functions/_shared/commands/jobs.ts';
 
@@ -102,6 +103,13 @@ test('registry: dispatch runs a real command end-to-end and unknown names 404', 
   assert.equal(out.name, 'Via Registry');
   await rejectsCommand(inTx((q) => dispatch('nope.nothing', ctx(q), {})), 'unknown_command');
   assert.ok(Object.keys(COMMANDS).length >= 20, 'every spine command is registered');
+});
+
+test('contracts: the typed contract map names exactly the registered commands', () => {
+  // The compiler holds COMMAND_NAMES equal to keyof CommandContracts; this
+  // holds it equal to the runtime registry, closing the loop: a command
+  // added to one side without the other fails here.
+  assert.deepEqual([...COMMAND_NAMES].sort(), Object.keys(COMMANDS).sort());
 });
 
 test('registry: error codes map to sane HTTP statuses', () => {

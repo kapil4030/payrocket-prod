@@ -1,0 +1,100 @@
+// The COMMAND CONTRACTS — one typed map from command name to its input and
+// result shapes, derived from the same modules the registry dispatches to, so
+// the map cannot drift from the behaviour without the compiler noticing.
+//
+// This file is types only (everything re-exported is erased at runtime), which
+// is what lets @field-os/client import it across the workspace boundary
+// without pulling any server code into the app bundle.
+//
+// Registry (registry.ts) is the runtime side of this contract; the test
+// commands-platform.test.ts asserts the two agree on the set of names.
+
+import type { LineItemIn } from './context.ts';
+import type { CreateCustomerInput, CustomerRow, UpdateCustomerInput } from './customers.ts';
+import type { ConvertLeadInput, ConvertLeadResult, CreateLeadInput, LeadRow } from './leads.ts';
+import type { ApproveEstimateResult, CreateEstimateInput, EstimateRow, UpdateEstimateInput } from './estimates.ts';
+import type { AssignCrewInput, CrewRow, JobRow } from './jobs.ts';
+import type { SettingsRow, UpdateSettingsInput } from './settings.ts';
+import type { InvoiceRow } from './invoices.ts';
+
+export type {
+  LineItemIn,
+  CreateCustomerInput, CustomerRow, UpdateCustomerInput,
+  ConvertLeadInput, ConvertLeadResult, CreateLeadInput, LeadRow,
+  ApproveEstimateResult, CreateEstimateInput, EstimateRow, UpdateEstimateInput,
+  AssignCrewInput, CrewRow, JobRow,
+  SettingsRow, UpdateSettingsInput,
+  InvoiceRow,
+};
+
+/** A calendar slot as the job commands take it. */
+export interface SlotIn {
+  date: string; // YYYY-MM-DD
+  startAt?: string;
+  endAt?: string;
+}
+
+/**
+ * Every command the `commands` Edge Function accepts: POST /commands/<name>
+ * with `input` as the JSON body; a 200 carries `{ ok: true, result }`.
+ * Shapes mirror the registry rows exactly (registry.ts).
+ */
+export interface CommandContracts {
+  'customer.create': { input: CreateCustomerInput; result: CustomerRow };
+  'customer.update': { input: { customerId: string; patch: UpdateCustomerInput }; result: CustomerRow };
+
+  'lead.create': { input: CreateLeadInput; result: LeadRow };
+  'lead.convert': { input: { leadId: string } & ConvertLeadInput; result: ConvertLeadResult };
+  'lead.archive': { input: { leadId: string }; result: void };
+
+  'estimate.create': { input: CreateEstimateInput; result: EstimateRow };
+  'estimate.update': { input: { estimateId: string; patch: UpdateEstimateInput }; result: EstimateRow };
+  'estimate.send': { input: { estimateId: string }; result: EstimateRow };
+  'estimate.approve': { input: { estimateId: string }; result: ApproveEstimateResult };
+  'estimate.decline': { input: { estimateId: string }; result: EstimateRow };
+
+  'crew.create': { input: { name: string; memberIds: string[]; leadId: string; color?: string }; result: CrewRow };
+  'crew.update': { input: { crewId: string; patch: { name?: string; color?: string; leadId?: string; memberIds?: string[] } }; result: CrewRow };
+  'crew.deactivate': { input: { crewId: string }; result: void };
+  'settings.update': { input: UpdateSettingsInput; result: SettingsRow };
+
+  'job.clockIn': { input: { jobId: string }; result: void };
+  'job.clockOut': { input: { jobId: string }; result: { minutes: number } };
+  'job.assignCrew': { input: { jobId: string } & AssignCrewInput; result: JobRow };
+  'job.assignTechnician': { input: { jobId: string; technicianId: string; slot?: Partial<SlotIn> }; result: JobRow };
+  'job.advance': { input: { jobId: string }; result: JobRow };
+  'job.reschedule': { input: { jobId: string; slot: SlotIn }; result: JobRow };
+
+  'invoice.createFromJob': { input: { jobId: string }; result: InvoiceRow };
+  'invoice.create': { input: { customerId: string; title: string; lineItems: LineItemIn[] }; result: InvoiceRow };
+  'invoice.send': { input: { invoiceId: string }; result: InvoiceRow };
+  'invoice.void': { input: { invoiceId: string }; result: InvoiceRow };
+}
+
+export type CommandName = keyof CommandContracts;
+
+/** Every command name, as data — the compiler holds this equal to the map's
+ * keys, and commands-platform.test.ts holds it equal to the registry's. */
+export const COMMAND_NAMES = [
+  'customer.create', 'customer.update',
+  'lead.create', 'lead.convert', 'lead.archive',
+  'estimate.create', 'estimate.update', 'estimate.send', 'estimate.approve', 'estimate.decline',
+  'crew.create', 'crew.update', 'crew.deactivate', 'settings.update',
+  'job.clockIn', 'job.clockOut', 'job.assignCrew', 'job.assignTechnician', 'job.advance', 'job.reschedule',
+  'invoice.createFromJob', 'invoice.create', 'invoice.send', 'invoice.void',
+] as const satisfies readonly CommandName[];
+
+// If a contract row exists with no entry above, this line refuses to compile.
+type _AllNamesListed = CommandName extends (typeof COMMAND_NAMES)[number] ? true : never;
+const _allNamesListed: _AllNamesListed = true;
+void _allNamesListed;
+export type CommandInput<N extends CommandName> = CommandContracts[N]['input'];
+export type CommandResult<N extends CommandName> = CommandContracts[N]['result'];
+
+/** The wire envelope the Edge Function returns (commands/index.ts). */
+export type CommandOk<N extends CommandName> = { ok: true; result: CommandResult<N> };
+export interface CommandFailure {
+  error: string;
+  /** CommandError code when the refusal came from a command; absent on transport/auth errors. */
+  code?: string;
+}
