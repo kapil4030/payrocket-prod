@@ -24,6 +24,7 @@ export default function RootLayout() {
         <Stack.Screen name="estimate/[id]" options={{ title: 'Quote' }} />
         <Stack.Screen name="invoice/[id]" options={{ title: 'Invoice' }} />
         <Stack.Screen name="team" options={{ title: 'Team & crews' }} />
+        <Stack.Screen name="activity" options={{ title: 'Activity' }} />
       </Stack>
     </SessionProvider>
   );

@@ -2,7 +2,7 @@
  * ends at "sent" (payments return later), so this is the collect-later list. */
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useCommand, useSelect } from '@/lib/data';
 import { fmtCents } from '@/lib/money';
@@ -31,7 +31,10 @@ export default function MoneyScreen() {
   const router = useRouter();
 
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
+    <ScrollView
+      contentContainerStyle={styles.screen}
+      refreshControl={<RefreshControl refreshing={invoices.loading} onRefresh={invoices.refresh} tintColor={Colors.navy} />}
+    >
       {cmd.error ? <ErrorNote message={cmd.error} onRetry={cmd.clearError} /> : null}
       {invoices.error ? <ErrorNote message={invoices.error} onRetry={invoices.refresh} /> : null}
       {invoices.loading && invoices.rows.length === 0 ? (

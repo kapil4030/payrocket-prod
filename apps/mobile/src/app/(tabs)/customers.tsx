@@ -1,7 +1,7 @@
 /** Customers, live through RLS. Tap through for history + a new quote. */
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { CustomerRow } from '@field-os/client';
 
@@ -34,7 +34,10 @@ export default function CustomersScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
+    <ScrollView
+      contentContainerStyle={styles.screen}
+      refreshControl={<RefreshControl refreshing={customers.loading} onRefresh={customers.refresh} tintColor={Colors.navy} />}
+    >
       {cmd.error ? <ErrorNote message={cmd.error} onRetry={cmd.clearError} /> : null}
       {customers.error ? <ErrorNote message={customers.error} onRetry={customers.refresh} /> : null}
 

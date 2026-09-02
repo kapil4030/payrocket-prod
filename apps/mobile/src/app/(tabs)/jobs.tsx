@@ -5,7 +5,7 @@
  */
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useSelect } from '@/lib/data';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
@@ -86,7 +86,10 @@ export default function JobsScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
+    <ScrollView
+      contentContainerStyle={styles.screen}
+      refreshControl={<RefreshControl refreshing={jobs.loading} onRefresh={jobs.refresh} tintColor={Colors.navy} />}
+    >
       {jobs.error ? <ErrorNote message={jobs.error} onRetry={jobs.refresh} /> : null}
       {jobs.loading && jobs.rows.length === 0 ? (
         <Loading label="Loading the board…" />

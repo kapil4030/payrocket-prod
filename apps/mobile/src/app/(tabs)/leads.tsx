@@ -6,7 +6,7 @@
  */
 import Ionicons from '@expo/vector-icons/Ionicons';
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { LeadRow } from '@field-os/client';
 
@@ -42,7 +42,10 @@ export default function LeadsScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
+    <ScrollView
+      contentContainerStyle={styles.screen}
+      refreshControl={<RefreshControl refreshing={leads.loading} onRefresh={leads.refresh} tintColor={Colors.navy} />}
+    >
       <Text style={styles.intro}>Inbound requests land here. Convert one to create the customer (and quote) on the books.</Text>
 
       {cmd.error ? <ErrorNote message={cmd.error} onRetry={cmd.clearError} /> : null}

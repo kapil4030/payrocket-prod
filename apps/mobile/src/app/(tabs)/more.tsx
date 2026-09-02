@@ -142,6 +142,7 @@ export default function MoreScreen() {
           <SectionLabel>Team</SectionLabel>
           <Card>
             <Button label="People & crews" variant="secondary" onPress={() => router.push('/team')} />
+            <Button label="Activity trail" variant="ghost" onPress={() => router.push('/activity')} />
           </Card>
         </>
       )}

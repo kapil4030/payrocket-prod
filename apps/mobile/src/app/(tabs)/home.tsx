@@ -16,6 +16,9 @@ export default function HomeScreen() {
   const a = session.actor;
   const inbox = useSelect<InboxRow>('lead_inbox');
   const box = inbox.rows[0];
+  // Detector output, surfaced (0002 detectors flip these statuses daily).
+  const overdue = useSelect<{ id: string }>('invoice', 'select=id&status=eq.overdue');
+  const openQuotes = useSelect<{ id: string }>('estimate', 'select=id&status=eq.sent');
 
   async function signOut() {
     await store.signOut();
@@ -39,6 +42,22 @@ export default function HomeScreen() {
         )}
         <Button label="Open Leads" variant="secondary" onPress={() => router.push('/(tabs)/leads')} />
       </Card>
+
+      {(overdue.rows.length > 0 || openQuotes.rows.length > 0) && (
+        <Card>
+          {overdue.rows.length > 0 && (
+            <Text style={[styles.stat, { color: Colors.danger }]}>
+              <Text style={styles.statNum}>{overdue.rows.length}</Text> overdue invoice{overdue.rows.length === 1 ? '' : 's'} — worth a call today.
+            </Text>
+          )}
+          {openQuotes.rows.length > 0 && (
+            <Text style={styles.stat}>
+              <Text style={styles.statNum}>{openQuotes.rows.length}</Text> quote{openQuotes.rows.length === 1 ? '' : 's'} awaiting the customer's answer.
+            </Text>
+          )}
+          {overdue.rows.length > 0 && <Button label="Open Money" variant="ghost" onPress={() => router.push('/(tabs)/money')} />}
+        </Card>
+      )}
 
       <SectionLabel>Account</SectionLabel>
       <Card>
