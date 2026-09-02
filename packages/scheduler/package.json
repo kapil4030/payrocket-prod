@@ -1,0 +1,12 @@
+{
+  "name": "@field-os/scheduler",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Week planning: cluster-first day assignment (greedy cheapest-insertion) + per-day route ordering (nearest-neighbour + 2-opt). Pure, deterministic, distance-function injectable — the heuristic ships now, a real travel matrix swaps in later without changing the plan shape.",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  }
+}
