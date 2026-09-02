@@ -20,6 +20,8 @@ import type { ProposalRow } from './proposals.ts';
 import type { MeResult } from './me.ts';
 import type { SignupInput, SignupResult } from './signup.ts';
 import type { CreateUserInput, StaffRow } from './users.ts';
+import type { AcceptResult, InviteResult } from '../invites.ts';
+import type { ShareKind, ShareLink } from '../share.ts';
 
 export type {
   LineItemIn,
@@ -35,6 +37,11 @@ export type {
   // outside CommandContracts; the Edge wrapper special-cases it.
   SignupInput, SignupResult,
   CreateUserInput, StaffRow,
+  // Invite flow: user.invite (normal identity, carries the signing secret) and
+  // user.acceptInvite (pre-identity) live beside tenant.signup in the wrapper.
+  InviteResult, AcceptResult,
+  // share.link mints the customer-facing link (wrapper special-case, secret-bearing).
+  ShareKind, ShareLink,
 };
 
 /** A calendar slot as the job commands take it. */

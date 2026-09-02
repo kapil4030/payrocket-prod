@@ -19,6 +19,10 @@ import type {
   CommandResult,
   SignupInput,
   SignupResult,
+  InviteResult,
+  AcceptResult,
+  ShareKind,
+  ShareLink,
 } from '../../../supabase/functions/_shared/commands/contracts.ts';
 
 export type {
@@ -26,7 +30,7 @@ export type {
   // Domain shapes the app renders:
   CustomerRow, LeadRow, EstimateRow, JobRow, CrewRow, InvoiceRow, SettingsRow,
   ConvertLeadResult, ApproveEstimateResult, LineItemIn, SlotIn, ProposalRow, MeResult,
-  SignupInput, SignupResult,
+  SignupInput, SignupResult, InviteResult, AcceptResult, ShareKind, ShareLink,
 } from '../../../supabase/functions/_shared/commands/contracts.ts';
 
 /** A command refusal (4xx) or transport failure, with everything the UI needs to react. */
@@ -98,6 +102,22 @@ export class FieldOSClient {
   /** The one pre-identity command: a fresh login creates its business. */
   async signup(input: SignupInput): Promise<SignupResult> {
     return this.command('tenant.signup' as never, input as never) as Promise<SignupResult>;
+  }
+
+  /** Mint an invite code for a teammate with no login yet (owner/dispatcher). */
+  async invite(userId: string): Promise<InviteResult> {
+    return this.command('user.invite' as never, { userId } as never) as Promise<InviteResult>;
+  }
+
+  /** A fresh login redeems an invite code and becomes the invited teammate. */
+  async acceptInvite(code: string): Promise<AcceptResult> {
+    return this.command('user.acceptInvite' as never, { code } as never) as Promise<AcceptResult>;
+  }
+
+  /** Mint the customer-facing link for a quote or invoice. */
+  async shareLink(kind: ShareKind, id: string): Promise<ShareLink & { url: string }> {
+    const out = (await this.command('share.link' as never, { kind, id } as never)) as ShareLink;
+    return { ...out, url: `${this.base}/functions/v1/share/${out.code}` };
   }
 
   // ------------------------------------------------------------- reads

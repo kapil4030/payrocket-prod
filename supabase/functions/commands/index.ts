@@ -20,6 +20,8 @@ import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
 import { dispatch, statusFor } from '../_shared/commands/registry.ts';
 import { signupTenant } from '../_shared/commands/signup.ts';
+import { acceptInvite, createInvite } from '../_shared/invites.ts';
+import { createShareLink } from '../_shared/share.ts';
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
@@ -50,6 +52,33 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // an actor first.
     if (name === 'tenant.signup') {
       const result = await sql.begin(async (tx) => signupTenant(asQ(tx), sub, input as never));
+      return json({ ok: true, result }, 200);
+    }
+
+    // Invites carry the signing secret, so they live here beside signup:
+    // user.invite runs as the resolved actor; user.acceptInvite is the second
+    // pre-identity call (a fresh login redeeming its code).
+    if (name === 'user.acceptInvite') {
+      const code = (input as { code?: string })?.code ?? '';
+      const result = await sql.begin(async (tx) => acceptInvite(asQ(tx), secret, sub, code));
+      return json({ ok: true, result }, 200);
+    }
+    if (name === 'user.invite') {
+      const userId = (input as { userId?: string })?.userId ?? '';
+      const result = await sql.begin(async (tx) => {
+        const q = asQ(tx);
+        const actor = await resolveActor(q, sub);
+        return createInvite(q, secret, { tenantId: actor.tenantId, actorRole: actor.actorRole }, userId);
+      });
+      return json({ ok: true, result }, 200);
+    }
+    if (name === 'share.link') {
+      const i = input as { kind?: 'estimate' | 'invoice'; id?: string };
+      const result = await sql.begin(async (tx) => {
+        const q = asQ(tx);
+        const actor = await resolveActor(q, sub);
+        return createShareLink(q, secret, { tenantId: actor.tenantId, actorRole: actor.actorRole }, i?.kind ?? 'estimate', i?.id ?? '');
+      });
       return json({ ok: true, result }, 200);
     }
 

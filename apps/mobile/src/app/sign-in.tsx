@@ -12,8 +12,9 @@ export default function SignInScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [devToken, setDevToken] = useState('');
-  const [mode, setMode] = useState<'signin' | 'signup' | 'dev'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'join' | 'dev'>('signin');
   const [biz, setBiz] = useState({ businessName: '', ownerName: '', phone: '' });
+  const [inviteCode, setInviteCode] = useState('');
   const [busy, setBusy] = useState(false);
   const showDev = mode === 'dev';
 
@@ -26,12 +27,17 @@ export default function SignInScreen() {
         ? await store.signUpNewBusiness(email.trim(), password, {
             businessName: biz.businessName.trim(), ownerName: biz.ownerName.trim(), phone: biz.phone.trim(),
           })
-        : await store.signIn(email.trim(), password);
+        : mode === 'join'
+          ? await store.joinTeam(email.trim(), password, inviteCode.trim())
+          : await store.signIn(email.trim(), password);
     setBusy(false);
     if (ok) router.replace('/home');
   }
 
-  const signupReady = mode !== 'signup' || (biz.businessName.trim() && biz.ownerName.trim() && biz.phone.trim());
+  const signupReady =
+    mode === 'signup' ? Boolean(biz.businessName.trim() && biz.ownerName.trim() && biz.phone.trim())
+    : mode === 'join' ? inviteCode.trim().length > 0
+    : true;
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -114,18 +120,40 @@ export default function SignInScreen() {
           </>
         )}
 
+        {mode === 'join' && (
+          <>
+            <Text style={styles.label}>Invite code (your boss texted it to you)</Text>
+            <TextInput
+              value={inviteCode}
+              onChangeText={setInviteCode}
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="eyJhbGciOiJIUzI1NiIs…"
+              placeholderTextColor={Colors.gray}
+              style={[styles.input, { fontSize: FontSizes.xs }]}
+              multiline
+              accessibilityLabel="Invite code"
+            />
+          </>
+        )}
+
         {session.error ? <Text style={styles.error}>{session.error}</Text> : null}
 
         <Pressable style={[styles.button, (busy || !signupReady) && { opacity: 0.6 }]} onPress={submit} disabled={busy || !signupReady} accessibilityRole="button">
           <Text style={styles.buttonText}>
-            {busy ? 'Working…' : mode === 'signup' ? 'Create my business' : 'Sign in'}
+            {busy ? 'Working…' : mode === 'signup' ? 'Create my business' : mode === 'join' ? 'Join the team' : 'Sign in'}
           </Text>
         </Pressable>
 
-        {mode !== 'signup' && !showDev && (
-          <Pressable onPress={() => setMode('signup')} accessibilityRole="button">
-            <Text style={styles.devLink}>New here? Create your business</Text>
-          </Pressable>
+        {mode === 'signin' && (
+          <>
+            <Pressable onPress={() => setMode('signup')} accessibilityRole="button">
+              <Text style={styles.devLink}>New here? Create your business</Text>
+            </Pressable>
+            <Pressable onPress={() => setMode('join')} accessibilityRole="button">
+              <Text style={styles.devLink}>Have an invite code? Join your team</Text>
+            </Pressable>
+          </>
         )}
         {mode !== 'signin' && (
           <Pressable onPress={() => setMode('signin')} accessibilityRole="button">

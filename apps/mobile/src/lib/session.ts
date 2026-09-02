@@ -133,6 +133,35 @@ export class SessionStore {
     }
   }
 
+  /** Join an existing team: create the login, redeem the invite code the
+   * owner texted, and resolve as the invited teammate. */
+  async joinTeam(email: string, password: string, code: string): Promise<boolean> {
+    this.set({ error: null });
+    try {
+      const res = await this.deps.fetch(`${this.deps.url.replace(/\/+$/, '')}/auth/v1/signup`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', apikey: this.deps.anonKey },
+        body: JSON.stringify({ email, password }),
+      });
+      const json = (await res.json()) as { access_token?: string; refresh_token?: string; expires_in?: number; error_description?: string; msg?: string };
+      if (!res.ok) {
+        this.set({ error: json.error_description ?? json.msg ?? `Sign-up failed (HTTP ${res.status})` });
+        return false;
+      }
+      if (!json.access_token) {
+        this.set({ error: 'Check your email to confirm the account, then sign in and enter the code again.' });
+        return false;
+      }
+      const now = this.deps.now?.() ?? Date.now();
+      this.set({ token: json.access_token, refreshToken: json.refresh_token ?? '', expiresAt: now + (json.expires_in ?? 3600) * 1000 });
+      await this.client().acceptInvite(code);
+      return this.resolveActor();
+    } catch (e) {
+      this.set({ error: e instanceof Error ? e.message : 'Joining failed' });
+      return false;
+    }
+  }
+
   /** Dev fallback: paste a JWT signed with the local secret (docs/10). */
   async signInWithToken(token: string): Promise<boolean> {
     this.set({ token, refreshToken: '', expiresAt: (this.deps.now?.() ?? Date.now()) + 3600_000, error: null });

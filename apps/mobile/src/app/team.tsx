@@ -7,15 +7,28 @@ import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useCommand, useSelect } from '@/lib/data';
-import { useSession } from '@/lib/session-context';
+import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 import { Badge, Button, Card, Empty, ErrorNote, SectionLabel } from '@/lib/ui';
 
-interface StaffListRow { id: string; name: string; role: 'owner' | 'dispatcher' | 'technician'; phone: string }
+interface StaffListRow { id: string; name: string; role: 'owner' | 'dispatcher' | 'technician'; phone: string; auth_user_id: string | null }
 interface CrewListRow { id: string; name: string; color: string; lead_user_id: string; active: boolean }
 
 export default function TeamScreen() {
-  const staff = useSelect<StaffListRow>('app_user', 'select=id,name,role,phone&order=role,name');
+  const staff = useSelect<StaffListRow>('app_user', 'select=id,name,role,phone,auth_user_id&order=role,name');
+  const store = useSessionStore();
+  const [invite, setInvite] = useState<{ name: string; code: string } | null>(null);
+  const [inviteErr, setInviteErr] = useState<string | null>(null);
+
+  async function mintInvite(userId: string, name: string) {
+    setInviteErr(null);
+    try {
+      const out = await store.client().invite(userId);
+      setInvite({ name, code: out.code });
+    } catch (e) {
+      setInviteErr(e instanceof Error ? e.message : 'Could not create the invite');
+    }
+  }
   const crews = useSelect<CrewListRow>('crew', 'select=id,name,color,lead_user_id,active&active=eq.true&order=name');
   const cmd = useCommand();
   const session = useSession();
@@ -61,17 +74,31 @@ export default function TeamScreen() {
       {staff.error ? <ErrorNote message={staff.error} onRetry={staff.refresh} /> : null}
 
       <SectionLabel>{`People · ${staff.rows.length}`}</SectionLabel>
+      {inviteErr ? <ErrorNote message={inviteErr} onRetry={() => setInviteErr(null)} /> : null}
       <Card style={{ paddingVertical: Spacing.xs }}>
         {staff.rows.map((p, i) => (
           <View key={p.id} style={[styles.row, i < staff.rows.length - 1 && styles.rowBorder]}>
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{p.name}</Text>
-              <Text style={styles.meta}>{p.phone}</Text>
+              <Text style={styles.meta}>{p.phone}{p.auth_user_id ? '' : ' · no login yet'}</Text>
             </View>
+            {!p.auth_user_id && canManage && (
+              <Button label="Invite" variant="ghost" onPress={() => void mintInvite(p.id, p.name)} />
+            )}
             <Badge label={p.role} tone={p.role === 'owner' ? 'success' : p.role === 'dispatcher' ? 'info' : 'warning'} />
           </View>
         ))}
       </Card>
+      {invite && (
+        <Card>
+          <Text style={styles.name}>Invite code for {invite.name}</Text>
+          <Text style={styles.hint}>
+            Text this code to them. In the app they tap "Join your team", create a login, and paste it. Valid 7 days.
+          </Text>
+          <Text selectable style={styles.code}>{invite.code}</Text>
+          <Button label="Done" variant="ghost" onPress={() => setInvite(null)} />
+        </Card>
+      )}
       {canManage && (
         <Button label={adding ? 'Cancel' : '+ Add a teammate'} variant={adding ? 'ghost' : 'secondary'} onPress={() => setAdding((v) => !v)} />
       )}
@@ -154,5 +181,9 @@ const styles = StyleSheet.create({
     paddingVertical: 9, fontSize: FontSizes.sm, color: Colors.ink, backgroundColor: Colors.paper, marginBottom: Spacing.sm,
   },
   roleRow: { flexDirection: 'row', gap: Spacing.xs, marginBottom: Spacing.sm },
+  code: {
+    fontSize: FontSizes.xs, color: Colors.ink, backgroundColor: Colors.paper, borderWidth: 1,
+    borderColor: Colors.line, borderRadius: Radius.md, padding: Spacing.sm, marginBottom: Spacing.sm,
+  },
   pickRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
 });

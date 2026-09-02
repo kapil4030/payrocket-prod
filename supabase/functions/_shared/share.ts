@@ -1,0 +1,196 @@
+// CUSTOMER SHARE LINKS — the quote's yes button, on the customer's phone.
+// Staff mint a signed link (share.link); the customer opens it in any browser:
+// a quote shows its lines and Approve/Decline, an invoice shows where it
+// stands. Tokens are HS256 over the server secret (same scheme as invites) —
+// nothing stored, nothing guessable, expiry built in. Approval runs the SAME
+// approveEstimate command the app uses, so the job is born identically; the
+// recorded actor is the tenant owner (the system-attribution convention from
+// agent-worker) with the description noting the customer decided via link.
+
+import type { Q } from './commands/context.ts';
+import type { CommandCtx } from './commands/context.ts';
+import { CommandError, logActivity } from './commands/context.ts';
+import { approveEstimate, declineEstimate } from './commands/estimates.ts';
+import { signJwt, verifyJwt } from './jwt.ts';
+
+export const SHARE_DAYS = 30;
+
+export type ShareKind = 'estimate' | 'invoice';
+
+export interface ShareLink {
+  code: string;
+  kind: ShareKind;
+  id: string;
+  expiresAt: string;
+}
+
+/** Staff mint a link for a document in THEIR tenant. */
+export async function createShareLink(
+  db: Q,
+  secret: string,
+  actor: { tenantId: string; actorRole: 'owner' | 'dispatcher' | 'technician' },
+  kind: ShareKind,
+  id: string,
+  nowMs = Date.now(),
+): Promise<ShareLink> {
+  const table = kind === 'estimate' ? 'estimate' : 'invoice';
+  const { rows } = await db.query<{ id: string }>(
+    `select id from ${table} where tenant_id = $1 and id = $2`,
+    [actor.tenantId, id],
+  );
+  if (rows.length === 0) throw new CommandError('not_found', `no such ${kind} in this company`);
+  const exp = Math.floor(nowMs / 1000) + SHARE_DAYS * 86400;
+  const code = await signJwt({ sub: id, tid: actor.tenantId, kind: 'share', st: kind, exp }, secret);
+  return { code, kind, id, expiresAt: new Date(exp * 1000).toISOString() };
+}
+
+interface ShareClaims { sub: string; tid: string; st: ShareKind }
+
+async function verifyShare(secret: string, code: string, nowMs: number): Promise<ShareClaims> {
+  let claims: { sub: string; tid?: unknown; kind?: unknown; st?: unknown };
+  try {
+    claims = await verifyJwt(code.trim(), secret, Math.floor(nowMs / 1000));
+  } catch {
+    throw new CommandError('invalid_link', 'this link is not valid or has expired');
+  }
+  if (claims.kind !== 'share' || typeof claims.tid !== 'string' || (claims.st !== 'estimate' && claims.st !== 'invoice')) {
+    throw new CommandError('invalid_link', 'this link is not valid');
+  }
+  return { sub: claims.sub, tid: claims.tid, st: claims.st };
+}
+
+export interface ShareView {
+  kind: ShareKind;
+  id: string;
+  tenantId: string;
+  businessName: string;
+  customerName: string;
+  title: string;
+  status: string;
+  totalCents: number;
+  lineItems: { description: string; qty: number; unit_cents: number }[];
+  dueOn: string | null;
+  /** A quote in 'sent' can still be decided from the link. */
+  decidable: boolean;
+}
+
+/** Load what the customer sees. Read-only; scoped by the token's tenant. */
+export async function loadShare(db: Q, secret: string, code: string, nowMs = Date.now()): Promise<ShareView> {
+  const c = await verifyShare(secret, code, nowMs);
+  if (c.st === 'estimate') {
+    const { rows } = await db.query<{ title: string; status: string; total_cents: string | number; line_items: ShareView['lineItems']; customer_name: string; business_name: string }>(
+      `select e.title, e.status, e.total_cents, e.line_items, c.name as customer_name, t.name as business_name
+       from estimate e join customer c on c.tenant_id = e.tenant_id and c.id = e.customer_id
+       join tenant t on t.id = e.tenant_id
+       where e.tenant_id = $1 and e.id = $2`,
+      [c.tid, c.sub],
+    );
+    if (rows.length === 0) throw new CommandError('not_found', 'this quote no longer exists');
+    const r = rows[0];
+    return {
+      kind: 'estimate', id: c.sub, tenantId: c.tid, businessName: r.business_name, customerName: r.customer_name,
+      title: r.title, status: r.status, totalCents: Number(r.total_cents), lineItems: r.line_items, dueOn: null,
+      decidable: r.status === 'sent',
+    };
+  }
+  const { rows } = await db.query<{ title: string; status: string; amount_cents: string | number; line_items: ShareView['lineItems']; due_on: string | Date | null; customer_name: string; business_name: string }>(
+    `select i.title, i.status, i.amount_cents, i.line_items, i.due_on, c.name as customer_name, t.name as business_name
+     from invoice i join customer c on c.tenant_id = i.tenant_id and c.id = i.customer_id
+     join tenant t on t.id = i.tenant_id
+     where i.tenant_id = $1 and i.id = $2`,
+    [c.tid, c.sub],
+  );
+  if (rows.length === 0) throw new CommandError('not_found', 'this invoice no longer exists');
+  const r = rows[0];
+  return {
+    kind: 'invoice', id: c.sub, tenantId: c.tid, businessName: r.business_name, customerName: r.customer_name,
+    title: r.title, status: r.status, totalCents: Number(r.amount_cents), lineItems: r.line_items,
+    dueOn: r.due_on ? new Date(r.due_on as string).toISOString().slice(0, 10) : null,
+    decidable: false,
+  };
+}
+
+/** The customer's decision on a sent quote, through the real command. */
+export async function decideShare(
+  db: Q,
+  secret: string,
+  code: string,
+  decision: 'approve' | 'decline',
+  now: () => string = () => new Date().toISOString(),
+): Promise<{ approved: boolean; jobId?: string }> {
+  const c = await verifyShare(secret, code, Date.now());
+  if (c.st !== 'estimate') throw new CommandError('invalid_link', 'only quotes can be decided from a link');
+
+  const { rows: owners } = await db.query<{ id: string }>(
+    `select id from app_user where tenant_id = $1 order by (role = 'owner') desc, created_at limit 1`,
+    [c.tid],
+  );
+  if (owners.length === 0) throw new CommandError('not_found', 'this company has no staff');
+  const ctx: CommandCtx = { db, tenantId: c.tid, actorId: owners[0].id, actorRole: 'owner', now };
+
+  if (decision === 'approve') {
+    const out = await approveEstimate(ctx, c.sub);
+    await logActivity(ctx, 'estimate_approved', 'estimate', c.sub, 'Customer approved via their share link');
+    return { approved: true, jobId: out.jobId };
+  }
+  await declineEstimate(ctx, c.sub);
+  await logActivity(ctx, 'estimate_declined', 'estimate', c.sub, 'Customer declined via their share link');
+  return { approved: false };
+}
+
+const money = (cents: number) => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] ?? ch);
+
+/** The page the customer sees — self-contained HTML, brand system, no JS
+ * beyond the two form posts. Pure string in, string out: unit-testable. */
+export function renderSharePage(v: ShareView, opts: { message?: string } = {}): string {
+  const isQuote = v.kind === 'estimate';
+  const statusLine = isQuote
+    ? { sent: 'Waiting for your answer', approved: 'Approved — thank you!', declined: 'Declined', draft: 'Being prepared', expired: 'This quote has expired' }[v.status] ?? v.status
+    : { sent: v.dueOn ? `Due ${v.dueOn}` : 'Sent', paid: 'Paid — thank you!', overdue: v.dueOn ? `Past due (was due ${v.dueOn})` : 'Past due', draft: 'Being prepared', void: 'Cancelled' }[v.status] ?? v.status;
+
+  const rows = v.lineItems.map((li) =>
+    `<tr><td>${esc(li.description)}${li.qty > 1 ? ` &times;${li.qty}` : ''}</td><td class="amt">${money(li.unit_cents)}${li.qty > 1 ? ' ea' : ''}</td></tr>`,
+  ).join('');
+
+  const actions = v.decidable
+    ? `<form method="post" class="actions">
+         <button name="decision" value="approve" class="approve">Approve this quote</button>
+         <button name="decision" value="decline" class="decline">No thanks</button>
+       </form>
+       <p class="fine">Approving tells ${esc(v.businessName)} to schedule the work. Questions? Just call or text them.</p>`
+    : '';
+
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>${esc(v.title)} — ${esc(v.businessName)}</title>
+<style>
+  body{margin:0;background:#F6F3EC;font-family:-apple-system,'Segoe UI',Roboto,sans-serif;color:#222}
+  .wrap{max-width:520px;margin:0 auto;padding:24px 16px}
+  .brand{font-weight:900;color:#16213A;font-size:18px;margin-bottom:16px}
+  .card{background:#fff;border-radius:16px;padding:20px;box-shadow:0 1px 3px rgba(22,33,58,.08)}
+  h1{font-size:20px;margin:0 0 4px}
+  .status{display:inline-block;background:#FDF0DC;color:#B35A00;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:800;margin-bottom:14px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  td{padding:7px 0;border-bottom:1px solid #EFEAE0}
+  .amt{text-align:right;color:#5C6B7A}
+  .total td{border-bottom:none;font-weight:900;font-size:16px}
+  .total .amt{color:#D9631E}
+  .actions{margin-top:18px;display:grid;gap:8px}
+  button{border:0;border-radius:10px;padding:13px;font-size:15px;font-weight:800;cursor:pointer}
+  .approve{background:#D9631E;color:#fff}
+  .decline{background:transparent;color:#5C6B7A;border:1px solid #D9D2C0}
+  .fine{font-size:12px;color:#8A8F98;line-height:1.5}
+  .msg{background:#E7F5EC;color:#1A7A3E;border-radius:10px;padding:10px 12px;font-size:13px;font-weight:700;margin-bottom:14px}
+</style></head><body><div class="wrap">
+  <div class="brand">${esc(v.businessName)}</div>
+  <div class="card">
+    ${opts.message ? `<div class="msg">${esc(opts.message)}</div>` : ''}
+    <h1>${esc(v.title)}</h1>
+    <div class="status">${esc(statusLine)}</div>
+    <p style="font-size:13px;color:#5C6B7A;margin:0 0 10px">Prepared for ${esc(v.customerName)}</p>
+    <table>${rows}<tr class="total"><td>Total</td><td class="amt">${money(v.totalCents)}</td></tr></table>
+    ${actions}
+  </div>
+  <p class="fine" style="text-align:center;margin-top:14px">Powered by Field OS</p>
+</div></body></html>`;
+}

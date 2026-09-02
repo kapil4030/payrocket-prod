@@ -11,11 +11,13 @@ export interface JwtClaims {
   [k: string]: unknown;
 }
 
-const b64urlToBytes = (s: string): Uint8Array => {
+const b64urlToBytes = (s: string): Uint8Array<ArrayBuffer> => {
   const pad = s.length % 4 === 0 ? '' : '='.repeat(4 - (s.length % 4));
   const b64 = s.replace(/-/g, '+').replace(/_/g, '/') + pad;
   const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
+  // Explicit ArrayBuffer backing keeps this assignable to BufferSource under
+  // both the node and dom TS libs (the app workspace typechecks this file).
+  const out = new Uint8Array(new ArrayBuffer(bin.length));
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 };
@@ -38,7 +40,8 @@ export async function verifyJwt(token: string, secret: string, nowSec = Math.flo
   return claims;
 }
 
-/** Test/dev helper: mint an HS256 token. Never used by production code paths. */
+/** Mint an HS256 token — used by tests/dev logins and by invite/share codes
+ * (_shared/invites.ts, _shared/share.ts), never for auth session tokens. */
 export async function signJwt(claims: JwtClaims, secret: string): Promise<string> {
   const enc = (o: unknown) =>
     btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o))))
