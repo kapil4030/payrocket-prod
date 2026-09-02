@@ -23,6 +23,7 @@ alter type activity_action add value if not exists 'lead_created';
 alter type activity_action add value if not exists 'lead_converted';
 alter type activity_action add value if not exists 'crew_created';
 alter type activity_action add value if not exists 'invoice_created';
+alter type activity_action add value if not exists 'settings_updated';
 alter type domain_event_type add value if not exists 'lead.created';
 alter type domain_event_type add value if not exists 'estimate.approved';
 
