@@ -10,14 +10,19 @@ decides).
 
 ## Screens (operations spine, Sep-1 scope)
 
-Sign-in (Supabase password grant; dev-JWT path for local) → tabs:
-**Home** (lead-inbox pulse) · **Leads** (live inbox: capture/convert/archive)
-· **Jobs** (board from `job_with_assignees`; detail advances the status
-machine — the server enforces lead-only close — clocks assignees, assigns,
-reschedules, drafts the invoice) · **Customers** (search, add, history,
-line-item quote builder) · **Money** (invoices by state; send puts it on the
-books, void reverses) · **More** (AI Assistant proposal queue with rationale +
-approve/dismiss, crew rules for the owner, sign out).
+Sign-in (password grant, self-serve business signup, join-by-invite-code,
+dev-JWT path for local) → tabs:
+**Home** (lead-inbox pulse + detector flags; technicians get **My Day**) ·
+**Leads** (live inbox: capture/convert/archive) · **Jobs** (day-grouped board;
+**Plan my week** fetches the server's cluster-first proposal and applies it;
+job detail advances the status machine — server enforces lead-only close —
+clocks assignees, assigns, reschedules, drafts the invoice) · **Customers**
+(search, add, edit details, history, line-item quote builder) · **Money**
+(ledger balances header + invoices by state; customer share links; send puts
+it on the books) · **More** (AI Assistant queue with rationale +
+approve/dismiss, Team & crews with invite codes, activity trail, crew rules,
+sign out). Quotes: edit drafts in place; share links let the customer approve
+from their phone, and the share page prints to PDF.
 
 ## Run it
 
