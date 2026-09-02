@@ -14,6 +14,7 @@ import { createInvoice, createInvoiceFromJob, sendInvoice, voidInvoice } from '.
 import { approveProposal, dismissProposal } from './proposals.ts';
 import { getMe } from './me.ts';
 import { createUser } from './users.ts';
+import { applyPlan, planWeekCommand } from './schedule.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Handler = (ctx: CommandCtx, input: any) => Promise<unknown>;
@@ -45,6 +46,9 @@ export const COMMANDS: Record<string, Handler> = {
   'job.assignTechnician': (ctx, i) => assignTechnician(ctx, i?.jobId, i?.technicianId, i?.slot),
   'job.advance': (ctx, i) => advanceJobStatus(ctx, i?.jobId),
   'job.reschedule': (ctx, i) => rescheduleJob(ctx, i?.jobId, i?.slot),
+
+  'schedule.planWeek': (ctx, i) => planWeekCommand(ctx, i ?? {}),
+  'schedule.applyPlan': (ctx, i) => applyPlan(ctx, i),
 
   'proposal.approve': (ctx, i) => approveProposal(ctx, i?.proposalId),
   'proposal.dismiss': (ctx, i) => dismissProposal(ctx, i?.proposalId),

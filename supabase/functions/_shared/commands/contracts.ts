@@ -22,6 +22,7 @@ import type { SignupInput, SignupResult } from './signup.ts';
 import type { CreateUserInput, StaffRow } from './users.ts';
 import type { AcceptResult, InviteResult } from '../invites.ts';
 import type { ShareKind, ShareLink } from '../share.ts';
+import type { ApplyPlanInput, ApplyPlanResult, PlanWeekInput, PlanWeekResult, PlannedMove } from './schedule.ts';
 
 export type {
   LineItemIn,
@@ -42,6 +43,7 @@ export type {
   InviteResult, AcceptResult,
   // share.link mints the customer-facing link (wrapper special-case, secret-bearing).
   ShareKind, ShareLink,
+  ApplyPlanInput, ApplyPlanResult, PlanWeekInput, PlanWeekResult, PlannedMove,
 };
 
 /** A calendar slot as the job commands take it. */
@@ -85,6 +87,9 @@ export interface CommandContracts {
   'job.advance': { input: { jobId: string }; result: JobRow };
   'job.reschedule': { input: { jobId: string; slot: SlotIn }; result: JobRow };
 
+  'schedule.planWeek': { input: PlanWeekInput; result: PlanWeekResult };
+  'schedule.applyPlan': { input: ApplyPlanInput; result: ApplyPlanResult };
+
   'proposal.approve': { input: { proposalId: string }; result: ProposalRow };
   'proposal.dismiss': { input: { proposalId: string }; result: ProposalRow };
 
@@ -105,6 +110,7 @@ export const COMMAND_NAMES = [
   'estimate.create', 'estimate.update', 'estimate.send', 'estimate.approve', 'estimate.decline',
   'crew.create', 'crew.update', 'crew.deactivate', 'settings.update',
   'job.clockIn', 'job.clockOut', 'job.assignCrew', 'job.assignTechnician', 'job.advance', 'job.reschedule',
+  'schedule.planWeek', 'schedule.applyPlan',
   'proposal.approve', 'proposal.dismiss',
   'invoice.createFromJob', 'invoice.create', 'invoice.send', 'invoice.void',
 ] as const satisfies readonly CommandName[];
