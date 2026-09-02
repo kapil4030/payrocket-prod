@@ -1,0 +1,160 @@
+/**
+ * More — the Assistant's proposal queue and the owner's operating rules.
+ *
+ * Assistant: every pending proposal with its RATIONALE and trust level —
+ * approving executes the action server-side through the same executor the
+ * worker uses; dismissing stamps who said no. The decision trail (executed /
+ * approved / dismissed) stays visible below.
+ * Crew rules: commission split + who may close a job — settings.update,
+ * owner-only (the server refuses anyone else; the UI hides it too).
+ */
+import React from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+
+import { useCommand, useSelect } from '@/lib/data';
+import { useSession, useSessionStore } from '@/lib/session-context';
+import { Colors, FontSizes, Spacing } from '@/lib/theme';
+import { Badge, Button, Card, Empty, ErrorNote, SectionLabel } from '@/lib/ui';
+
+interface ProposalListRow {
+  id: string;
+  trust: 'auto' | 'draft' | 'human';
+  status: 'pending' | 'executed' | 'approved' | 'dismissed' | 'failed';
+  rationale: string;
+  action: { kind: string; [k: string]: unknown };
+  created_at: string;
+}
+
+const TRUST_TONE = { auto: 'success', draft: 'warning', human: 'danger' } as const;
+const SPLITS = ['hours', 'equal', 'role'] as const;
+
+function describeAction(a: ProposalListRow['action']): string {
+  switch (a.kind) {
+    case 'notify_owner': return String(a.title ?? 'Heads-up for the owner');
+    case 'assign_job': return `Assign ${String(a.technicianName ?? 'a tech')} to a job`;
+    case 'draft_invoice': return 'Draft the invoice for a finished job';
+    case 'send_reminder': return `Send a payment reminder (${String(a.channel ?? 'email')})`;
+    case 'reply_customer': return 'Reply to a customer message';
+    case 'page_oncall': return 'Page the on-call tech';
+    case 'explain_cashflow': return 'Explain a cash-flow dip';
+    default: return a.kind;
+  }
+}
+
+export default function MoreScreen() {
+  const session = useSession();
+  const store = useSessionStore();
+  const router = useRouter();
+  const cmd = useCommand();
+  const me = session.actor;
+  const isStaff = me?.role === 'owner' || me?.role === 'dispatcher';
+
+  const pending = useSelect<ProposalListRow>('proposal', 'select=id,trust,status,rationale,action,created_at&status=eq.pending&order=created_at.desc&limit=50');
+  const decided = useSelect<ProposalListRow>('proposal', 'select=id,trust,status,rationale,action,created_at&status=neq.pending&order=created_at.desc&limit=15');
+
+  async function signOut() {
+    await store.signOut();
+    router.replace('/sign-in');
+  }
+
+  return (
+    <ScrollView contentContainerStyle={styles.screen}>
+      {cmd.error ? <ErrorNote message={cmd.error} onRetry={cmd.clearError} /> : null}
+
+      {isStaff && (
+        <>
+          <SectionLabel>{`AI Assistant · ${pending.rows.length} waiting`}</SectionLabel>
+          {pending.error ? <ErrorNote message={pending.error} onRetry={pending.refresh} /> : null}
+          {pending.rows.length === 0 ? (
+            <Empty message="Nothing waiting on you. The assistant acts on routine things automatically and asks here when a call is yours to make." />
+          ) : (
+            pending.rows.map((p) => (
+              <Card key={p.id}>
+                <View style={styles.propHead}>
+                  <Text style={styles.propTitle}>{describeAction(p.action)}</Text>
+                  <Badge label={p.trust} tone={TRUST_TONE[p.trust]} />
+                </View>
+                <Text style={styles.rationale}>{p.rationale}</Text>
+                <Button
+                  label={cmd.busy ? 'Working…' : 'Approve'}
+                  onPress={() => void cmd.run('proposal.approve', { proposalId: p.id })}
+                  disabled={cmd.busy}
+                />
+                <Button label="Dismiss" variant="ghost" onPress={() => void cmd.run('proposal.dismiss', { proposalId: p.id })} disabled={cmd.busy} />
+              </Card>
+            ))
+          )}
+
+          {decided.rows.length > 0 && (
+            <>
+              <SectionLabel>Decision trail</SectionLabel>
+              <Card style={{ paddingVertical: Spacing.xs }}>
+                {decided.rows.map((p, i) => (
+                  <View key={p.id} style={[styles.trailRow, i < decided.rows.length - 1 && styles.rowBorder]}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.trailTitle}>{describeAction(p.action)}</Text>
+                      <Text style={styles.meta}>{new Date(p.created_at).toLocaleString()}</Text>
+                    </View>
+                    <Badge
+                      label={p.status}
+                      tone={p.status === 'dismissed' || p.status === 'failed' ? 'danger' : 'success'}
+                    />
+                  </View>
+                ))}
+              </Card>
+            </>
+          )}
+        </>
+      )}
+
+      {me?.role === 'owner' && (
+        <>
+          <SectionLabel>Crew rules</SectionLabel>
+          <Card>
+            <Text style={styles.subhead}>Commission split</Text>
+            <Text style={styles.meta}>How multi-person job revenue divides for pay.</Text>
+            <View style={styles.splitRow}>
+              {SPLITS.map((s) => (
+                <View key={s} style={{ flex: 1 }}>
+                  <Button
+                    label={`${s}${me.settings.commission_split === s ? ' ✓' : ''}`}
+                    variant={me.settings.commission_split === s ? 'secondary' : 'ghost'}
+                    onPress={() => void cmd.run('settings.update', { commissionSplit: s }).then((r) => r && store.reloadActor())}
+                    disabled={cmd.busy}
+                  />
+                </View>
+              ))}
+            </View>
+            <Text style={[styles.subhead, { marginTop: Spacing.md }]}>Who can close a job</Text>
+            <Button
+              label={me.settings.any_member_can_close ? 'Any crew member (tap for lead-only)' : 'Crew lead only (tap to allow any member)'}
+              variant="ghost"
+              onPress={() => void cmd.run('settings.update', { anyMemberCanClose: !me.settings.any_member_can_close }).then((r) => r && store.reloadActor())}
+              disabled={cmd.busy}
+            />
+          </Card>
+        </>
+      )}
+
+      <SectionLabel>Account</SectionLabel>
+      <Card>
+        {me && <Text style={styles.meta}>{me.name} · {me.role} · {me.tenantName}</Text>}
+        <Button label="Sign out" variant="ghost" onPress={signOut} />
+      </Card>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
+  propHead: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, marginBottom: Spacing.xs },
+  propTitle: { flex: 1, fontSize: FontSizes.base, fontWeight: '800', color: Colors.ink },
+  rationale: { fontSize: FontSizes.sm, color: Colors.slate, lineHeight: 19, marginBottom: Spacing.sm },
+  trailRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingVertical: Spacing.sm, paddingHorizontal: Spacing.xs },
+  rowBorder: { borderBottomWidth: 1, borderBottomColor: Colors.line },
+  trailTitle: { fontSize: FontSizes.sm, fontWeight: '700', color: Colors.ink },
+  meta: { fontSize: FontSizes.xs, color: Colors.slate, marginTop: 1, marginBottom: Spacing.xs },
+  subhead: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.ink },
+  splitRow: { flexDirection: 'row', gap: Spacing.xs, marginTop: Spacing.xs },
+});

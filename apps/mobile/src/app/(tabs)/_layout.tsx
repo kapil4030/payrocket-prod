@@ -40,6 +40,10 @@ export default function TabsLayout() {
         name="money"
         options={{ title: 'Money', tabBarIcon: ({ color, size }) => <Ionicons name="cash" color={color} size={size} /> }}
       />
+      <Tabs.Screen
+        name="more"
+        options={{ title: 'More', tabBarIcon: ({ color, size }) => <Ionicons name="sparkles" color={color} size={size} /> }}
+      />
     </Tabs>
   );
 }

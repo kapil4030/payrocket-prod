@@ -108,6 +108,16 @@ export class SessionStore {
     return this.completeSignIn(grant);
   }
 
+  /** Re-fetch the actor (role, tenant rules) without touching tokens — e.g. after settings.update. */
+  async reloadActor(): Promise<void> {
+    try {
+      const actor = await this.client().command('me.get', {});
+      this.set({ actor });
+    } catch {
+      /* keep the current actor; the next hydrate or sign-in corrects it */
+    }
+  }
+
   async signOut(): Promise<void> {
     await this.deps.storage.removeItem(KEY).catch(() => undefined);
     this.set({ status: 'signed_out', token: '', refreshToken: '', expiresAt: 0, actor: null, error: null });
