@@ -9,6 +9,10 @@ export default function TabsLayout() {
   const session = useSession();
   if (session.status === 'signed_out') return <Redirect href="/sign-in" />;
 
+  // Technicians live in Home (their day) and Jobs; the sales and money
+  // surfaces are staff-only — hidden here, refused server-side regardless.
+  const isTech = session.actor?.role === 'technician';
+
   return (
     <Tabs
       screenOptions={{
@@ -26,7 +30,7 @@ export default function TabsLayout() {
       />
       <Tabs.Screen
         name="leads"
-        options={{ title: 'Leads', tabBarIcon: ({ color, size }) => <Ionicons name="flash" color={color} size={size} /> }}
+        options={{ title: 'Leads', href: isTech ? null : undefined, tabBarIcon: ({ color, size }) => <Ionicons name="flash" color={color} size={size} /> }}
       />
       <Tabs.Screen
         name="jobs"
@@ -34,11 +38,11 @@ export default function TabsLayout() {
       />
       <Tabs.Screen
         name="customers"
-        options={{ title: 'Customers', tabBarIcon: ({ color, size }) => <Ionicons name="people" color={color} size={size} /> }}
+        options={{ title: 'Customers', href: isTech ? null : undefined, tabBarIcon: ({ color, size }) => <Ionicons name="people" color={color} size={size} /> }}
       />
       <Tabs.Screen
         name="money"
-        options={{ title: 'Money', tabBarIcon: ({ color, size }) => <Ionicons name="cash" color={color} size={size} /> }}
+        options={{ title: 'Money', href: isTech ? null : undefined, tabBarIcon: ({ color, size }) => <Ionicons name="cash" color={color} size={size} /> }}
       />
       <Tabs.Screen
         name="more"

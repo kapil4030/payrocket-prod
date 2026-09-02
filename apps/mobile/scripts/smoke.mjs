@@ -22,6 +22,11 @@ const ME = {
   actorId: 'user-owner', role: 'owner', name: 'Kapil Bansal', tenantId: 't1', tenantName: 'Bansal HVAC',
   settings: { commission_split: 'hours', any_member_can_close: false },
 };
+const ME_TECH = {
+  actorId: 'user-marcus', role: 'technician', name: 'Marcus Reed', tenantId: 't1', tenantName: 'Bansal HVAC',
+  settings: { commission_split: 'hours', any_member_can_close: false },
+};
+let currentAuth = ''; // last-seen bearer token, set per request below
 
 const state = {
   lead: [
@@ -59,7 +64,7 @@ let nextId = 100;
 const nid = (p) => `${p}-${nextId++}`;
 
 const commands = {
-  'me.get': () => ME,
+  'me.get': () => (currentAuth.includes('jwt-tech') ? ME_TECH : ME),
   'lead.create': (i) => {
     const row = { id: nid('lead'), source: i.source, name: i.name, phone: i.phone ?? null, email: i.email ?? null, trade: i.trade ?? '', message: i.message ?? '', status: 'new', converted_customer_id: null, converted_estimate_id: null, created_at: new Date().toISOString() };
     state.lead.unshift(row);
@@ -121,11 +126,16 @@ const api = createServer(async (req, res) => {
   let body = '';
   for await (const chunk of req) body += chunk;
 
+  currentAuth = req.headers.authorization ?? '';
+
   if (url.pathname === '/auth/v1/token') {
     const grant = url.searchParams.get('grant_type');
     const creds = body ? JSON.parse(body) : {};
     if (grant === 'password' && creds.password === 'goodpass') {
       return sendJson(res, 200, { access_token: 'jwt-smoke', refresh_token: 'refresh-smoke', expires_in: 3600 });
+    }
+    if (grant === 'password' && creds.password === 'techpass') {
+      return sendJson(res, 200, { access_token: 'jwt-tech', refresh_token: 'refresh-tech', expires_in: 3600 });
     }
     return sendJson(res, 400, { error_description: 'Invalid login credentials' });
   }
@@ -238,6 +248,23 @@ async function run() {
   await expectText(page, 'no invoice', 'proposal rationale is shown');
   await page.getByRole('button', { name: 'Approve' }).first().click();
   await expectText(page, 'Decision trail', 'approved proposal lands in the decision trail');
+
+  // 6 · The technician's app: My Day, and no sales/money surfaces.
+  const techCtx = await browser.newContext({ viewport: { width: 480, height: 900 } });
+  const tech = await techCtx.newPage();
+  tech.on('pageerror', (e) => errors.push(String(e)));
+  await tech.goto(`http://127.0.0.1:${APP_PORT}/sign-in`, { waitUntil: 'load' });
+  await tech.getByLabel('Email').fill('marcus@example.com');
+  await tech.getByLabel('Password').fill('techpass');
+  await tech.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expectText(tech, 'Hi, Marcus', 'technician signs in to their own Home');
+  await expectText(tech, 'My day', 'technician Home is My Day');
+  await expectText(tech, 'Igniter swap', "the tech's assigned job is on their day");
+  const leadsTabs = await tech.getByText('Leads', { exact: true }).count();
+  const moneyTabs = await tech.getByText('Money', { exact: true }).count();
+  if (leadsTabs === 0 && moneyTabs === 0) pass('sales and money tabs are hidden for technicians');
+  else fail(`technician still sees staff tabs (Leads: ${leadsTabs}, Money: ${moneyTabs})`);
+  await techCtx.close();
 
   if (errors.length) fail(`page errors: ${errors.join(' | ')}`);
   else pass('no uncaught page errors');

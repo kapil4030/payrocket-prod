@@ -5,7 +5,9 @@ import { ScrollView, StyleSheet, Text } from 'react-native';
 import { useSelect } from '@/lib/data';
 import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Spacing } from '@/lib/theme';
-import { Button, Card, SectionLabel } from '@/lib/ui';
+import { Button, Card, Empty, SectionLabel } from '@/lib/ui';
+import { JobCard } from './jobs';
+import type { BoardRow } from './jobs';
 
 interface InboxRow { new_count: number; open_count: number; converted_30d: number }
 
@@ -14,11 +16,21 @@ export default function HomeScreen() {
   const store = useSessionStore();
   const router = useRouter();
   const a = session.actor;
+  const isTech = a?.role === 'technician';
   const inbox = useSelect<InboxRow>('lead_inbox');
   const box = inbox.rows[0];
   // Detector output, surfaced (0002 detectors flip these statuses daily).
   const overdue = useSelect<{ id: string }>('invoice', 'select=id&status=eq.overdue');
   const openQuotes = useSelect<{ id: string }>('estimate', 'select=id&status=eq.sent');
+  // The technician's day: today's (and dateless in-flight) jobs where they're on the visit.
+  const board = useSelect<BoardRow>('job_with_assignees', 'select=*&order=date.asc.nullsfirst');
+  const today = new Date().toISOString().slice(0, 10);
+  const myJobs = board.rows.filter(
+    (j) =>
+      j.assignees.some((x) => x.user_id === a?.actorId) &&
+      j.status !== 'invoiced' && j.status !== 'paid' &&
+      (j.date === today || j.date === null || j.status === 'en_route' || j.status === 'in_progress'),
+  );
 
   async function signOut() {
     await store.signOut();
@@ -30,6 +42,18 @@ export default function HomeScreen() {
       <Text style={styles.hello}>{a ? `Hi, ${a.name.split(' ')[0]}` : 'Welcome'}</Text>
       {a && <Text style={styles.meta}>{a.tenantName} · {a.role}</Text>}
 
+      {isTech && (
+        <>
+          <SectionLabel>{`My day · ${myJobs.length} job${myJobs.length === 1 ? '' : 's'}`}</SectionLabel>
+          {myJobs.length === 0 ? (
+            <Empty message={board.loading ? 'Loading your day…' : 'Nothing on your board today. Dispatch will assign you from the office.'} />
+          ) : (
+            myJobs.map((job) => <JobCard key={job.id} job={job} onPress={() => router.push(`/job/${job.id}`)} />)
+          )}
+        </>
+      )}
+
+      {!isTech && (<>
       <SectionLabel>Today</SectionLabel>
       <Card>
         {box ? (
@@ -58,6 +82,7 @@ export default function HomeScreen() {
           {overdue.rows.length > 0 && <Button label="Open Money" variant="ghost" onPress={() => router.push('/(tabs)/money')} />}
         </Card>
       )}
+      </>)}
 
       <SectionLabel>Account</SectionLabel>
       <Card>
