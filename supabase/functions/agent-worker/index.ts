@@ -6,37 +6,17 @@
 // activity_log row, invariant 12) and leave draft/human pending for the app's
 // approval surface. Idempotent: unique (outbox_id, action->>'kind').
 import { decide } from '@field-os/agent';
-import type { AgentAction, PolicyContext, Proposal } from '@field-os/agent';
+import type { PolicyContext, Proposal } from '@field-os/agent';
 import { newId } from '@field-os/types';
 
 import { sql } from '../_shared/db.ts';
 import { json } from '../_shared/http.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import { toDomainEvent } from '../_shared/domain-events.ts';
+import { entityOf, executeAction } from '../_shared/commands/proposals.ts';
+import type { CommandCtx } from '../_shared/commands/context.ts';
 import type { OutboxRow } from '../_shared/domain-events.ts';
 import type { Tx } from '../_shared/db.ts';
-
-/** Where an executed action is logged (invariant 12: exactly one row per executed proposal). */
-function entityOf(action: AgentAction): { type: string; id: string } {
-  switch (action.kind) {
-    case 'assign_job':
-    case 'draft_invoice':
-      return { type: 'job', id: action.jobId };
-    case 'draft_estimate':
-      return { type: 'job', id: action.jobId };
-    case 'send_reminder':
-      return { type: 'invoice', id: action.invoiceId };
-    case 'reply_customer':
-      return { type: 'thread', id: action.threadId };
-    case 'explain_cashflow':
-      return { type: 'cashflow', id: action.weekOf };
-    case 'page_oncall':
-      return { type: 'thread', id: action.threadId ?? '-' };
-    case 'notify_owner':
-    default:
-      return { type: 'agent', id: '-' };
-  }
-}
 
 async function drainOne(tx: Tx, row: OutboxRow): Promise<number> {
   const tenantId = row.tenant_id;
@@ -56,8 +36,8 @@ async function drainOne(tx: Tx, row: OutboxRow): Promise<number> {
   // to (a dedicated system app_user is the production choice; fall back to the
   // owner so the FK holds). Without an attributable actor we don't auto-execute.
   const actor = (
-    await tx`select id from app_user where tenant_id = ${tenantId} order by (role = 'owner') desc, created_at limit 1`
-  )[0] as { id: string } | undefined;
+    await tx`select id, role from app_user where tenant_id = ${tenantId} order by (role = 'owner') desc, created_at limit 1`
+  )[0] as { id: string; role: 'owner' | 'dispatcher' | 'technician' } | undefined;
 
   const ctx: PolicyContext = {
     now: new Date().toISOString(),
@@ -82,15 +62,25 @@ async function drainOne(tx: Tx, row: OutboxRow): Promise<number> {
     )[0] as { id: string; status: string } | undefined;
     if (!stored || stored.status !== 'pending') continue;
 
-    // Execute the auto ones. The concrete side effect (send the SMS, move the
-    // job, …) is dispatched by the command layer keyed on action.kind; here we
-    // record that the agent acted so the ledger of decisions is complete.
+    // Execute the auto ones through the SAME executor the approve command
+    // uses (commands/proposals.ts). Each execution runs in a savepoint so one
+    // refusal marks that proposal `failed` without poisoning the batch.
     if (p.trust === 'auto' && actor) {
-      const ent = entityOf(p.action);
-      await tx`update proposal set status = 'executed', executed_at = now(), decided_by = ${actor.id} where id = ${stored.id}`;
-      await tx`
-        insert into activity_log (id, tenant_id, actor_id, actor_role, action, entity_type, entity_id, description, proposal_id)
-        values (${newId()}, ${tenantId}, ${actor.id}, 'system', 'agent_acted', ${ent.type}, ${ent.id}, ${p.rationale}, ${stored.id})`;
+      try {
+        await tx.savepoint(async (sp) => {
+          const cctx: CommandCtx = {
+            db: asQ(sp), tenantId, actorId: actor.id, actorRole: actor.role, now: () => new Date().toISOString(),
+          };
+          const { summary } = await executeAction(cctx, p.action);
+          const ent = entityOf(p.action);
+          await sp`update proposal set status = 'executed', executed_at = now(), decided_by = ${actor.id} where id = ${stored.id}`;
+          await sp`
+            insert into activity_log (id, tenant_id, actor_id, actor_role, action, entity_type, entity_id, description, proposal_id)
+            values (${newId()}, ${tenantId}, ${actor.id}, 'system', 'agent_acted', ${ent.type}, ${ent.id}, ${summary + ' — ' + p.rationale}, ${stored.id})`;
+        });
+      } catch {
+        await tx`update proposal set status = 'failed' where id = ${stored.id}`;
+      }
     }
   }
 

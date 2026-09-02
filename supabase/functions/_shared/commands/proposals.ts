@@ -1,0 +1,118 @@
+// proposal.approve / proposal.dismiss — the human half of the trust loop —
+// and executeAction(), the ONE place a Proposal's action becomes a real
+// command call. The worker uses executeAction for `auto` proposals; approve
+// uses it when a person taps yes on a `draft`. Both paths therefore execute
+// byte-identical code, and an action kind with no rail yet refuses loudly
+// (unsupported_action) instead of pretending.
+
+import type { AgentAction } from '@field-os/agent';
+
+import type { CommandCtx } from './context.ts';
+import { CommandError, logActivity, requireRole } from './context.ts';
+import { assignTechnician } from './jobs.ts';
+import { createInvoiceFromJob } from './invoices.ts';
+
+export interface ProposalRow {
+  id: string;
+  trust: 'auto' | 'draft' | 'human';
+  status: 'pending' | 'executed' | 'approved' | 'dismissed' | 'failed';
+  rationale: string;
+  action: AgentAction;
+  decided_by: string | null;
+  executed_at: string | null;
+}
+
+const RETURNING = 'id, trust, status, rationale, action, decided_by, executed_at';
+
+/** Where an executed action lands in the activity log (invariant 12). */
+export function entityOf(action: AgentAction): { type: string; id: string } {
+  switch (action.kind) {
+    case 'assign_job':
+    case 'draft_invoice':
+    case 'draft_estimate':
+      return { type: 'job', id: action.jobId };
+    case 'send_reminder':
+      return { type: 'invoice', id: action.invoiceId };
+    case 'reply_customer':
+      return { type: 'thread', id: action.threadId };
+    case 'explain_cashflow':
+      return { type: 'cashflow', id: action.weekOf };
+    case 'page_oncall':
+      return { type: 'thread', id: action.threadId ?? '-' };
+    case 'notify_owner':
+    default:
+      return { type: 'agent', id: '-' };
+  }
+}
+
+/**
+ * Perform the action. Returns a one-line summary for the activity log.
+ * Throws CommandError for refusals (missing rows, no rail yet) — callers
+ * decide whether that fails a request (approve) or marks the proposal
+ * `failed` (worker, inside a savepoint).
+ */
+export async function executeAction(ctx: CommandCtx, action: AgentAction): Promise<{ summary: string }> {
+  switch (action.kind) {
+    case 'assign_job': {
+      await assignTechnician(ctx, action.jobId, action.technicianId);
+      return { summary: `Assigned ${action.technicianName ?? action.technicianId} — ${action.reason}` };
+    }
+    case 'draft_invoice': {
+      const inv = await createInvoiceFromJob(ctx, action.jobId);
+      return { summary: `Invoice drafted: ${inv.title}` };
+    }
+    // Informational actions: persisting the proposal IS the delivery — the
+    // app's agent surface reads pending/executed proposals directly.
+    case 'notify_owner':
+      return { summary: action.title };
+    case 'explain_cashflow':
+      return { summary: `Cash-flow note for week of ${action.weekOf}` };
+    case 'page_oncall':
+      return { summary: `On-call paged: ${action.reason}` };
+    // No messaging rail in the operations spine (Sep-1 decision) — refuse
+    // honestly rather than mark a send as done.
+    case 'send_reminder':
+    case 'reply_customer':
+    case 'draft_estimate':
+      throw new CommandError('unsupported_action', `no rail for ${action.kind} yet`);
+    default:
+      throw new CommandError('unsupported_action', 'unknown action kind');
+  }
+}
+
+async function loadPending(ctx: CommandCtx, proposalId: string): Promise<ProposalRow> {
+  const { rows } = await ctx.db.query<ProposalRow>(
+    `select ${RETURNING} from proposal where tenant_id = $1 and id = $2 for update`,
+    [ctx.tenantId, proposalId],
+  );
+  if (rows.length === 0) throw new CommandError('not_found', 'no such proposal in this tenant');
+  if (rows[0].status !== 'pending') throw new CommandError('already_decided', `proposal is ${rows[0].status}`);
+  return rows[0];
+}
+
+/** A person says yes to a draft/human proposal: execute it, stamp who decided. */
+export async function approveProposal(ctx: CommandCtx, proposalId: string): Promise<ProposalRow> {
+  requireRole(ctx, ['owner', 'dispatcher']);
+  const p = await loadPending(ctx, proposalId);
+  const { summary } = await executeAction(ctx, p.action);
+  const { rows } = await ctx.db.query<ProposalRow>(
+    `update proposal set status = 'approved', executed_at = $3, decided_by = $4
+     where tenant_id = $1 and id = $2 returning ${RETURNING}`,
+    [ctx.tenantId, proposalId, ctx.now(), ctx.actorId],
+  );
+  const ent = entityOf(p.action);
+  await logActivity(ctx, 'agent_approved', ent.type, ent.id, summary);
+  return rows[0];
+}
+
+/** A person says no. The decision is the audit trail (decided_by + status). */
+export async function dismissProposal(ctx: CommandCtx, proposalId: string): Promise<ProposalRow> {
+  requireRole(ctx, ['owner', 'dispatcher']);
+  await loadPending(ctx, proposalId);
+  const { rows } = await ctx.db.query<ProposalRow>(
+    `update proposal set status = 'dismissed', decided_by = $3
+     where tenant_id = $1 and id = $2 returning ${RETURNING}`,
+    [ctx.tenantId, proposalId, ctx.actorId],
+  );
+  return rows[0];
+}

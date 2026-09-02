@@ -11,6 +11,7 @@ import { approveEstimate, createEstimate, declineEstimate, sendEstimate, updateE
 import { advanceJobStatus, assignCrew, assignTechnician, clockIn, clockOut, createCrew, deactivateCrew, rescheduleJob, updateCrew } from './jobs.ts';
 import { updateSettings } from './settings.ts';
 import { createInvoice, createInvoiceFromJob, sendInvoice, voidInvoice } from './invoices.ts';
+import { approveProposal, dismissProposal } from './proposals.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Handler = (ctx: CommandCtx, input: any) => Promise<unknown>;
@@ -39,6 +40,9 @@ export const COMMANDS: Record<string, Handler> = {
   'job.assignTechnician': (ctx, i) => assignTechnician(ctx, i?.jobId, i?.technicianId, i?.slot),
   'job.advance': (ctx, i) => advanceJobStatus(ctx, i?.jobId),
   'job.reschedule': (ctx, i) => rescheduleJob(ctx, i?.jobId, i?.slot),
+
+  'proposal.approve': (ctx, i) => approveProposal(ctx, i?.proposalId),
+  'proposal.dismiss': (ctx, i) => dismissProposal(ctx, i?.proposalId),
 
   'invoice.createFromJob': (ctx, i) => createInvoiceFromJob(ctx, i?.jobId),
   'invoice.create': (ctx, i) => createInvoice(ctx, i),

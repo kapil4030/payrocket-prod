@@ -16,6 +16,7 @@ import type { ApproveEstimateResult, CreateEstimateInput, EstimateRow, UpdateEst
 import type { AssignCrewInput, CrewRow, JobRow } from './jobs.ts';
 import type { SettingsRow, UpdateSettingsInput } from './settings.ts';
 import type { InvoiceRow } from './invoices.ts';
+import type { ProposalRow } from './proposals.ts';
 
 export type {
   LineItemIn,
@@ -25,6 +26,7 @@ export type {
   AssignCrewInput, CrewRow, JobRow,
   SettingsRow, UpdateSettingsInput,
   InvoiceRow,
+  ProposalRow,
 };
 
 /** A calendar slot as the job commands take it. */
@@ -65,6 +67,9 @@ export interface CommandContracts {
   'job.advance': { input: { jobId: string }; result: JobRow };
   'job.reschedule': { input: { jobId: string; slot: SlotIn }; result: JobRow };
 
+  'proposal.approve': { input: { proposalId: string }; result: ProposalRow };
+  'proposal.dismiss': { input: { proposalId: string }; result: ProposalRow };
+
   'invoice.createFromJob': { input: { jobId: string }; result: InvoiceRow };
   'invoice.create': { input: { customerId: string; title: string; lineItems: LineItemIn[] }; result: InvoiceRow };
   'invoice.send': { input: { invoiceId: string }; result: InvoiceRow };
@@ -81,6 +86,7 @@ export const COMMAND_NAMES = [
   'estimate.create', 'estimate.update', 'estimate.send', 'estimate.approve', 'estimate.decline',
   'crew.create', 'crew.update', 'crew.deactivate', 'settings.update',
   'job.clockIn', 'job.clockOut', 'job.assignCrew', 'job.assignTechnician', 'job.advance', 'job.reschedule',
+  'proposal.approve', 'proposal.dismiss',
   'invoice.createFromJob', 'invoice.create', 'invoice.send', 'invoice.void',
 ] as const satisfies readonly CommandName[];
 
