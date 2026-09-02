@@ -14,6 +14,7 @@ import { json } from '../_shared/http.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import { toDomainEvent } from '../_shared/domain-events.ts';
 import { entityOf, executeAction } from '../_shared/commands/proposals.ts';
+import { suggestTechnicianFor } from '../_shared/scheduler-ctx.ts';
 import type { CommandCtx } from '../_shared/commands/context.ts';
 import type { OutboxRow } from '../_shared/domain-events.ts';
 import type { Tx } from '../_shared/db.ts';
@@ -39,11 +40,18 @@ async function drainOne(tx: Tx, row: OutboxRow): Promise<number> {
     await tx`select id, role from app_user where tenant_id = ${tenantId} order by (role = 'owner') desc, created_at limit 1`
   )[0] as { id: string; role: 'owner' | 'dispatcher' | 'technician' } | undefined;
 
+  // Policies want a SYNC suggestTechnician; the lookup is async — so when the
+  // event names a job, resolve the suggestion up front and hand it in closed
+  // over. Events without a job just don't get one (policies handle null).
+  const jobId = 'jobId' in event && typeof event.jobId === 'string' ? event.jobId : null;
+  const suggestion = jobId ? await suggestTechnicianFor(asQ(tx), tenantId, jobId) : null;
+
   const ctx: PolicyContext = {
     now: new Date().toISOString(),
     trustOverrides: (tenant?.trust_overrides ?? {}) as PolicyContext['trustOverrides'],
-    // Scheduler/board lookups are wired as those services land; policies that
-    // need them simply don't fire until then (they degrade to no proposal).
+    suggestTechnician: suggestion ? () => suggestion : undefined,
+    // Board/message lookups wire in as those services land; policies that
+    // need them degrade to no proposal.
   };
 
   const proposals: Proposal[] = decide(event, ctx);
