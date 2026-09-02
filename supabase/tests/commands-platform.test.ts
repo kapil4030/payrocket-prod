@@ -105,6 +105,18 @@ test('registry: dispatch runs a real command end-to-end and unknown names 404', 
   assert.ok(Object.keys(COMMANDS).length >= 20, 'every spine command is registered');
 });
 
+test('me.get: the identity behind the login, with tenant rules defaulted when unset', async () => {
+  const me = (await inTx((q) => dispatch('me.get', ctx(q), {}))) as {
+    actorId: string; role: string; name: string; tenantName: string; settings: { commission_split: string; any_member_can_close: boolean };
+  };
+  assert.equal(me.actorId, OWNER);
+  assert.equal(me.role, 'owner');
+  assert.equal(me.name, 'Kapil');
+  assert.equal(me.tenantName, 'Acme HVAC');
+  assert.equal(me.settings.commission_split, 'hours');
+  assert.equal(me.settings.any_member_can_close, false);
+});
+
 test('contracts: the typed contract map names exactly the registered commands', () => {
   // The compiler holds COMMAND_NAMES equal to keyof CommandContracts; this
   // holds it equal to the runtime registry, closing the loop: a command

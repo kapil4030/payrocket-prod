@@ -8,6 +8,7 @@
   },
   "workspaces": [
     "packages/*",
+    "apps/*",
     "supabase"
   ],
   "scripts": {

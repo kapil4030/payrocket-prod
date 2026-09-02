@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "name": "Field OS",
+    "slug": "field-os",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "fieldos",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.fieldos.app"
+    },
+    "android": {
+      "package": "com.fieldos.app",
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "output": "static"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0F2B46",
+          "imageWidth": 76
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

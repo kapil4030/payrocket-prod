@@ -17,6 +17,7 @@ import type { AssignCrewInput, CrewRow, JobRow } from './jobs.ts';
 import type { SettingsRow, UpdateSettingsInput } from './settings.ts';
 import type { InvoiceRow } from './invoices.ts';
 import type { ProposalRow } from './proposals.ts';
+import type { MeResult } from './me.ts';
 
 export type {
   LineItemIn,
@@ -27,6 +28,7 @@ export type {
   SettingsRow, UpdateSettingsInput,
   InvoiceRow,
   ProposalRow,
+  MeResult,
 };
 
 /** A calendar slot as the job commands take it. */
@@ -42,6 +44,8 @@ export interface SlotIn {
  * Shapes mirror the registry rows exactly (registry.ts).
  */
 export interface CommandContracts {
+  'me.get': { input: Record<string, never>; result: MeResult };
+
   'customer.create': { input: CreateCustomerInput; result: CustomerRow };
   'customer.update': { input: { customerId: string; patch: UpdateCustomerInput }; result: CustomerRow };
 
@@ -81,6 +85,7 @@ export type CommandName = keyof CommandContracts;
 /** Every command name, as data — the compiler holds this equal to the map's
  * keys, and commands-platform.test.ts holds it equal to the registry's. */
 export const COMMAND_NAMES = [
+  'me.get',
   'customer.create', 'customer.update',
   'lead.create', 'lead.convert', 'lead.archive',
   'estimate.create', 'estimate.update', 'estimate.send', 'estimate.approve', 'estimate.decline',

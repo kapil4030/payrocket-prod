@@ -23,7 +23,7 @@ export type {
   CommandContracts, CommandFailure, CommandInput, CommandName, CommandOk, CommandResult,
   // Domain shapes the app renders:
   CustomerRow, LeadRow, EstimateRow, JobRow, CrewRow, InvoiceRow, SettingsRow,
-  ConvertLeadResult, ApproveEstimateResult, LineItemIn, SlotIn,
+  ConvertLeadResult, ApproveEstimateResult, LineItemIn, SlotIn, ProposalRow, MeResult,
 } from '../../../supabase/functions/_shared/commands/contracts.ts';
 
 /** A command refusal (4xx) or transport failure, with everything the UI needs to react. */
