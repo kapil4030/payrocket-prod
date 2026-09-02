@@ -17,6 +17,8 @@ create type commission_split as enum ('hours', 'equal', 'role');
 
 -- New activity kinds for the spine. Added, never used, in this migration
 -- (Postgres forbids using an enum value in the transaction that adds it).
+alter type activity_action add value if not exists 'customer_created';
+alter type activity_action add value if not exists 'estimate_created';
 alter type activity_action add value if not exists 'lead_created';
 alter type activity_action add value if not exists 'lead_converted';
 alter type activity_action add value if not exists 'crew_created';

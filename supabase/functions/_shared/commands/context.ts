@@ -1,0 +1,85 @@
+// The command layer's runtime contract. Commands are pure functions over a
+// SQL handle that is ALREADY inside a transaction — they never begin/commit
+// themselves, so the same code runs under PGlite in tests and under
+// postgres-js in the Edge Functions. Every statement a command issues is
+// scoped by ctx.tenantId explicitly (service role bypasses RLS by design;
+// explicit scoping is the discipline that replaces it — ADR-3).
+//
+// Operations-spine only (Sep 1 decision): nothing in this directory touches a
+// payment rail. Invoice issuance writes our own ledger via ledger-write.
+
+import { newId } from '@field-os/types';
+
+/** Minimal parameterized-query surface both PGlite and postgres-js can satisfy. */
+export interface Q {
+  query<T = Record<string, unknown>>(text: string, params?: unknown[]): Promise<{ rows: T[] }>;
+}
+
+export interface CommandCtx {
+  db: Q;
+  tenantId: string;
+  /** The acting user (owner/dispatcher/technician) — stamped on the activity log. */
+  actorId: string;
+  actorRole: 'owner' | 'dispatcher' | 'technician';
+  /** Injected clock, ISO string (playbook: no Date.now() without injection). */
+  now: () => string;
+}
+
+/** A command refusal the caller can map to a 4xx — as opposed to a bug. */
+export class CommandError extends Error {
+  code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'CommandError';
+    this.code = code;
+  }
+}
+
+export function requireRole(ctx: CommandCtx, roles: CommandCtx['actorRole'][]): void {
+  if (!roles.includes(ctx.actorRole)) {
+    throw new CommandError('forbidden', `${ctx.actorRole} may not perform this command`);
+  }
+}
+
+/** One activity_log row per command — rule 4: no unlogged action. */
+export async function logActivity(
+  ctx: CommandCtx,
+  action: string,
+  entityType: string,
+  entityId: string,
+  description: string,
+): Promise<void> {
+  await ctx.db.query(
+    `insert into activity_log (id, tenant_id, actor_id, actor_role, action, entity_type, entity_id, description)
+     values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [newId(), ctx.tenantId, ctx.actorId, ctx.actorRole, action, entityType, entityId, description],
+  );
+}
+
+/** Transactional-outbox write — same transaction as the domain row, always. */
+export async function emitOutbox(ctx: CommandCtx, type: string, payload: Record<string, unknown>): Promise<string> {
+  const id = newId();
+  await ctx.db.query(
+    `insert into domain_event_outbox (id, tenant_id, type, payload) values ($1, $2, $3, $4)`,
+    [id, ctx.tenantId, type, JSON.stringify(payload)],
+  );
+  return id;
+}
+
+/** Line items as the schema stores them: description, qty, unit_cents. */
+export interface LineItemIn {
+  description: string;
+  qty: number;
+  unitCents: number;
+}
+
+export function normalizeLineItems(items: LineItemIn[] | undefined): { rows: object[]; totalCents: number } {
+  const rows = (items ?? []).map((li) => {
+    if (!li.description?.trim()) throw new CommandError('invalid_line_item', 'line item needs a description');
+    if (!Number.isInteger(li.qty) || li.qty <= 0) throw new CommandError('invalid_line_item', 'qty must be a positive integer');
+    if (!Number.isInteger(li.unitCents) || li.unitCents < 0) throw new CommandError('invalid_line_item', 'unit_cents must be non-negative integer cents');
+    return { description: li.description.trim(), qty: li.qty, unit_cents: li.unitCents };
+  });
+  const totalCents = rows.reduce((s, r: { qty: number; unit_cents: number }) => s + r.qty * r.unit_cents, 0);
+  return { rows, totalCents };
+}
