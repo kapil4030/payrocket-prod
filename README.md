@@ -29,10 +29,14 @@ Node 22+. No daemons: the schema tests use `@electric-sql/pglite`. CI runs the s
 
 `CLAUDE.md` is the engineering playbook — read it first.
 
-## What to build first (docs/02 Part C, docs/01 spine)
+## Build order (revised Sep 1 — money flows deferred by owner decision)
 
-1. `supabase/functions/ledger-post` — the only writer of `ledger_event`/`ledger_posting`; the packages already build the events.
-2. `supabase/functions/stripe-webhook` — `payment_intent.succeeded` → `payment` + `payment_received` + `invoice.paid` outbox row, in one transaction, against recorded fixtures.
-3. `supabase/functions/agent-worker` — drain `domain_event_outbox` through `decide()`, persist every proposal before acting.
-4. Command handlers for spine steps 1–4 (create job, send estimate, complete job, send invoice) that write the domain row and its outbox event together.
-5. Then the app, thin, from the prototype's 12 spine screens.
+The OPERATIONS spine ships first: leads → customers → estimates → jobs/crews →
+invoices created and SENT. Payments, payouts, and financing return later.
+
+1. ✅ Schema: 0001 (init) + 0002 (leads, crews, job_assignment, settings) + 0003 (auth link, read views).
+2. ✅ Command layer: `supabase/functions/_shared/commands/*` — every spine write, contract-tested on PGlite (see `supabase/functions/README.md`).
+3. ✅ `commands` Edge Function: JWT → actor → one transaction → registry dispatch.
+4. ✅ Agent policies for `lead.created` / `estimate.approved`; `agent-worker` drains the outbox.
+5. Next: `supabase start` live (attended), then the app, thin, from the prototype's spine screens.
+6. Parked until money returns: `stripe-webhook` activation, payments, payouts, financing rails.

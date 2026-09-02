@@ -1,0 +1,65 @@
+// The command registry — one place that names every command the app may post.
+// The Edge wrapper resolves the actor, opens the transaction, and dispatches
+// here; each entry is a thin arrow onto the tested command modules. Adding a
+// command = one import + one row (+ its contract tests).
+
+import type { CommandCtx } from './context.ts';
+import { CommandError } from './context.ts';
+import { createCustomer, updateCustomer } from './customers.ts';
+import { archiveLead, convertLead, createLead } from './leads.ts';
+import { approveEstimate, createEstimate, declineEstimate, sendEstimate, updateEstimate } from './estimates.ts';
+import { advanceJobStatus, assignCrew, assignTechnician, clockIn, clockOut, createCrew, deactivateCrew, rescheduleJob, updateCrew } from './jobs.ts';
+import { updateSettings } from './settings.ts';
+import { createInvoice, createInvoiceFromJob, sendInvoice, voidInvoice } from './invoices.ts';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Handler = (ctx: CommandCtx, input: any) => Promise<unknown>;
+
+export const COMMANDS: Record<string, Handler> = {
+  'customer.create': (ctx, i) => createCustomer(ctx, i),
+  'customer.update': (ctx, i) => updateCustomer(ctx, i?.customerId, i?.patch ?? {}),
+
+  'lead.create': (ctx, i) => createLead(ctx, i),
+  'lead.convert': (ctx, i) => convertLead(ctx, i?.leadId, i ?? {}),
+  'lead.archive': (ctx, i) => archiveLead(ctx, i?.leadId),
+
+  'estimate.create': (ctx, i) => createEstimate(ctx, i),
+  'estimate.update': (ctx, i) => updateEstimate(ctx, i?.estimateId, i?.patch ?? {}),
+  'estimate.send': (ctx, i) => sendEstimate(ctx, i?.estimateId),
+  'estimate.approve': (ctx, i) => approveEstimate(ctx, i?.estimateId),
+  'estimate.decline': (ctx, i) => declineEstimate(ctx, i?.estimateId),
+
+  'crew.create': (ctx, i) => createCrew(ctx, i),
+  'crew.update': (ctx, i) => updateCrew(ctx, i?.crewId, i?.patch ?? {}),
+  'crew.deactivate': (ctx, i) => deactivateCrew(ctx, i?.crewId),
+  'settings.update': (ctx, i) => updateSettings(ctx, i ?? {}),
+  'job.clockIn': (ctx, i) => clockIn(ctx, i?.jobId),
+  'job.clockOut': (ctx, i) => clockOut(ctx, i?.jobId),
+  'job.assignCrew': (ctx, i) => assignCrew(ctx, i?.jobId, i),
+  'job.assignTechnician': (ctx, i) => assignTechnician(ctx, i?.jobId, i?.technicianId, i?.slot),
+  'job.advance': (ctx, i) => advanceJobStatus(ctx, i?.jobId),
+  'job.reschedule': (ctx, i) => rescheduleJob(ctx, i?.jobId, i?.slot),
+
+  'invoice.createFromJob': (ctx, i) => createInvoiceFromJob(ctx, i?.jobId),
+  'invoice.create': (ctx, i) => createInvoice(ctx, i),
+  'invoice.send': (ctx, i) => sendInvoice(ctx, i?.invoiceId),
+  'invoice.void': (ctx, i) => voidInvoice(ctx, i?.invoiceId),
+};
+
+export async function dispatch(name: string, ctx: CommandCtx, input: unknown): Promise<unknown> {
+  const handler = COMMANDS[name];
+  if (!handler) throw new CommandError('unknown_command', `no such command: ${name}`);
+  return handler(ctx, input ?? {});
+}
+
+/** CommandError code → HTTP status, used by the Edge wrapper and tested here. */
+export function statusFor(code: string): number {
+  switch (code) {
+    case 'unauthorized': return 401;
+    case 'forbidden':
+    case 'lead_only': return 403;
+    case 'not_found':
+    case 'unknown_command': return 404;
+    default: return 422;
+  }
+}

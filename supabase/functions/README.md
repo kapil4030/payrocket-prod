@@ -1,3 +1,31 @@
+> **Sep 1 — operations spine.** Money flows are deferred (owner decision); the newest
+> function is `commands/`, the ONE door for staff writes. The three money-adjacent
+> functions below remain implemented but `stripe-webhook` is parked until payments return.
+
+# `commands` — every staff write on the operations spine
+
+Contract: `POST /commands/<name>` with the caller's Supabase JWT (`Authorization:
+Bearer …`) and the command's JSON input. Response: `200 { ok, result }`, or
+`{ error, code }` with 401 (bad/missing token), 403 (role or lead-only refusal),
+404 (unknown command/entity), 422 (validation), 500 (bug).
+
+Flow: `verifyJwt` (_shared/jwt.ts, HS256 WebCrypto, no deps) → `resolveActor`
+(_shared/auth.ts: auth uid → app_user; customers are refused) → one
+`sql.begin` transaction → `dispatch` (_shared/commands/registry.ts). Every
+command writes its domain rows, its activity_log line, and any outbox event in
+that one transaction; the command modules are contract-tested on PGlite
+(supabase/tests/commands-*.test.ts, spine-e2e.test.ts) and run byte-identical
+here via _shared/q-adapter.ts.
+
+Registered commands (registry.ts is the source of truth):
+customer.create/update · lead.create/convert/archive ·
+estimate.create/update/send/approve/decline · crew.create/update/deactivate ·
+settings.update · job.assignCrew/assignTechnician/advance/reschedule/clockIn/clockOut ·
+invoice.createFromJob/create/send/void
+
+Reads never come here: the app selects through RLS and the 0003 views
+(`job_with_assignees`, `lead_inbox`, plus 0001's `balances`).
+
 > **Status (implemented).** All three functions below are now written:
 > `ledger-post/`, `agent-worker/`, `stripe-webhook/`, sharing `_shared/` (db client,
 > the pure `rails.ts` rail→ledger mapping — unit-tested in `../tests/rails.test.ts`,

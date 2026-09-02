@@ -119,4 +119,35 @@ export const atRiskUpdate: Policy = (e, ctx) => {
     'Lateness messages are drafted — a dispatcher confirms the ETA before it goes out.', ctx);
 };
 
-export const DEFAULT_POLICIES: Policy[] = [invoiceOnCompletion, autoAssign, reminderEscalation, inboundTriage, cashflowExplainer, atRiskUpdate];
+
+/** A new inbound lead → the owner hears about it immediately (spine, Sep 1).
+ * Leads are how money walks in; notification is informational and reversible,
+ * so it runs auto. Converting stays a human action on the Leads screen. */
+export const leadCreated: Policy = (e, ctx) => {
+  if (e.type !== 'lead.created') return null;
+  return propose(e, {
+    kind: 'notify_owner',
+    title: `New ${e.source} lead: ${e.name}`,
+    body: `${e.name} asked about ${e.trade || 'work'} via ${e.source}. Open Leads to convert to a customer + quote.`,
+  }, 'auto', 'A new inbound request is time-critical and the notification is reversible — sent automatically.', ctx);
+};
+
+/** A customer approved a quote → the job exists; get it on the calendar while
+ * the yes is hot. With a scheduling suggestion available it proposes the
+ * assignment as a DRAFT (bigger than a routine calendar move); otherwise it
+ * asks a person. */
+export const estimateApproved: Policy = (e, ctx) => {
+  if (e.type !== 'estimate.approved') return null;
+  const s = ctx.suggestTechnician?.(e.jobId);
+  if (s) {
+    return propose(e, { kind: 'assign_job', jobId: e.jobId, technicianId: s.technicianId, technicianName: s.technicianName, reason: s.reason }, 'draft',
+      `Quote approved for ${money(e.totalCents / 100)} — the job is created. Suggested ${s.technicianName ?? 'a tech'}: ${s.reason}. Approve to schedule while the yes is hot.`, ctx);
+  }
+  return propose(e, { kind: 'notify_owner', title: 'Approved quote needs scheduling', body: `A ${money(e.totalCents / 100)} job was created from an approved quote and has no crew yet.` }, 'human',
+    'No scheduling candidate cleared the checks — a person picks the slot.', ctx);
+};
+
+export const DEFAULT_POLICIES: Policy[] = [invoiceOnCompletion, autoAssign, reminderEscalation, inboundTriage, cashflowExplainer, atRiskUpdate,
+  leadCreated,
+  estimateApproved,
+];

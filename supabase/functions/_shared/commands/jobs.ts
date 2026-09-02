@@ -215,3 +215,89 @@ export async function rescheduleJob(ctx: CommandCtx, jobId: string, slot: { date
   if (rows.length === 0) throw new CommandError('not_movable', 'only an unscheduled or scheduled job can be rescheduled');
   return rows[0];
 }
+
+// ---------------------------------------------------------------- crew management
+
+export async function updateCrew(
+  ctx: CommandCtx,
+  crewId: string,
+  patch: { name?: string; color?: string; leadId?: string; memberIds?: string[] },
+): Promise<CrewRow> {
+  requireRole(ctx, ['owner', 'dispatcher']);
+  const { rows: found } = await ctx.db.query<CrewRow>(
+    `select id, name, color, lead_user_id, active from crew where tenant_id = $1 and id = $2 for update`,
+    [ctx.tenantId, crewId],
+  );
+  if (found.length === 0) throw new CommandError('not_found', 'no such crew in this tenant');
+  if (patch.name !== undefined && !patch.name.trim()) throw new CommandError('invalid_crew', 'crew name cannot be blank');
+
+  const currentMembers = (await crewMembers(ctx, crewId)).map((m) => m.user_id);
+  const nextMembers = patch.memberIds ?? currentMembers;
+  if (nextMembers.length === 0) throw new CommandError('invalid_crew', 'crew needs at least one member');
+  const nextLead = patch.leadId ?? found[0].lead_user_id;
+  if (!nextMembers.includes(nextLead)) throw new CommandError('invalid_crew', 'the lead must be a member of the crew');
+
+  if (patch.memberIds) {
+    await ctx.db.query(`delete from crew_member where tenant_id = $1 and crew_id = $2`, [ctx.tenantId, crewId]);
+    for (let i = 0; i < nextMembers.length; i++) {
+      await ctx.db.query(
+        `insert into crew_member (tenant_id, crew_id, user_id, position) values ($1, $2, $3, $4)`,
+        [ctx.tenantId, crewId, nextMembers[i], i],
+      );
+    }
+  }
+  const { rows } = await ctx.db.query<CrewRow>(
+    `update crew set name = coalesce($3, name), color = coalesce($4, color), lead_user_id = $5
+     where tenant_id = $1 and id = $2
+     returning id, name, color, lead_user_id, active`,
+    [ctx.tenantId, crewId, patch.name?.trim() ?? null, patch.color ?? null, nextLead],
+  );
+  return rows[0];
+}
+
+/** Retire a crew: it stops being assignable; existing jobs keep their history. */
+export async function deactivateCrew(ctx: CommandCtx, crewId: string): Promise<void> {
+  requireRole(ctx, ['owner', 'dispatcher']);
+  const { rows } = await ctx.db.query(
+    `update crew set active = false where tenant_id = $1 and id = $2 and active returning id`,
+    [ctx.tenantId, crewId],
+  );
+  if (rows.length === 0) throw new CommandError('not_found', 'no active crew with that id in this tenant');
+}
+
+// ---------------------------------------------------------------- timeclock
+// Per-assignment clock times (0002): each person clocks their own work on the
+// job. This is the record that later makes the by-hours commission split
+// honest — until then it simply feeds hours worked.
+
+export async function clockIn(ctx: CommandCtx, jobId: string): Promise<void> {
+  requireRole(ctx, ['technician', 'owner', 'dispatcher']);
+  const { rows } = await ctx.db.query<{ clock_in_at: string | null }>(
+    `select clock_in_at from job_assignment where tenant_id = $1 and job_id = $2 and user_id = $3 for update`,
+    [ctx.tenantId, jobId, ctx.actorId],
+  );
+  if (rows.length === 0) throw new CommandError('forbidden', 'you are not on this job');
+  if (rows[0].clock_in_at) throw new CommandError('already_clocked_in', 'you are already clocked in on this job');
+  await ctx.db.query(
+    `update job_assignment set clock_in_at = $4 where tenant_id = $1 and job_id = $2 and user_id = $3`,
+    [ctx.tenantId, jobId, ctx.actorId, ctx.now()],
+  );
+}
+
+export async function clockOut(ctx: CommandCtx, jobId: string): Promise<{ minutes: number }> {
+  requireRole(ctx, ['technician', 'owner', 'dispatcher']);
+  const { rows } = await ctx.db.query<{ clock_in_at: string | null; clock_out_at: string | null }>(
+    `select clock_in_at, clock_out_at from job_assignment where tenant_id = $1 and job_id = $2 and user_id = $3 for update`,
+    [ctx.tenantId, jobId, ctx.actorId],
+  );
+  if (rows.length === 0) throw new CommandError('forbidden', 'you are not on this job');
+  if (!rows[0].clock_in_at) throw new CommandError('not_clocked_in', 'clock in before clocking out');
+  if (rows[0].clock_out_at) throw new CommandError('already_clocked_out', 'this visit is already clocked out');
+  const { rows: updated } = await ctx.db.query<{ clock_in_at: string; clock_out_at: string }>(
+    `update job_assignment set clock_out_at = $4 where tenant_id = $1 and job_id = $2 and user_id = $3
+     returning clock_in_at, clock_out_at`,
+    [ctx.tenantId, jobId, ctx.actorId, ctx.now()],
+  );
+  const mins = Math.round((new Date(updated[0].clock_out_at).getTime() - new Date(updated[0].clock_in_at).getTime()) / 60000);
+  return { minutes: mins };
+}

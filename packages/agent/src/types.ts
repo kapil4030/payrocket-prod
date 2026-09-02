@@ -20,7 +20,9 @@ export type DomainEvent =
   | { type: 'invoice.paid'; at: string; invoiceId: string; customerId: string; amount: number; method: string }
   | { type: 'message.received'; at: string; threadId: string; customerId: string; text: string }
   | { type: 'cashflow.negative'; at: string; weekOf: string; projected: number; drivers: string[] }
-  | { type: 'job.at_risk'; at: string; jobId: string; customerId: string; minutesLate: number };
+  | { type: 'job.at_risk'; at: string; jobId: string; customerId: string; minutesLate: number }
+  | { type: 'lead.created'; at: string; leadId: string; source: string; trade: string; name: string }
+  | { type: 'estimate.approved'; at: string; estimateId: string; jobId: string; customerId: string; totalCents: number };
 
 export type TrustLevel = 'auto' | 'draft' | 'human';
 
