@@ -207,7 +207,11 @@ export async function rescheduleJob(ctx: CommandCtx, jobId: string, slot: { date
   requireRole(ctx, ['owner', 'dispatcher']);
   if (!slot.date) throw new CommandError('invalid_slot', 'a reschedule needs a date');
   const { rows } = await ctx.db.query<JobRow>(
-    `update job set date = $3, start_at = $4, end_at = $5, updated_at = now()
+    `update job set date = $3, start_at = $4, end_at = $5,
+       -- a job that now has a slot IS scheduled; a dated 'unscheduled' job
+       -- would be stuck (no next step in the status machine)
+       status = case when status = 'unscheduled' then 'scheduled'::job_status else status end,
+       updated_at = now()
      where tenant_id = $1 and id = $2 and status in ('unscheduled', 'scheduled')
      returning ${RETURNING}`,
     [ctx.tenantId, jobId, slot.date, slot.startAt ?? null, slot.endAt ?? null],
