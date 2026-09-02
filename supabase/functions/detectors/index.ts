@@ -1,0 +1,24 @@
+// `detectors` — the daily sweep that turns passing time into domain events.
+// pg_cron hits this once a day (POST for a manual run); the real logic lives
+// in _shared/detectors.ts and is contract-tested on PGlite. The agent-worker
+// then drains whatever these emit, so the full chain is:
+//   time passes → detector emits invoice.overdue → worker maps + decide()
+//   → reminder proposal (auto/draft/human per the escalation policy).
+import { sql } from '../_shared/db.ts';
+import { json } from '../_shared/http.ts';
+import { asQ } from '../_shared/q-adapter.ts';
+import { detectExpiredEstimates, detectOverdueInvoices } from '../_shared/detectors.ts';
+
+Deno.serve(async (req: Request): Promise<Response> => {
+  if (req.method !== 'POST' && req.method !== 'GET') return json({ error: 'GET or POST' }, 405);
+  const today = new Date().toISOString().slice(0, 10);
+
+  const result = await sql.begin(async (tx) => {
+    const q = asQ(tx);
+    const overdue = await detectOverdueInvoices(q, today);
+    const expired = await detectExpiredEstimates(q, today);
+    return { today, overdue, expired };
+  });
+
+  return json(result);
+});
