@@ -1,0 +1,158 @@
+/**
+ * Team — the people and the crews, live. Add a teammate (their login links
+ * later; they're schedulable immediately) and build crews: pick members,
+ * pick the lead — crew.create is atomic server-side.
+ */
+import React, { useState } from 'react';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { useCommand, useSelect } from '@/lib/data';
+import { useSession } from '@/lib/session-context';
+import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
+import { Badge, Button, Card, Empty, ErrorNote, SectionLabel } from '@/lib/ui';
+
+interface StaffListRow { id: string; name: string; role: 'owner' | 'dispatcher' | 'technician'; phone: string }
+interface CrewListRow { id: string; name: string; color: string; lead_user_id: string; active: boolean }
+
+export default function TeamScreen() {
+  const staff = useSelect<StaffListRow>('app_user', 'select=id,name,role,phone&order=role,name');
+  const crews = useSelect<CrewListRow>('crew', 'select=id,name,color,lead_user_id,active&active=eq.true&order=name');
+  const cmd = useCommand();
+  const session = useSession();
+  const canManage = session.actor?.role === 'owner' || session.actor?.role === 'dispatcher';
+
+  const [adding, setAdding] = useState(false);
+  const [person, setPerson] = useState({ name: '', phone: '', role: 'technician' as 'technician' | 'dispatcher' });
+  const [building, setBuilding] = useState(false);
+  const [crewName, setCrewName] = useState('');
+  const [memberIds, setMemberIds] = useState<string[]>([]);
+  const [leadId, setLeadId] = useState('');
+
+  const techs = staff.rows.filter((s) => s.role === 'technician');
+
+  async function addPerson() {
+    const ok = await cmd.run('user.create', { role: person.role, name: person.name.trim(), phone: person.phone.trim() });
+    if (ok) {
+      setPerson({ name: '', phone: '', role: 'technician' });
+      setAdding(false);
+    }
+  }
+
+  function toggleMember(id: string) {
+    setMemberIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+    if (leadId === id) setLeadId('');
+  }
+
+  async function createCrew() {
+    const lead = leadId || memberIds[0];
+    if (!crewName.trim() || memberIds.length === 0 || !lead) return;
+    const ok = await cmd.run('crew.create', { name: crewName.trim(), memberIds, leadId: lead });
+    if (ok) {
+      setCrewName('');
+      setMemberIds([]);
+      setLeadId('');
+      setBuilding(false);
+    }
+  }
+
+  return (
+    <ScrollView contentContainerStyle={styles.screen}>
+      {cmd.error ? <ErrorNote message={cmd.error} onRetry={cmd.clearError} /> : null}
+      {staff.error ? <ErrorNote message={staff.error} onRetry={staff.refresh} /> : null}
+
+      <SectionLabel>{`People · ${staff.rows.length}`}</SectionLabel>
+      <Card style={{ paddingVertical: Spacing.xs }}>
+        {staff.rows.map((p, i) => (
+          <View key={p.id} style={[styles.row, i < staff.rows.length - 1 && styles.rowBorder]}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.name}>{p.name}</Text>
+              <Text style={styles.meta}>{p.phone}</Text>
+            </View>
+            <Badge label={p.role} tone={p.role === 'owner' ? 'success' : p.role === 'dispatcher' ? 'info' : 'warning'} />
+          </View>
+        ))}
+      </Card>
+      {canManage && (
+        <Button label={adding ? 'Cancel' : '+ Add a teammate'} variant={adding ? 'ghost' : 'secondary'} onPress={() => setAdding((v) => !v)} />
+      )}
+      {adding && (
+        <Card>
+          <TextInput style={styles.input} placeholder="Name" placeholderTextColor={Colors.gray} value={person.name} onChangeText={(t) => setPerson((p) => ({ ...p, name: t }))} accessibilityLabel="Teammate name" />
+          <TextInput style={styles.input} placeholder="Phone" placeholderTextColor={Colors.gray} keyboardType="phone-pad" value={person.phone} onChangeText={(t) => setPerson((p) => ({ ...p, phone: t }))} accessibilityLabel="Teammate phone" />
+          <View style={styles.roleRow}>
+            {(['technician', 'dispatcher'] as const).map((r) => (
+              <View key={r} style={{ flex: 1 }}>
+                <Button label={`${r}${person.role === r ? ' ✓' : ''}`} variant={person.role === r ? 'secondary' : 'ghost'} onPress={() => setPerson((p) => ({ ...p, role: r }))} />
+              </View>
+            ))}
+          </View>
+          <Text style={styles.hint}>They can be scheduled right away; their sign-in gets linked when invites ship.</Text>
+          <Button label={cmd.busy ? 'Adding…' : 'Add to the team'} onPress={addPerson} disabled={cmd.busy || !person.name.trim() || !person.phone.trim()} />
+        </Card>
+      )}
+
+      <SectionLabel>{`Crews · ${crews.rows.length}`}</SectionLabel>
+      {crews.rows.length === 0 ? (
+        <Empty message="No crews yet — most companies start with one truck, one crew." />
+      ) : (
+        <Card style={{ paddingVertical: Spacing.xs }}>
+          {crews.rows.map((c, i) => {
+            const lead = staff.rows.find((s) => s.id === c.lead_user_id);
+            return (
+              <View key={c.id} style={[styles.row, i < crews.rows.length - 1 && styles.rowBorder]}>
+                <View style={[styles.crewDot, { backgroundColor: c.color || Colors.line }]} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.name}>{c.name}</Text>
+                  <Text style={styles.meta}>{lead ? `Lead: ${lead.name}` : ''}</Text>
+                </View>
+              </View>
+            );
+          })}
+        </Card>
+      )}
+      {canManage && techs.length > 0 && (
+        <Button label={building ? 'Cancel' : '+ New crew'} variant={building ? 'ghost' : 'secondary'} onPress={() => setBuilding((v) => !v)} />
+      )}
+      {building && (
+        <Card>
+          <TextInput style={styles.input} placeholder="Crew name (e.g. Crew A)" placeholderTextColor={Colors.gray} value={crewName} onChangeText={setCrewName} accessibilityLabel="Crew name" />
+          <Text style={styles.hint}>Tap to add members; tap ★ to pick the lead.</Text>
+          {techs.map((t) => {
+            const inCrew = memberIds.includes(t.id);
+            return (
+              <View key={t.id} style={styles.pickRow}>
+                <View style={{ flex: 1 }}>
+                  <Button label={`${t.name}${inCrew ? ' ✓' : ''}`} variant={inCrew ? 'secondary' : 'ghost'} onPress={() => toggleMember(t.id)} />
+                </View>
+                {inCrew && (
+                  <Button label={leadId === t.id ? '★ lead' : '☆'} variant={leadId === t.id ? 'primary' : 'ghost'} onPress={() => setLeadId(t.id)} />
+                )}
+              </View>
+            );
+          })}
+          <Button
+            label={cmd.busy ? 'Creating…' : 'Create crew'}
+            onPress={createCrew}
+            disabled={cmd.busy || !crewName.trim() || memberIds.length === 0}
+          />
+        </Card>
+      )}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
+  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingVertical: Spacing.sm, paddingHorizontal: Spacing.xs },
+  rowBorder: { borderBottomWidth: 1, borderBottomColor: Colors.line },
+  crewDot: { width: 10, height: 28, borderRadius: Radius.pill },
+  name: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.ink },
+  meta: { fontSize: FontSizes.xs, color: Colors.slate, marginTop: 1 },
+  hint: { fontSize: FontSizes.xs, color: Colors.slate, marginBottom: Spacing.sm },
+  input: {
+    borderWidth: 1, borderColor: Colors.line, borderRadius: Radius.md, paddingHorizontal: Spacing.md,
+    paddingVertical: 9, fontSize: FontSizes.sm, color: Colors.ink, backgroundColor: Colors.paper, marginBottom: Spacing.sm,
+  },
+  roleRow: { flexDirection: 'row', gap: Spacing.xs, marginBottom: Spacing.sm },
+  pickRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
+});

@@ -23,6 +23,7 @@ export default function RootLayout() {
         <Stack.Screen name="customer/[id]" options={{ title: 'Customer' }} />
         <Stack.Screen name="estimate/[id]" options={{ title: 'Quote' }} />
         <Stack.Screen name="invoice/[id]" options={{ title: 'Invoice' }} />
+        <Stack.Screen name="team" options={{ title: 'Team & crews' }} />
       </Stack>
     </SessionProvider>
   );

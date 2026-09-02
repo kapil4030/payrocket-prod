@@ -137,6 +137,15 @@ export default function MoreScreen() {
         </>
       )}
 
+      {isStaff && (
+        <>
+          <SectionLabel>Team</SectionLabel>
+          <Card>
+            <Button label="People & crews" variant="secondary" onPress={() => router.push('/team')} />
+          </Card>
+        </>
+      )}
+
       <SectionLabel>Account</SectionLabel>
       <Card>
         {me && <Text style={styles.meta}>{me.name} · {me.role} · {me.tenantName}</Text>}

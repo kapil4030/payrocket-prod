@@ -117,6 +117,19 @@ test('me.get: the identity behind the login, with tenant rules defaulted when un
   assert.equal(me.settings.any_member_can_close, false);
 });
 
+test('user.create: staff can add teammates; junk, duplicates, and bad roles are refused', async () => {
+  const t = (await inTx((q) => dispatch('user.create', ctx(q), { role: 'technician', name: 'Sam Whitaker', phone: '+15550777' }))) as { id: string; role: string };
+  assert.equal(t.role, 'technician');
+  const { rows } = await db.query<{ auth_user_id: string | null }>(`select auth_user_id from app_user where id = '${t.id}'`);
+  assert.equal(rows[0].auth_user_id, null, 'login links later');
+  await rejectsCommand(inTx((q) => dispatch('user.create', ctx(q), { role: 'technician', name: 'Dup', phone: '+15550777' })), 'duplicate_phone');
+  await rejectsCommand(inTx((q) => dispatch('user.create', ctx(q), { role: 'owner', name: 'Coup', phone: '+15550778' })), 'invalid_user');
+  await rejectsCommand(
+    inTx((q) => dispatch('user.create', ctx(q, { actorId: MARCUS, actorRole: 'technician' }), { role: 'technician', name: 'X', phone: '+15550779' })),
+    'forbidden',
+  );
+});
+
 test('contracts: the typed contract map names exactly the registered commands', () => {
   // The compiler holds COMMAND_NAMES equal to keyof CommandContracts; this
   // holds it equal to the runtime registry, closing the loop: a command

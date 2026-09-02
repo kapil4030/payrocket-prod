@@ -13,12 +13,14 @@ import { updateSettings } from './settings.ts';
 import { createInvoice, createInvoiceFromJob, sendInvoice, voidInvoice } from './invoices.ts';
 import { approveProposal, dismissProposal } from './proposals.ts';
 import { getMe } from './me.ts';
+import { createUser } from './users.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Handler = (ctx: CommandCtx, input: any) => Promise<unknown>;
 
 export const COMMANDS: Record<string, Handler> = {
   'me.get': (ctx) => getMe(ctx),
+  'user.create': (ctx, i) => createUser(ctx, i),
 
   'customer.create': (ctx, i) => createCustomer(ctx, i),
   'customer.update': (ctx, i) => updateCustomer(ctx, i?.customerId, i?.patch ?? {}),
