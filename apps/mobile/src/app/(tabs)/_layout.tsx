@@ -28,6 +28,18 @@ export default function TabsLayout() {
         name="leads"
         options={{ title: 'Leads', tabBarIcon: ({ color, size }) => <Ionicons name="flash" color={color} size={size} /> }}
       />
+      <Tabs.Screen
+        name="jobs"
+        options={{ title: 'Jobs', tabBarIcon: ({ color, size }) => <Ionicons name="hammer" color={color} size={size} /> }}
+      />
+      <Tabs.Screen
+        name="customers"
+        options={{ title: 'Customers', tabBarIcon: ({ color, size }) => <Ionicons name="people" color={color} size={size} /> }}
+      />
+      <Tabs.Screen
+        name="money"
+        options={{ title: 'Money', tabBarIcon: ({ color, size }) => <Ionicons name="cash" color={color} size={size} /> }}
+      />
     </Tabs>
   );
 }

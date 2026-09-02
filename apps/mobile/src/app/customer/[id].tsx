@@ -1,0 +1,149 @@
+/** Customer detail: contact card, their quotes and invoices, and the "new
+ * quote" flow — line items in, server totals out (rule 3: no client money math). */
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useState } from 'react';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import type { CustomerRow, EstimateRow, InvoiceRow, LineItemIn } from '@field-os/client';
+
+import { useCommand, useSelect } from '@/lib/data';
+import { fmtCents, parseCents } from '@/lib/money';
+import { useSession } from '@/lib/session-context';
+import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
+import { Badge, Button, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
+
+const EST_TONE: Record<EstimateRow['status'], 'info' | 'success' | 'warning' | 'danger'> = {
+  draft: 'info', sent: 'warning', approved: 'success', declined: 'danger', expired: 'danger',
+};
+const INV_TONE: Record<InvoiceRow['status'], 'info' | 'success' | 'warning' | 'danger'> = {
+  draft: 'info', sent: 'warning', paid: 'success', overdue: 'danger', void: 'danger',
+};
+
+interface DraftItem { description: string; qty: string; price: string }
+
+export default function CustomerDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const customers = useSelect<CustomerRow>('customer', `id=eq.${id}`);
+  const estimates = useSelect<EstimateRow & { created_at: string }>('estimate', `customer_id=eq.${id}&order=created_at.desc`);
+  const invoices = useSelect<InvoiceRow>('invoice', `customer_id=eq.${id}&order=issued_on.desc.nullslast`);
+  const cmd = useCommand();
+  const router = useRouter();
+  const session = useSession();
+  const canQuote = session.actor?.role !== 'technician';
+
+  const [quoting, setQuoting] = useState(false);
+  const [title, setTitle] = useState('');
+  const [trade, setTrade] = useState('');
+  const [items, setItems] = useState<DraftItem[]>([{ description: '', qty: '1', price: '' }]);
+
+  const c = customers.rows[0];
+  if (customers.loading && !c) return <Loading label="Loading customer…" />;
+  if (!c) return <Empty message={customers.error ?? 'Customer not found.'} />;
+
+  function toLineItems(): LineItemIn[] | null {
+    const out: LineItemIn[] = [];
+    for (const it of items) {
+      if (!it.description.trim() && !it.price.trim()) continue; // blank row
+      const unitCents = parseCents(it.price);
+      const qty = parseInt(it.qty, 10);
+      if (!it.description.trim() || unitCents === null || !Number.isInteger(qty) || qty <= 0) return null;
+      out.push({ description: it.description.trim(), qty, unitCents });
+    }
+    return out.length > 0 ? out : null;
+  }
+
+  async function createQuote() {
+    const lineItems = toLineItems();
+    if (!title.trim() || !trade.trim() || !lineItems) return;
+    const est = await cmd.run('estimate.create', { customerId: c.id, title: title.trim(), trade: trade.trim(), lineItems });
+    if (est) {
+      setQuoting(false);
+      setTitle('');
+      setTrade('');
+      setItems([{ description: '', qty: '1', price: '' }]);
+      router.push(`/estimate/${est.id}`);
+    }
+  }
+
+  return (
+    <ScrollView contentContainerStyle={styles.screen}>
+      {cmd.error ? <ErrorNote message={cmd.error} onRetry={cmd.clearError} /> : null}
+
+      <Card>
+        <Text style={styles.name}>{c.name}</Text>
+        <Text style={styles.meta}>{[c.phone, c.email].filter(Boolean).join(' · ')}</Text>
+        {c.address ? <Text style={styles.meta}>{c.address}</Text> : null}
+        {c.property_notes ? <Text style={styles.notes}>{c.property_notes}</Text> : null}
+      </Card>
+
+      {canQuote && (
+        <Button label={quoting ? 'Cancel' : '+ New quote'} variant={quoting ? 'ghost' : 'primary'} onPress={() => setQuoting((v) => !v)} />
+      )}
+      {quoting && (
+        <Card>
+          <TextInput style={styles.input} placeholder="Title (e.g. Water heater replacement)" placeholderTextColor={Colors.gray} value={title} onChangeText={setTitle} accessibilityLabel="Quote title" />
+          <TextInput style={styles.input} placeholder="Trade (HVAC, Plumbing…)" placeholderTextColor={Colors.gray} value={trade} onChangeText={setTrade} accessibilityLabel="Quote trade" />
+          {items.map((it, i) => (
+            <View key={i} style={styles.itemRow}>
+              <TextInput style={[styles.input, { flex: 2, marginBottom: 0 }]} placeholder="Line item" placeholderTextColor={Colors.gray} value={it.description} onChangeText={(t) => setItems((arr) => arr.map((x, j) => (j === i ? { ...x, description: t } : x)))} accessibilityLabel={`Item ${i + 1} description`} />
+              <TextInput style={[styles.input, styles.small]} placeholder="Qty" placeholderTextColor={Colors.gray} keyboardType="number-pad" value={it.qty} onChangeText={(t) => setItems((arr) => arr.map((x, j) => (j === i ? { ...x, qty: t } : x)))} accessibilityLabel={`Item ${i + 1} quantity`} />
+              <TextInput style={[styles.input, styles.small]} placeholder="$ each" placeholderTextColor={Colors.gray} keyboardType="decimal-pad" value={it.price} onChangeText={(t) => setItems((arr) => arr.map((x, j) => (j === i ? { ...x, price: t } : x)))} accessibilityLabel={`Item ${i + 1} unit price`} />
+            </View>
+          ))}
+          <Button label="+ Add line" variant="ghost" onPress={() => setItems((arr) => [...arr, { description: '', qty: '1', price: '' }])} />
+          <Button label={cmd.busy ? 'Creating…' : 'Create draft quote'} onPress={createQuote} disabled={cmd.busy || !title.trim() || !trade.trim() || !toLineItems()} />
+        </Card>
+      )}
+
+      <SectionLabel>{`Quotes · ${estimates.rows.length}`}</SectionLabel>
+      {estimates.rows.length === 0 ? (
+        <Empty message="No quotes yet." />
+      ) : (
+        <Card style={{ paddingVertical: Spacing.xs }}>
+          {estimates.rows.map((e, i) => (
+            <View key={e.id} style={[styles.listRow, i < estimates.rows.length - 1 && styles.rowBorder]}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowTitle} onPress={() => router.push(`/estimate/${e.id}`)}>{e.title}</Text>
+                <Text style={styles.meta}>{fmtCents(e.total_cents)} · {e.trade}</Text>
+              </View>
+              <Badge label={e.status} tone={EST_TONE[e.status]} />
+            </View>
+          ))}
+        </Card>
+      )}
+
+      <SectionLabel>{`Invoices · ${invoices.rows.length}`}</SectionLabel>
+      {invoices.rows.length === 0 ? (
+        <Empty message="No invoices yet." />
+      ) : (
+        <Card style={{ paddingVertical: Spacing.xs }}>
+          {invoices.rows.map((inv, i) => (
+            <View key={inv.id} style={[styles.listRow, i < invoices.rows.length - 1 && styles.rowBorder]}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowTitle} onPress={() => router.push(`/invoice/${inv.id}`)}>{inv.title}</Text>
+                <Text style={styles.meta}>{fmtCents(inv.amount_cents)}{inv.due_on ? ` · due ${inv.due_on}` : ''}</Text>
+              </View>
+              <Badge label={inv.status} tone={INV_TONE[inv.status]} />
+            </View>
+          ))}
+        </Card>
+      )}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
+  name: { fontSize: FontSizes.xl, fontWeight: '900', color: Colors.ink },
+  meta: { fontSize: FontSizes.xs, color: Colors.slate, marginTop: 2 },
+  notes: { fontSize: FontSizes.sm, color: Colors.ink, marginTop: Spacing.sm, fontStyle: 'italic' },
+  input: {
+    borderWidth: 1, borderColor: Colors.line, borderRadius: Radius.md, paddingHorizontal: Spacing.md,
+    paddingVertical: 9, fontSize: FontSizes.sm, color: Colors.ink, backgroundColor: Colors.paper, marginBottom: Spacing.sm,
+  },
+  small: { flex: 1, marginBottom: 0 },
+  itemRow: { flexDirection: 'row', gap: Spacing.xs, marginBottom: Spacing.sm },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingVertical: Spacing.sm, paddingHorizontal: Spacing.xs },
+  rowBorder: { borderBottomWidth: 1, borderBottomColor: Colors.line },
+  rowTitle: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.info },
+});
