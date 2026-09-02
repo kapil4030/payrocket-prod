@@ -1,0 +1,107 @@
+/**
+ * The app's data layer: one tiny read hook over PostgREST (RLS scopes every
+ * row to the signed-in user's tenant — migration 0004) and a command runner
+ * that refreshes readers afterward. No client-side caches to go stale: a
+ * mutation tells every live reader to refetch.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { FieldOSError } from '@field-os/client';
+import type { CommandInput, CommandName, CommandResult } from '@field-os/client';
+
+import { useSessionStore } from './session-context';
+
+// ---------------------------------------------------------------- refresh bus
+
+const refreshListeners = new Set<() => void>();
+
+/** Ask every mounted reader to refetch (called after each command). */
+export function refreshAll(): void {
+  refreshListeners.forEach((l) => l());
+}
+
+// ---------------------------------------------------------------- reads
+
+export interface Reader<T> {
+  rows: T[];
+  loading: boolean;
+  error: string | null;
+  refresh: () => void;
+}
+
+/** Live rows from a table or view, tenant-scoped by RLS. `query` is a
+ * PostgREST querystring (`order=created_at.desc&status=eq.new`). */
+export function useSelect<T = Record<string, unknown>>(relation: string, query = ''): Reader<T> {
+  const store = useSessionStore();
+  const [rows, setRows] = useState<T[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const gen = useRef(0);
+
+  const load = useCallback(() => {
+    const g = ++gen.current;
+    setLoading(true);
+    store
+      .client()
+      .select<T>(relation, query)
+      .then((r) => {
+        if (gen.current !== g) return;
+        setRows(r);
+        setError(null);
+      })
+      .catch((e: unknown) => {
+        if (gen.current !== g) return;
+        setError(e instanceof Error ? e.message : 'Failed to load');
+      })
+      .finally(() => {
+        if (gen.current === g) setLoading(false);
+      });
+  }, [store, relation, query]);
+
+  useEffect(() => {
+    load();
+    refreshListeners.add(load);
+    return () => {
+      refreshListeners.delete(load);
+      gen.current++; // cancel in-flight
+    };
+  }, [load]);
+
+  return { rows, loading, error, refresh: load };
+}
+
+// ---------------------------------------------------------------- writes
+
+export interface CommandRunner {
+  /** Run a command; on success every live reader refetches. Returns null on failure and exposes the message. */
+  run: <N extends CommandName>(name: N, input: CommandInput<N>) => Promise<CommandResult<N> | null>;
+  busy: boolean;
+  error: string | null;
+  clearError: () => void;
+}
+
+export function useCommand(): CommandRunner {
+  const store = useSessionStore();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = useCallback(
+    async <N extends CommandName>(name: N, input: CommandInput<N>): Promise<CommandResult<N> | null> => {
+      setBusy(true);
+      setError(null);
+      try {
+        const result = await store.client().command(name, input);
+        refreshAll();
+        return result;
+      } catch (e) {
+        setError(e instanceof FieldOSError ? e.message : e instanceof Error ? e.message : 'Request failed');
+        return null;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [store],
+  );
+
+  return { run, busy, error, clearError: () => setError(null) };
+}

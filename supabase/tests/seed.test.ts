@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
-const FILES = ['migrations/0001_init.sql', 'migrations/0002_operations_spine.sql', 'migrations/0003_auth_and_views.sql', 'seed.sql'];
+const FILES = ['migrations/0001_init.sql', 'migrations/0002_operations_spine.sql', 'migrations/0003_auth_and_views.sql', 'migrations/0004_postgrest_reads.sql', 'seed.sql'];
 
 let db: PGlite;
 before(async () => {

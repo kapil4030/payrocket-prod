@@ -14,5 +14,5 @@ export default function Index() {
       </View>
     );
   }
-  return <Redirect href={session.status === 'signed_in' ? '/home' : '/sign-in'} />;
+  return <Redirect href={session.status === 'signed_in' ? '/(tabs)/home' : '/sign-in'} />;
 }
