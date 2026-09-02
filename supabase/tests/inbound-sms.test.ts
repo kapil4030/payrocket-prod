@@ -1,0 +1,100 @@
+/** Inbound SMS on the real schema: a text becomes a lead through the real
+ * command (activity + outbox → the agent notifies the owner); a follow-up
+ * text joins the open lead; known customers keep their name; the Twilio
+ * signature scheme accepts genuine and refuses tampered. */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+import { newId } from '@field-os/types';
+import { decide } from '@field-os/agent';
+
+import type { Q } from '../functions/_shared/commands/context.ts';
+import { CommandError } from '../functions/_shared/commands/context.ts';
+import { handleInboundSms, resolveInboundTenant, twilioSignature, verifyTwilioSignature } from '../functions/_shared/inbound-sms.ts';
+import { toDomainEvent } from '../functions/_shared/domain-events.ts';
+import type { OutboxRow } from '../functions/_shared/domain-events.ts';
+
+const M = ['0001_init.sql', '0002_operations_spine.sql', '0003_auth_and_views.sql', '0004_postgrest_reads.sql']
+  .map((f) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
+
+const T = newId();
+const OWNER = newId();
+
+let db: PGlite;
+const q: Q = { query: (text, params) => db.query(text, params) as Promise<{ rows: never[] }> };
+
+before(async () => {
+  db = new PGlite();
+  for (const m of M) await db.exec(m);
+  await db.exec(`
+    insert into tenant (id, name, slug) values ('${T}', 'Bansal HVAC', 'bansal');
+    insert into app_user (id, tenant_id, role, name, phone) values ('${OWNER}', '${T}', 'owner', 'Kapil', '+15550001');
+    insert into customer (id, tenant_id, name, phone) values ('cust-linda', '${T}', 'Linda Harper', '+15122201145');
+  `);
+});
+after(async () => { await db.close(); });
+
+test('a stranger texts in: lead created, agent notified through the pipeline', async () => {
+  const out = await db.transaction(async (tx) =>
+    handleInboundSms(tx as unknown as Q, T, { from: '+15125550201', body: 'AC died, can someone come today?' }),
+  );
+  assert.equal(out.appended, false);
+
+  const { rows: leads } = await db.query<{ name: string; source: string; status: string }>(
+    `select name, source, status from lead where id = '${out.leadId}'`,
+  );
+  assert.equal(leads[0].source, 'text');
+  assert.equal(leads[0].name, 'Text from (512) 555-0201');
+  assert.equal(leads[0].status, 'new');
+
+  const { rows: obx } = await db.query<OutboxRow>(
+    `select id, tenant_id, type, payload, created_at from domain_event_outbox where tenant_id = '${T}' and type = 'lead.created'`,
+  );
+  assert.equal(obx.length, 1);
+  const ev = await toDomainEvent(q, T, obx[0]);
+  assert.ok(ev && ev.type === 'lead.created');
+  const [p] = decide(ev, { now: new Date().toISOString() });
+  assert.equal(p.action.kind, 'notify_owner');
+});
+
+test('a second text from the same number joins the open lead — one card, whole story', async () => {
+  const again = await db.transaction(async (tx) =>
+    handleInboundSms(tx as unknown as Q, T, { from: '+15125550201', body: 'Also the thermostat screen is blank.' }),
+  );
+  assert.equal(again.appended, true);
+  const { rows } = await db.query<{ message: string }>(`select message from lead where id = '${again.leadId}'`);
+  assert.match(rows[0].message, /AC died.*\n.*thermostat/s);
+  const { rows: count } = await db.query<{ n: number }>(`select count(*)::int as n from lead where tenant_id = '${T}'`);
+  assert.equal(count[0].n, 1, 'no duplicate lead');
+});
+
+test('a known customer texting in keeps their name in the inbox', async () => {
+  const out = await db.transaction(async (tx) =>
+    handleInboundSms(tx as unknown as Q, T, { from: '+15122201145', body: 'Upstairs AC acting up again.' }),
+  );
+  const { rows } = await db.query<{ name: string }>(`select name from lead where id = '${out.leadId}'`);
+  assert.equal(rows[0].name, 'Linda Harper');
+});
+
+test('tenant routing: pinned env wins; a single tenant resolves; two tenants without a pin refuse', async () => {
+  assert.equal(await resolveInboundTenant(q), T);
+  assert.equal(await resolveInboundTenant(q, T), T);
+  await assert.rejects(resolveInboundTenant(q, 'nope'), (e: unknown) => e instanceof CommandError && e.code === 'not_found');
+  await db.query(`insert into tenant (id, name, slug) values ('${newId()}', 'Second Co', 'second')`);
+  await assert.rejects(resolveInboundTenant(q), (e: unknown) => e instanceof CommandError && e.code === 'ambiguous_tenant');
+});
+
+test('Twilio signatures: genuine accepts; tampered body, wrong token, and reordered params behave', async () => {
+  const url = 'https://example.supabase.co/functions/v1/inbound-sms';
+  const params = { From: '+15125550201', To: '+15125559999', Body: 'AC died' };
+  const sig = await twilioSignature('auth-token', url, params);
+
+  assert.equal(await verifyTwilioSignature('auth-token', url, params, sig), true);
+  // Param insertion order must not matter (Twilio sorts by key).
+  assert.equal(await verifyTwilioSignature('auth-token', url, { Body: 'AC died', To: '+15125559999', From: '+15125550201' }, sig), true);
+  assert.equal(await verifyTwilioSignature('auth-token', url, { ...params, Body: 'AC died!!!' }, sig), false);
+  assert.equal(await verifyTwilioSignature('wrong-token', url, params, sig), false);
+  assert.equal(await verifyTwilioSignature('auth-token', 'https://evil.example/hook', params, sig), false);
+  assert.equal(await verifyTwilioSignature('auth-token', url, params, ''), false);
+});

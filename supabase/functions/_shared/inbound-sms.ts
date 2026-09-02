@@ -1,0 +1,112 @@
+// INBOUND SMS → LEAD. "Inbound texts are captured as leads automatically —
+// no one has to be at the phone" (the Leads screen's promise) becomes real:
+// Twilio POSTs every text to functions/inbound-sms; the sender lands in the
+// lead inbox, the outbox tells the agent, the owner gets notified.
+//
+// Pure logic here (Q + WebCrypto), Deno glue in functions/inbound-sms.
+// Signature scheme is Twilio's: Base64(HMAC-SHA1(url + params sorted by key,
+// each appended as name+value)) in the X-Twilio-Signature header.
+
+import type { CommandCtx, Q } from './commands/context.ts';
+import { CommandError } from './commands/context.ts';
+import { createLead } from './commands/leads.ts';
+
+// ---------------------------------------------------------------- signature
+
+export async function twilioSignature(authToken: string, url: string, params: Record<string, string>): Promise<string> {
+  const data = url + Object.keys(params).sort().map((k) => k + params[k]).join('');
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(authToken), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(data)));
+  return btoa(String.fromCharCode(...sig));
+}
+
+export async function verifyTwilioSignature(authToken: string, url: string, params: Record<string, string>, signature: string): Promise<boolean> {
+  const expected = await twilioSignature(authToken, url, params);
+  if (expected.length !== signature.length) return false;
+  // Constant-time compare.
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ signature.charCodeAt(i);
+  return diff === 0;
+}
+
+// ---------------------------------------------------------------- routing
+
+/**
+ * Which business does this text belong to? Explicit env pin first (the
+ * single-tenant launch case); otherwise, if exactly one tenant exists, it's
+ * theirs. Multi-tenant number routing needs a business_settings column —
+ * queued for migration 0005 (ask Kapil) alongside the activity enum value.
+ */
+export async function resolveInboundTenant(db: Q, envTenantId?: string): Promise<string> {
+  if (envTenantId) {
+    const { rows } = await db.query<{ id: string }>(`select id from tenant where id = $1`, [envTenantId]);
+    if (rows.length === 0) throw new CommandError('not_found', 'FIELD_OS_INBOUND_TENANT does not exist');
+    return rows[0].id;
+  }
+  const { rows } = await db.query<{ id: string }>(`select id from tenant limit 2`);
+  if (rows.length === 1) return rows[0].id;
+  throw new CommandError('ambiguous_tenant', 'multiple tenants and no FIELD_OS_INBOUND_TENANT set — number routing lands with migration 0005');
+}
+
+// ---------------------------------------------------------------- the lead
+
+const prettyPhone = (p: string): string => {
+  const m = p.replace(/\D/g, '').match(/^1?(\d{3})(\d{3})(\d{4})$/);
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : p;
+};
+
+export interface InboundResult {
+  leadId: string;
+  /** true when the text joined an already-open lead instead of creating a duplicate. */
+  appended: boolean;
+}
+
+/**
+ * The text becomes (or extends) a lead. A second text from the same number
+ * while their request is still open appends to it — one caller, one card in
+ * the inbox. New numbers go through the REAL lead.create command (activity
+ * row + lead.created outbox → the agent notifies the owner).
+ */
+export async function handleInboundSms(
+  db: Q,
+  tenantId: string,
+  msg: { from: string; body: string },
+  now: () => string = () => new Date().toISOString(),
+): Promise<InboundResult> {
+  const from = msg.from.trim();
+  const body = msg.body.trim();
+  if (!from) throw new CommandError('invalid_sms', 'no sender number');
+
+  const { rows: open } = await db.query<{ id: string; message: string }>(
+    `select id, message from lead where tenant_id = $1 and phone = $2 and status in ('new', 'contacted')
+     order by created_at desc limit 1`,
+    [tenantId, from],
+  );
+  if (open.length > 0) {
+    await db.query(
+      `update lead set message = case when message = '' then $3 else message || E'\n' || $3 end where tenant_id = $1 and id = $2`,
+      [tenantId, open[0].id, body],
+    );
+    return { leadId: open[0].id, appended: true };
+  }
+
+  // The system actor (worker convention): attributable, FK-safe.
+  const { rows: actors } = await db.query<{ id: string; role: 'owner' | 'dispatcher' | 'technician' }>(
+    `select id, role from app_user where tenant_id = $1 and role <> 'customer' order by (role = 'owner') desc, created_at limit 1`,
+    [tenantId],
+  );
+  if (actors.length === 0) throw new CommandError('not_found', 'this company has no staff to receive leads');
+  const ctx: CommandCtx = { db, tenantId, actorId: actors[0].id, actorRole: actors[0].role, now };
+
+  // Known customer texting in? Their name beats a bare number in the inbox.
+  const { rows: known } = await db.query<{ name: string }>(
+    `select name from customer where tenant_id = $1 and regexp_replace(phone, '\\D', '', 'g') = regexp_replace($2, '\\D', '', 'g') limit 1`,
+    [tenantId, from],
+  );
+  const name = known[0]?.name ?? `Text from ${prettyPhone(from)}`;
+
+  const lead = await createLead(ctx, { source: 'text', name, phone: from, message: body || '(no message)' });
+  return { leadId: lead.id, appended: false };
+}
+
+export const TWIML_EMPTY = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
