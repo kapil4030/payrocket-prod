@@ -6,11 +6,14 @@
 // activity_log row, invariant 12) and leave draft/human pending for the app's
 // approval surface. Idempotent: unique (outbox_id, action->>'kind').
 import { decide } from '@field-os/agent';
-import type { AgentAction, DomainEvent, PolicyContext, Proposal } from '@field-os/agent';
+import type { AgentAction, PolicyContext, Proposal } from '@field-os/agent';
 import { newId } from '@field-os/types';
 
 import { sql } from '../_shared/db.ts';
 import { json } from '../_shared/http.ts';
+import { asQ } from '../_shared/q-adapter.ts';
+import { toDomainEvent } from '../_shared/domain-events.ts';
+import type { OutboxRow } from '../_shared/domain-events.ts';
 import type { Tx } from '../_shared/db.ts';
 
 /** Where an executed action is logged (invariant 12: exactly one row per executed proposal). */
@@ -35,8 +38,16 @@ function entityOf(action: AgentAction): { type: string; id: string } {
   }
 }
 
-async function drainOne(tx: Tx, row: { id: string; tenant_id: string; payload: DomainEvent }): Promise<number> {
+async function drainOne(tx: Tx, row: OutboxRow): Promise<number> {
   const tenantId = row.tenant_id;
+
+  // Column + payload → one DomainEvent (enriched where the policy needs it).
+  // Unmappable rows are published with zero proposals — never wedge the drain.
+  const event = await toDomainEvent(asQ(tx), tenantId, row);
+  if (!event) {
+    await tx`update domain_event_outbox set published_at = now() where id = ${row.id}`;
+    return 0;
+  }
   const tenant = (await tx`select trust_overrides from tenant where id = ${tenantId}`)[0] as
     | { trust_overrides: Record<string, unknown> }
     | undefined;
@@ -55,7 +66,7 @@ async function drainOne(tx: Tx, row: { id: string; tenant_id: string; payload: D
     // need them simply don't fire until then (they degrade to no proposal).
   };
 
-  const proposals: Proposal[] = decide(row.payload, ctx);
+  const proposals: Proposal[] = decide(event, ctx);
   let written = 0;
 
   for (const p of proposals) {
@@ -92,11 +103,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   const result = await sql.begin(async (tx) => {
     const rows = (await tx`
-      select id, tenant_id, payload from domain_event_outbox
+      select id, tenant_id, type, payload, created_at from domain_event_outbox
       where published_at is null
       order by created_at
       limit 100
-      for update skip locked`) as unknown as { id: string; tenant_id: string; payload: DomainEvent }[];
+      for update skip locked`) as unknown as OutboxRow[];
 
     let proposals = 0;
     for (const row of rows) proposals += await drainOne(tx, row);
