@@ -59,6 +59,8 @@ test('quote link: loads the customer view; the page renders lines, total, and th
   assert.match(page, /\$1,355\.00/);
   assert.match(page, /Approve this quote/);
   assert.match(page, /Prepared for Linda Harper/);
+  assert.match(page, /Print \/ Save as PDF/, 'the page doubles as the PDF');
+  assert.match(page, /@media print/, 'buttons vanish on paper');
 });
 
 test('the customer taps approve: the JOB is born and the trail says who decided', async () => {

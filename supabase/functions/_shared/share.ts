@@ -181,6 +181,14 @@ export function renderSharePage(v: ShareView, opts: { message?: string } = {}): 
   .decline{background:transparent;color:#5C6B7A;border:1px solid #D9D2C0}
   .fine{font-size:12px;color:#8A8F98;line-height:1.5}
   .msg{background:#E7F5EC;color:#1A7A3E;border-radius:10px;padding:10px 12px;font-size:13px;font-weight:700;margin-bottom:14px}
+  .printbar{margin-top:14px;text-align:center}
+  .printbtn{background:transparent;color:#5C6B7A;border:1px solid #D9D2C0;font-size:13px;padding:9px 16px}
+  @media print{
+    body{background:#fff}
+    .wrap{max-width:none;padding:0}
+    .card{box-shadow:none;border:1px solid #D9D2C0}
+    .actions,.printbar,.fine{display:none}
+  }
 </style></head><body><div class="wrap">
   <div class="brand">${esc(v.businessName)}</div>
   <div class="card">
@@ -190,6 +198,7 @@ export function renderSharePage(v: ShareView, opts: { message?: string } = {}): 
     <p style="font-size:13px;color:#5C6B7A;margin:0 0 10px">Prepared for ${esc(v.customerName)}</p>
     <table>${rows}<tr class="total"><td>Total</td><td class="amt">${money(v.totalCents)}</td></tr></table>
     ${actions}
+    <div class="printbar"><button type="button" class="printbtn" onclick="window.print()">Print / Save as PDF</button></div>
   </div>
   <p class="fine" style="text-align:center;margin-top:14px">Powered by Field OS</p>
 </div></body></html>`;

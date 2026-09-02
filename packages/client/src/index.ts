@@ -31,6 +31,7 @@ export type {
   CustomerRow, LeadRow, EstimateRow, JobRow, CrewRow, InvoiceRow, SettingsRow,
   ConvertLeadResult, ApproveEstimateResult, LineItemIn, SlotIn, ProposalRow, MeResult,
   SignupInput, SignupResult, InviteResult, AcceptResult, ShareKind, ShareLink,
+  PlanWeekInput, PlanWeekResult, PlannedMove, ApplyPlanInput, ApplyPlanResult,
 } from '../../../supabase/functions/_shared/commands/contracts.ts';
 
 /** A command refusal (4xx) or transport failure, with everything the UI needs to react. */

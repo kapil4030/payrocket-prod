@@ -35,10 +35,30 @@ export default function CustomerDetailScreen() {
   const [title, setTitle] = useState('');
   const [trade, setTrade] = useState('');
   const [items, setItems] = useState<DraftItem[]>([{ description: '', qty: '1', price: '' }]);
+  const [editing, setEditing] = useState(false);
+  const [edit, setEdit] = useState({ phone: '', email: '', address: '', propertyNotes: '' });
 
   const c = customers.rows[0];
   if (customers.loading && !c) return <Loading label="Loading customer…" />;
   if (!c) return <Empty message={customers.error ?? 'Customer not found.'} />;
+
+  function startEdit() {
+    setEdit({ phone: c.phone, email: c.email ?? '', address: c.address, propertyNotes: c.property_notes });
+    setEditing(true);
+  }
+
+  async function saveEdit() {
+    const ok = await cmd.run('customer.update', {
+      customerId: c.id,
+      patch: {
+        phone: edit.phone.trim(),
+        email: edit.email.trim() || null,
+        address: edit.address.trim(),
+        propertyNotes: edit.propertyNotes.trim(),
+      },
+    });
+    if (ok) setEditing(false);
+  }
 
   function toLineItems(): LineItemIn[] | null {
     const out: LineItemIn[] = [];
@@ -71,9 +91,23 @@ export default function CustomerDetailScreen() {
 
       <Card>
         <Text style={styles.name}>{c.name}</Text>
-        <Text style={styles.meta}>{[c.phone, c.email].filter(Boolean).join(' · ')}</Text>
-        {c.address ? <Text style={styles.meta}>{c.address}</Text> : null}
-        {c.property_notes ? <Text style={styles.notes}>{c.property_notes}</Text> : null}
+        {!editing ? (
+          <>
+            <Text style={styles.meta}>{[c.phone, c.email].filter(Boolean).join(' · ')}</Text>
+            {c.address ? <Text style={styles.meta}>{c.address}</Text> : null}
+            {c.property_notes ? <Text style={styles.notes}>{c.property_notes}</Text> : null}
+            {canQuote && <Button label="Edit details" variant="ghost" onPress={startEdit} />}
+          </>
+        ) : (
+          <>
+            <TextInput style={styles.input} value={edit.phone} onChangeText={(t) => setEdit((x) => ({ ...x, phone: t }))} keyboardType="phone-pad" placeholder="Phone" placeholderTextColor={Colors.gray} accessibilityLabel="Customer phone" />
+            <TextInput style={styles.input} value={edit.email} onChangeText={(t) => setEdit((x) => ({ ...x, email: t }))} autoCapitalize="none" keyboardType="email-address" placeholder="Email" placeholderTextColor={Colors.gray} accessibilityLabel="Customer email" />
+            <TextInput style={styles.input} value={edit.address} onChangeText={(t) => setEdit((x) => ({ ...x, address: t }))} placeholder="Address" placeholderTextColor={Colors.gray} accessibilityLabel="Customer address" />
+            <TextInput style={styles.input} value={edit.propertyNotes} onChangeText={(t) => setEdit((x) => ({ ...x, propertyNotes: t }))} multiline placeholder="Property notes (gate codes, pets, access…)" placeholderTextColor={Colors.gray} accessibilityLabel="Property notes" />
+            <Button label={cmd.busy ? 'Saving…' : 'Save details'} onPress={saveEdit} disabled={cmd.busy || !edit.phone.trim()} />
+            <Button label="Cancel" variant="ghost" onPress={() => setEditing(false)} />
+          </>
+        )}
       </Card>
 
       {canQuote && (

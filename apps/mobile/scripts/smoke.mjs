@@ -52,6 +52,10 @@ const state = {
   proposal: [
     { id: 'prop-1', trust: 'draft', status: 'pending', rationale: 'Job "Igniter swap" is complete with $315.00 of logged work and no invoice.', action: { kind: 'draft_invoice', jobId: 'job-1', amount: 315 }, created_at: '2026-09-02T02:00:00Z' },
   ],
+  balances: [
+    { account: 'business:receivables', balance_cents: 31500 },
+    { account: 'business:revenue', balance_cents: -31500 },
+  ],
   lead_inbox: () => [{
     tenant_id: 't1',
     new_count: state.lead.filter((l) => l.status === 'new').length,
@@ -104,6 +108,20 @@ const commands = {
     e.status = 'approved';
     e.job_id = 'job-1';
     return { estimate: e, jobId: 'job-1' };
+  },
+  'schedule.planWeek': () => ({
+    dates: ['2026-09-02', '2026-09-03', '2026-09-04', '2026-09-05', '2026-09-06'],
+    moves: [{ jobId: 'job-1', title: 'Igniter swap', customerName: 'James Brown', fromDate: '2026-09-02', toDate: '2026-09-03' }],
+    currentDrive: 120,
+    plannedDrive: 80,
+    unplacedIds: [],
+  }),
+  'schedule.applyPlan': (i) => {
+    for (const m of i.moves) {
+      const j = state.job_with_assignees.find((x) => x.id === m.jobId);
+      if (j) j.date = m.toDate;
+    }
+    return { applied: i.moves.length, skipped: [] };
   },
 };
 
@@ -226,9 +244,13 @@ async function run() {
   await page.getByRole('button', { name: 'Convert to customer' }).first().click();
   await expectText(page, 'Converted to a customer', 'convert moves the lead to Handled');
 
-  // 3 · Jobs: board + advance.
+  // 3 · Jobs: board + the week planner + advance.
   await page.getByRole('tab', { name: 'Jobs' }).click().catch(() => page.getByText('Jobs', { exact: true }).first().click());
   await expectText(page, 'Igniter swap', 'board shows the live job');
+  await page.getByRole('button', { name: '✨ Plan my week' }).click();
+  await expectText(page, '1 move, about 40 min less driving', 'plan preview explains its win');
+  await page.getByRole('button', { name: 'Apply the plan' }).click();
+  await expectText(page, 'Tomorrow · 1', 'applied plan moved the job to tomorrow');
   await page.getByLabel('Open job Igniter swap').click();
   await expectText(page, 'Head out (en route)', 'job detail shows the next status action');
   await page.getByRole('button', { name: 'Head out (en route)' }).click();
@@ -237,6 +259,7 @@ async function run() {
   // 4 · Money: send the draft invoice.
   await page.goBack();
   await page.getByText('Money', { exact: true }).first().click();
+  await expectText(page, 'Owed to you', 'Money leads with the real books');
   await expectText(page, '$315.00', 'Money lists the invoice with server cents');
   await page.getByLabel('Open invoice Igniter swap').click();
   await page.getByRole('button', { name: 'Send the invoice' }).click();

@@ -4,12 +4,15 @@
  * work floats to the top so it never hides. Tap through for actions.
  */
 import { useRouter } from 'expo-router';
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { useSelect } from '@/lib/data';
+import type { PlanWeekResult } from '@field-os/client';
+
+import { useCommand, useSelect } from '@/lib/data';
+import { useSession } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
-import { Badge, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
+import { Badge, Button, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
 
 export interface Assignee {
   user_id: string;
@@ -76,6 +79,10 @@ export function JobCard({ job, onPress }: { job: BoardRow; onPress: () => void }
 export default function JobsScreen() {
   const jobs = useSelect<BoardRow>('job_with_assignees', 'select=*&order=date.asc.nullsfirst,status');
   const router = useRouter();
+  const cmd = useCommand();
+  const session = useSession();
+  const canPlan = session.actor?.role === 'owner' || session.actor?.role === 'dispatcher';
+  const [plan, setPlan] = useState<PlanWeekResult | null>(null);
   const today = new Date().toISOString().slice(0, 10);
 
   const active = jobs.rows.filter((j) => j.status !== 'paid');
@@ -85,12 +92,51 @@ export default function JobsScreen() {
     groups.set(key, [...(groups.get(key) ?? []), j]);
   }
 
+  async function planMyWeek() {
+    const out = await cmd.run('schedule.planWeek', { startDate: today, days: 5 });
+    if (out) setPlan(out);
+  }
+
+  async function applyPlan() {
+    if (!plan || plan.moves.length === 0) return;
+    const out = await cmd.run('schedule.applyPlan', { moves: plan.moves.map((m) => ({ jobId: m.jobId, toDate: m.toDate })) });
+    if (out) setPlan(null);
+  }
+
   return (
     <ScrollView
       contentContainerStyle={styles.screen}
       refreshControl={<RefreshControl refreshing={jobs.loading} onRefresh={jobs.refresh} tintColor={Colors.navy} />}
     >
       {jobs.error ? <ErrorNote message={jobs.error} onRetry={jobs.refresh} /> : null}
+      {cmd.error ? <ErrorNote message={cmd.error} onRetry={cmd.clearError} /> : null}
+
+      {canPlan && !plan && (
+        <Button label={cmd.busy ? 'Planning…' : '✨ Plan my week'} variant="secondary" onPress={planMyWeek} disabled={cmd.busy} />
+      )}
+      {plan && (
+        <Card>
+          <Text style={styles.planTitle}>
+            {plan.moves.length === 0
+              ? 'Your week is already well planned — nothing worth moving.'
+              : `Plan ready: ${plan.moves.length} move${plan.moves.length === 1 ? '' : 's'}, about ${Math.max(0, Math.round(plan.currentDrive - plan.plannedDrive))} min less driving.`}
+          </Text>
+          {plan.moves.map((m) => (
+            <Text key={m.jobId} style={styles.planMove}>
+              • {m.title} ({m.customerName}) — {m.fromDate ?? 'unscheduled'} → {m.toDate}
+            </Text>
+          ))}
+          {plan.unplacedIds.length > 0 && (
+            <Text style={[styles.planMove, { color: Colors.danger }]}>
+              {plan.unplacedIds.length} job{plan.unplacedIds.length === 1 ? '' : 's'} did not fit and stay put.
+            </Text>
+          )}
+          {plan.moves.length > 0 && (
+            <Button label={cmd.busy ? 'Applying…' : 'Apply the plan'} onPress={applyPlan} disabled={cmd.busy} />
+          )}
+          <Button label="Dismiss" variant="ghost" onPress={() => setPlan(null)} />
+        </Card>
+      )}
       {jobs.loading && jobs.rows.length === 0 ? (
         <Loading label="Loading the board…" />
       ) : active.length === 0 ? (
@@ -115,4 +161,6 @@ const styles = StyleSheet.create({
   crewDot: { width: 10, height: 34, borderRadius: Radius.pill },
   title: { fontSize: FontSizes.base, fontWeight: '800', color: Colors.ink },
   meta: { fontSize: FontSizes.xs, color: Colors.slate, marginTop: 1 },
+  planTitle: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.ink, marginBottom: Spacing.xs },
+  planMove: { fontSize: FontSizes.xs, color: Colors.slate, lineHeight: 18 },
 });

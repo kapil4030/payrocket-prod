@@ -25,10 +25,16 @@ const GROUPS: { key: InvListRow['status'][]; label: string; tone: 'danger' | 'wa
   { key: ['paid'], label: 'Paid', tone: 'success' },
 ];
 
+interface BalanceRow { account: string; balance_cents: string | number }
+
 export default function MoneyScreen() {
   const invoices = useSelect<InvListRow>('invoice', 'select=id,customer_id,title,status,amount_cents,due_on&order=due_on.asc.nullslast');
+  // The BOOKS, not a client-side sum (rule 3): balances is the ledger view.
+  const balances = useSelect<BalanceRow>('balances', 'select=account,balance_cents');
   const cmd = useCommand();
   const router = useRouter();
+  const receivables = balances.rows.find((b) => b.account === 'business:receivables');
+  const revenue = balances.rows.find((b) => b.account === 'business:revenue');
 
   return (
     <ScrollView
@@ -37,6 +43,23 @@ export default function MoneyScreen() {
     >
       {cmd.error ? <ErrorNote message={cmd.error} onRetry={cmd.clearError} /> : null}
       {invoices.error ? <ErrorNote message={invoices.error} onRetry={invoices.refresh} /> : null}
+
+      {(receivables || revenue) && (
+        <Card>
+          <View style={styles.balanceRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.balanceLabel}>Owed to you</Text>
+              <Text style={styles.balanceAmt}>{fmtCents(receivables?.balance_cents ?? 0)}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.balanceLabel}>Billed all-time</Text>
+              <Text style={styles.balanceAmt}>{fmtCents(-Number(revenue?.balance_cents ?? 0))}</Text>
+            </View>
+          </View>
+          <Text style={styles.balanceNote}>Straight from the ledger — every figure double-entry, nothing computed on this phone.</Text>
+        </Card>
+      )}
+
       {invoices.loading && invoices.rows.length === 0 ? (
         <Loading label="Loading invoices…" />
       ) : invoices.rows.length === 0 ? (
@@ -81,4 +104,8 @@ const styles = StyleSheet.create({
   title: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.ink },
   meta: { fontSize: FontSizes.xs, color: Colors.slate, marginTop: 1 },
   amount: { fontSize: FontSizes.sm, fontWeight: '900', color: Colors.ink },
+  balanceRow: { flexDirection: 'row', gap: Spacing.md },
+  balanceLabel: { fontSize: FontSizes.xs, fontWeight: '800', color: Colors.slate, textTransform: 'uppercase', letterSpacing: 0.5 },
+  balanceAmt: { fontSize: FontSizes.xl, fontWeight: '900', color: Colors.accent, marginTop: 2 },
+  balanceNote: { fontSize: FontSizes.xs, color: Colors.gray, marginTop: Spacing.sm },
 });

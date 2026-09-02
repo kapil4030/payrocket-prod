@@ -2,10 +2,12 @@
  * approval births the JOB in the same server transaction. */
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import type { LineItemIn } from '@field-os/client';
 
 import { useCommand, useSelect } from '@/lib/data';
-import { fmtCents } from '@/lib/money';
+import { fmtCents, parseCents } from '@/lib/money';
 import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 import { Badge, Button, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
@@ -32,10 +34,38 @@ export default function EstimateDetailScreen() {
   const canDecide = session.actor?.role !== 'technician';
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [shareErr, setShareErr] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editItems, setEditItems] = useState<{ description: string; qty: string; price: string }[]>([]);
 
   const e = estimates.rows[0];
   if (estimates.loading && !e) return <Loading label="Loading quote…" />;
   if (!e) return <Empty message={estimates.error ?? 'Quote not found.'} />;
+
+  function startEditing() {
+    setEditTitle(e.title);
+    setEditItems(e.line_items.map((li) => ({ description: li.description, qty: String(li.qty), price: (li.unit_cents / 100).toFixed(2) })));
+    setEditing(true);
+  }
+
+  function editedLineItems(): LineItemIn[] | null {
+    const out: LineItemIn[] = [];
+    for (const it of editItems) {
+      if (!it.description.trim() && !it.price.trim()) continue;
+      const unitCents = parseCents(it.price);
+      const qty = parseInt(it.qty, 10);
+      if (!it.description.trim() || unitCents === null || !Number.isInteger(qty) || qty <= 0) return null;
+      out.push({ description: it.description.trim(), qty, unitCents });
+    }
+    return out.length > 0 ? out : null;
+  }
+
+  async function saveEdits() {
+    const lineItems = editedLineItems();
+    if (!editTitle.trim() || !lineItems) return;
+    const ok = await cmd.run('estimate.update', { estimateId: e.id, patch: { title: editTitle.trim(), lineItems } });
+    if (ok) setEditing(false);
+  }
 
   async function approve() {
     const out = await cmd.run('estimate.approve', { estimateId: e.id });
@@ -75,8 +105,26 @@ export default function EstimateDetailScreen() {
         <>
           <SectionLabel>Actions</SectionLabel>
           <Card>
-            {e.status === 'draft' && (
-              <Button label={cmd.busy ? 'Working…' : 'Send to customer'} onPress={() => void cmd.run('estimate.send', { estimateId: e.id })} disabled={cmd.busy} />
+            {e.status === 'draft' && !editing && (
+              <>
+                <Button label={cmd.busy ? 'Working…' : 'Send to customer'} onPress={() => void cmd.run('estimate.send', { estimateId: e.id })} disabled={cmd.busy} />
+                <Button label="Edit the quote" variant="ghost" onPress={startEditing} />
+              </>
+            )}
+            {e.status === 'draft' && editing && (
+              <>
+                <TextInput style={styles.input} value={editTitle} onChangeText={setEditTitle} placeholder="Quote title" placeholderTextColor={Colors.gray} accessibilityLabel="Quote title" />
+                {editItems.map((it, i) => (
+                  <View key={i} style={styles.itemEditRow}>
+                    <TextInput style={[styles.input, { flex: 2, marginBottom: 0 }]} value={it.description} onChangeText={(t) => setEditItems((arr) => arr.map((x, j) => (j === i ? { ...x, description: t } : x)))} placeholder="Line item" placeholderTextColor={Colors.gray} accessibilityLabel={`Item ${i + 1} description`} />
+                    <TextInput style={[styles.input, styles.small]} value={it.qty} onChangeText={(t) => setEditItems((arr) => arr.map((x, j) => (j === i ? { ...x, qty: t } : x)))} keyboardType="number-pad" placeholder="Qty" placeholderTextColor={Colors.gray} accessibilityLabel={`Item ${i + 1} quantity`} />
+                    <TextInput style={[styles.input, styles.small]} value={it.price} onChangeText={(t) => setEditItems((arr) => arr.map((x, j) => (j === i ? { ...x, price: t } : x)))} keyboardType="decimal-pad" placeholder="$ each" placeholderTextColor={Colors.gray} accessibilityLabel={`Item ${i + 1} unit price`} />
+                  </View>
+                ))}
+                <Button label="+ Add line" variant="ghost" onPress={() => setEditItems((arr) => [...arr, { description: '', qty: '1', price: '' }])} />
+                <Button label={cmd.busy ? 'Saving…' : 'Save changes'} onPress={saveEdits} disabled={cmd.busy || !editTitle.trim() || !editedLineItems()} />
+                <Button label="Cancel" variant="ghost" onPress={() => setEditing(false)} />
+              </>
             )}
             {e.status === 'sent' && (
               <>
@@ -125,6 +173,12 @@ const styles = StyleSheet.create({
   totalAmt: { fontSize: FontSizes.base, fontWeight: '900', color: Colors.accent },
   notes: { fontSize: FontSizes.xs, color: Colors.slate, marginTop: Spacing.sm, fontStyle: 'italic' },
   shareBox: { marginTop: Spacing.sm },
+  input: {
+    borderWidth: 1, borderColor: Colors.line, borderRadius: Radius.md, paddingHorizontal: Spacing.md,
+    paddingVertical: 9, fontSize: FontSizes.sm, color: Colors.ink, backgroundColor: Colors.paper, marginBottom: Spacing.sm,
+  },
+  small: { flex: 1, marginBottom: 0 },
+  itemEditRow: { flexDirection: 'row', gap: Spacing.xs, marginBottom: Spacing.sm },
   shareUrl: {
     fontSize: FontSizes.xs, color: Colors.ink, backgroundColor: Colors.paper, borderWidth: 1,
     borderColor: Colors.line, borderRadius: Radius.md, padding: Spacing.sm, marginTop: Spacing.xs,
