@@ -46,3 +46,9 @@ to an `app_user` (docs/10-backend-bridge.md), or paste a dev JWT.
 `npm run test -w apps/mobile` — SessionStore against a mock backend (auth wire
 format, me.get round-trip, persistence, refresh, honest failures) and the
 money helpers. Included in root `npm run check`.
+
+Browser smoke: `npm run export:web && npm run smoke` — Playwright drives the
+static web build against a mock backend speaking the production protocols
+(sign-in incl. bad password, live leads capture/convert, job advance, invoice
+send, proposal approve). Not part of `check` (needs the export + a browser);
+run it before shipping app changes.

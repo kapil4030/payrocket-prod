@@ -1,0 +1,254 @@
+/**
+ * App smoke suite: the WEB BUILD of apps/mobile driven by a real browser
+ * against a MOCK backend that speaks the two production protocols on the
+ * app's default local ports — Supabase auth + commands door + PostgREST.
+ * Proves the wiring the unit tests can't: routing, session persistence,
+ * every tab rendering live rows, and command → refetch round-trips.
+ *
+ * Run:  npm run export:web && node scripts/smoke.mjs
+ */
+import { createServer } from 'node:http';
+import { readFileSync, existsSync } from 'node:fs';
+import { extname, join } from 'node:path';
+import { chromium } from 'playwright';
+
+const DIST = new URL('../dist', import.meta.url).pathname;
+const APP_PORT = 8898; // static web build
+const API_PORT = 54321; // the app's default Supabase URL
+
+// ---------------------------------------------------------------- mock state
+
+const ME = {
+  actorId: 'user-owner', role: 'owner', name: 'Kapil Bansal', tenantId: 't1', tenantName: 'Bansal HVAC',
+  settings: { commission_split: 'hours', any_member_can_close: false },
+};
+
+const state = {
+  lead: [
+    { id: 'lead-1', source: 'text', name: 'Derek Nguyen', phone: '+15125550201', email: null, trade: 'HVAC', message: 'AC died, 98 out.', status: 'new', converted_customer_id: null, converted_estimate_id: null, created_at: '2026-09-02T01:00:00Z' },
+  ],
+  customer: [
+    { id: 'cust-1', name: 'James Brown', phone: '+15125550101', email: 'james@example.com', address: '100 Maple Grove Dr', property_notes: '' },
+  ],
+  app_user: [
+    { id: 'user-owner', name: 'Kapil Bansal', role: 'owner' },
+    { id: 'user-marcus', name: 'Marcus Reed', role: 'technician' },
+  ],
+  estimate: [
+    { id: 'est-1', customer_id: 'cust-1', job_id: null, title: 'Water heater replacement', trade: 'Plumbing', notes: '', status: 'sent', total_cents: 135500, line_items: [{ description: '50-gal water heater', qty: 1, unit_cents: 98000 }, { description: 'Install labor', qty: 3, unit_cents: 12500 }], created_at: '2026-09-01T12:00:00Z' },
+  ],
+  job: [],
+  job_with_assignees: [
+    { id: 'job-1', customer_id: 'cust-1', crew_id: 'crew-a', title: 'Igniter swap', trade: 'HVAC', status: 'scheduled', date: '2026-09-02', crew_name: 'Crew A', crew_color: '#2E8A8A', customer_name: 'James Brown', assignees: [{ user_id: 'user-marcus', name: 'Marcus Reed', role: 'lead', clock_in_at: null, clock_out_at: null }] },
+  ],
+  invoice: [
+    { id: 'inv-1', customer_id: 'cust-1', job_id: 'job-1', title: 'Igniter swap', status: 'draft', amount_cents: 31500, issued_on: null, due_on: null, line_items: [{ description: 'Igniter', qty: 1, unit_cents: 6500 }, { description: 'Labor', qty: 2, unit_cents: 12500 }] },
+  ],
+  proposal: [
+    { id: 'prop-1', trust: 'draft', status: 'pending', rationale: 'Job "Igniter swap" is complete with $315.00 of logged work and no invoice.', action: { kind: 'draft_invoice', jobId: 'job-1', amount: 315 }, created_at: '2026-09-02T02:00:00Z' },
+  ],
+  lead_inbox: () => [{
+    tenant_id: 't1',
+    new_count: state.lead.filter((l) => l.status === 'new').length,
+    open_count: state.lead.filter((l) => l.status === 'new' || l.status === 'contacted').length,
+    converted_30d: state.lead.filter((l) => l.status === 'converted').length,
+  }],
+};
+
+let nextId = 100;
+const nid = (p) => `${p}-${nextId++}`;
+
+const commands = {
+  'me.get': () => ME,
+  'lead.create': (i) => {
+    const row = { id: nid('lead'), source: i.source, name: i.name, phone: i.phone ?? null, email: i.email ?? null, trade: i.trade ?? '', message: i.message ?? '', status: 'new', converted_customer_id: null, converted_estimate_id: null, created_at: new Date().toISOString() };
+    state.lead.unshift(row);
+    return row;
+  },
+  'lead.convert': (i) => {
+    const lead = state.lead.find((l) => l.id === i.leadId);
+    const cust = { id: nid('cust'), name: lead.name, phone: lead.phone ?? '', email: lead.email, address: '', property_notes: '' };
+    state.customer.push(cust);
+    lead.status = 'converted';
+    lead.converted_customer_id = cust.id;
+    return { lead, customerId: cust.id, estimateId: null };
+  },
+  'lead.archive': (i) => {
+    state.lead.find((l) => l.id === i.leadId).status = 'archived';
+  },
+  'job.advance': (i) => {
+    const j = state.job_with_assignees.find((x) => x.id === i.jobId);
+    const order = ['scheduled', 'en_route', 'in_progress', 'completed'];
+    j.status = order[order.indexOf(j.status) + 1] ?? j.status;
+    return j;
+  },
+  'invoice.send': (i) => {
+    const inv = state.invoice.find((x) => x.id === i.invoiceId);
+    inv.status = 'sent';
+    inv.issued_on = '2026-09-02';
+    inv.due_on = '2026-09-16';
+    return inv;
+  },
+  'proposal.approve': (i) => {
+    const p = state.proposal.find((x) => x.id === i.proposalId);
+    p.status = 'approved';
+    return p;
+  },
+  'estimate.approve': (i) => {
+    const e = state.estimate.find((x) => x.id === i.estimateId);
+    e.status = 'approved';
+    e.job_id = 'job-1';
+    return { estimate: e, jobId: 'job-1' };
+  },
+};
+
+// ---------------------------------------------------------------- mock server
+
+function sendJson(res, status, body) {
+  const data = JSON.stringify(body);
+  res.writeHead(status, {
+    'content-type': 'application/json',
+    'access-control-allow-origin': '*',
+    'access-control-allow-headers': '*',
+    'access-control-allow-methods': '*',
+  });
+  res.end(data);
+}
+
+const api = createServer(async (req, res) => {
+  if (req.method === 'OPTIONS') return sendJson(res, 200, {});
+  const url = new URL(req.url, `http://127.0.0.1:${API_PORT}`);
+  let body = '';
+  for await (const chunk of req) body += chunk;
+
+  if (url.pathname === '/auth/v1/token') {
+    const grant = url.searchParams.get('grant_type');
+    const creds = body ? JSON.parse(body) : {};
+    if (grant === 'password' && creds.password === 'goodpass') {
+      return sendJson(res, 200, { access_token: 'jwt-smoke', refresh_token: 'refresh-smoke', expires_in: 3600 });
+    }
+    return sendJson(res, 400, { error_description: 'Invalid login credentials' });
+  }
+
+  if (url.pathname.startsWith('/functions/v1/commands/')) {
+    const name = url.pathname.split('/').pop();
+    const handler = commands[name];
+    if (!handler) return sendJson(res, 404, { error: `no such command: ${name}`, code: 'unknown_command' });
+    const result = handler(body ? JSON.parse(body) : {});
+    return sendJson(res, 200, { ok: true, result });
+  }
+
+  if (url.pathname.startsWith('/rest/v1/')) {
+    const relation = url.pathname.split('/').pop();
+    let rows = typeof state[relation] === 'function' ? state[relation]() : state[relation];
+    if (!rows) return sendJson(res, 404, { message: `unknown relation ${relation}` });
+    for (const [k, v] of url.searchParams) {
+      if (v.startsWith('eq.')) rows = rows.filter((r) => String(r[k]) === v.slice(3));
+      else if (v.startsWith('neq.')) rows = rows.filter((r) => String(r[k]) !== v.slice(4));
+    }
+    return sendJson(res, 200, rows);
+  }
+
+  sendJson(res, 404, { error: 'not found' });
+});
+
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.ico': 'image/x-icon', '.png': 'image/png', '.ttf': 'font/ttf' };
+const app = createServer((req, res) => {
+  const path = new URL(req.url, `http://127.0.0.1:${APP_PORT}`).pathname;
+  let file = join(DIST, path === '/' ? 'index.html' : path);
+  if (!existsSync(file)) file = existsSync(`${file}.html`) ? `${file}.html` : join(DIST, 'index.html');
+  try {
+    const data = readFileSync(file);
+    res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' });
+    res.end(data);
+  } catch {
+    res.writeHead(404);
+    res.end('not found');
+  }
+});
+
+// ---------------------------------------------------------------- the run
+
+let passed = 0;
+const fail = (msg) => { console.error(`  [FAIL] ${msg}`); process.exitCode = 1; };
+const pass = (msg) => { passed++; console.log(`  [PASS] ${msg}`); };
+
+async function expectText(page, text, label) {
+  try {
+    await page.getByText(text, { exact: false }).first().waitFor({ timeout: 8000 });
+    pass(label);
+  } catch {
+    fail(`${label} — did not find "${text}"`);
+  }
+}
+
+async function run() {
+  await new Promise((r) => api.listen(API_PORT, r));
+  await new Promise((r) => app.listen(APP_PORT, r));
+
+  // Pinned system chromium (PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD environments).
+  const executablePath = process.env.SMOKE_CHROMIUM ?? '/opt/pw-browsers/chromium';
+  const browser = await chromium.launch(existsSync(executablePath) ? { executablePath } : {});
+  const page = await (await browser.newContext({ viewport: { width: 1100, height: 800 } })).newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+
+  // 1 · Sign in (bad password first — the error must be honest).
+  await page.goto(`http://127.0.0.1:${APP_PORT}/sign-in`, { waitUntil: 'load' });
+  await page.getByLabel('Email').fill('kapil@example.com');
+  await page.getByLabel('Password').fill('wrong');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expectText(page, 'Invalid login credentials', 'bad password shows the server message');
+
+  await page.getByLabel('Password').fill('goodpass');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expectText(page, 'Hi, Kapil', 'sign-in lands on Home with the actor');
+  await expectText(page, 'new lead', 'Home shows the live lead-inbox pulse');
+
+  // 2 · Leads: live row, capture, convert.
+  await page.getByRole('button', { name: 'Open Leads' }).click();
+  await expectText(page, 'Derek Nguyen', 'Leads shows the live lead');
+  await page.getByRole('button', { name: '+ Capture a phone lead' }).click();
+  await page.getByLabel('Lead name').fill('Walk-in Wanda');
+  await page.getByLabel('Lead phone').fill('+15125550999');
+  await page.getByRole('button', { name: 'Save lead' }).click();
+  await expectText(page, 'Walk-in Wanda', 'captured lead round-trips through the mock backend');
+  await page.getByRole('button', { name: 'Convert to customer' }).first().click();
+  await expectText(page, 'Converted to a customer', 'convert moves the lead to Handled');
+
+  // 3 · Jobs: board + advance.
+  await page.getByRole('tab', { name: 'Jobs' }).click().catch(() => page.getByText('Jobs', { exact: true }).first().click());
+  await expectText(page, 'Igniter swap', 'board shows the live job');
+  await page.getByLabel('Open job Igniter swap').click();
+  await expectText(page, 'Head out (en route)', 'job detail shows the next status action');
+  await page.getByRole('button', { name: 'Head out (en route)' }).click();
+  await expectText(page, 'Arrived — start work', 'advance moved the machine (scheduled → en_route)');
+
+  // 4 · Money: send the draft invoice.
+  await page.goBack();
+  await page.getByText('Money', { exact: true }).first().click();
+  await expectText(page, '$315.00', 'Money lists the invoice with server cents');
+  await page.getByLabel('Open invoice Igniter swap').click();
+  await page.getByRole('button', { name: 'Send the invoice' }).click();
+  await expectText(page, 'on the books as receivable', 'send flips draft → sent');
+
+  // 5 · Assistant: rationale visible, approve works.
+  await page.goBack();
+  await page.getByText('More', { exact: true }).first().click();
+  await expectText(page, 'no invoice', 'proposal rationale is shown');
+  await page.getByRole('button', { name: 'Approve' }).first().click();
+  await expectText(page, 'Decision trail', 'approved proposal lands in the decision trail');
+
+  if (errors.length) fail(`page errors: ${errors.join(' | ')}`);
+  else pass('no uncaught page errors');
+
+  await browser.close();
+  api.close();
+  app.close();
+  console.log(`\nSMOKE: ${passed} checks passed${process.exitCode ? ' (with failures)' : ''}`);
+}
+
+run().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

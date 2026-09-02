@@ -10,6 +10,7 @@
     "ios": "expo start --ios",
     "android": "expo start --android",
     "export:web": "expo export --platform web",
+    "smoke": "node scripts/smoke.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.ts"
   },
@@ -37,6 +38,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
+    "playwright": "^1.62.1",
     "typescript": "~6.0.3"
   }
 }
