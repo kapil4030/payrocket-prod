@@ -44,5 +44,10 @@ invoices created and SENT. Payments, payouts, and financing return later.
 5. ✅ Typed client + first bridge: `packages/client` (contract-typed FieldOSClient);
    the prototype's Leads screen can run live against this stack
    (`docs/10-backend-bridge.md`).
-6. Next: `supabase start` live (attended), then the app, thin, from the prototype's spine screens.
-7. Parked until money returns: `stripe-webhook` activation, payments, payouts, financing rails.
+6. ✅ THE APP (`apps/mobile`, Expo — one codebase for web/iOS/Android): real
+   Supabase auth + self-serve signup (tenant.signup), live Leads/Jobs/
+   Customers/Money/Assistant screens over PostgREST + the commands door,
+   team & crew management, activity trail; unit tests in `npm run check`
+   and a Playwright browser smoke (`npm run smoke -w apps/mobile`).
+7. Next: `supabase start` live (attended); hosted envs + store builds (Kapil's accounts).
+8. Parked until money returns: `stripe-webhook` activation, payments, payouts, financing rails.

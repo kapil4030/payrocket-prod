@@ -1,5 +1,10 @@
 # 10 · The backend bridge — running the prototype against the real spine
 
+> **Sep 2 update:** the production app now exists (`apps/mobile` — see its
+> README): real sign-in, self-serve signup, and every spine screen live. The
+> prototype bridge below remains the design-iteration path; the app is the
+> product path. Both speak the same two protocols.
+
 *Written Sep 2, 2026. The first live path from the prototype UI to field-os-prod:
 the Leads domain, end to end. Everything here is dev-mode; real sign-in and the
 thin production app come later (build order step 6).*
