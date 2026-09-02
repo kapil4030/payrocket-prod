@@ -1,0 +1,217 @@
+// job + crew + scheduling commands — spine step 3.
+//
+// The docs/15 model, as decided Sep 1: a crew is the scheduling unit; the
+// job's assignees are the instance truth (drop a member for the day, lend
+// one from another crew); exactly one assignee is the lead (the DB enforces
+// at-most-one; these commands guarantee exactly-one). job.technician_id is
+// kept in sync as the denormalized lead for every legacy read path. Closing
+// a crew job is LEAD-ONLY unless business_settings.any_member_can_close.
+
+import { newId } from '@field-os/types';
+
+import type { CommandCtx } from './context.ts';
+import { CommandError, emitOutbox, logActivity, requireRole } from './context.ts';
+
+export interface JobRow {
+  id: string;
+  customer_id: string;
+  technician_id: string | null;
+  crew_id: string | null;
+  title: string;
+  trade: string;
+  status: 'unscheduled' | 'scheduled' | 'en_route' | 'in_progress' | 'completed' | 'invoiced' | 'paid';
+  date: string | null;
+}
+
+const RETURNING = 'id, customer_id, technician_id, crew_id, title, trade, status, date';
+
+// ---------------------------------------------------------------- crews
+
+export interface CrewRow {
+  id: string;
+  name: string;
+  color: string;
+  lead_user_id: string;
+  active: boolean;
+}
+
+export async function createCrew(ctx: CommandCtx, input: { name: string; memberIds: string[]; leadId: string; color?: string }): Promise<CrewRow> {
+  requireRole(ctx, ['owner', 'dispatcher']);
+  const name = input.name?.trim();
+  if (!name) throw new CommandError('invalid_crew', 'crew needs a name');
+  if (!input.memberIds?.length) throw new CommandError('invalid_crew', 'crew needs at least one member');
+  if (!input.memberIds.includes(input.leadId)) throw new CommandError('invalid_crew', 'the lead must be a member of the crew');
+
+  const id = newId();
+  const { rows } = await ctx.db.query<CrewRow>(
+    `insert into crew (id, tenant_id, name, color, lead_user_id)
+     values ($1, $2, $3, coalesce($4, '#2E8A8A'), $5)
+     returning id, name, color, lead_user_id, active`,
+    [id, ctx.tenantId, name, input.color ?? null, input.leadId],
+  );
+  for (let i = 0; i < input.memberIds.length; i++) {
+    await ctx.db.query(
+      `insert into crew_member (tenant_id, crew_id, user_id, position) values ($1, $2, $3, $4)`,
+      [ctx.tenantId, id, input.memberIds[i], i],
+    );
+  }
+  await logActivity(ctx, 'crew_created', 'crew', id, `Crew created: ${name} (${input.memberIds.length} members)`);
+  return rows[0];
+}
+
+async function crewMembers(ctx: CommandCtx, crewId: string): Promise<{ user_id: string }[]> {
+  const { rows } = await ctx.db.query<{ user_id: string }>(
+    `select user_id from crew_member where tenant_id = $1 and crew_id = $2 order by position`,
+    [ctx.tenantId, crewId],
+  );
+  return rows;
+}
+
+// ---------------------------------------------------------------- assignment
+
+async function getJob(ctx: CommandCtx, jobId: string): Promise<JobRow> {
+  const { rows } = await ctx.db.query<JobRow>(
+    `select ${RETURNING} from job where tenant_id = $1 and id = $2 for update`,
+    [ctx.tenantId, jobId],
+  );
+  if (rows.length === 0) throw new CommandError('not_found', 'no such job in this tenant');
+  return rows[0];
+}
+
+async function setAssignments(ctx: CommandCtx, jobId: string, userIds: string[], leadId: string): Promise<void> {
+  await ctx.db.query(`delete from job_assignment where tenant_id = $1 and job_id = $2`, [ctx.tenantId, jobId]);
+  for (const userId of userIds) {
+    await ctx.db.query(
+      `insert into job_assignment (tenant_id, job_id, user_id, role) values ($1, $2, $3, $4)`,
+      [ctx.tenantId, jobId, userId, userId === leadId ? 'lead' : 'member'],
+    );
+  }
+}
+
+export interface AssignCrewInput {
+  crewId: string;
+  /** Who actually goes this visit; defaults to the crew's current members. */
+  assigneeIds?: string[];
+  /** Per-visit lead override; defaults to the crew lead when they're going, else the first assignee. */
+  leadId?: string;
+  date?: string; // YYYY-MM-DD; scheduling the visit at assign time
+  startAt?: string;
+  endAt?: string;
+}
+
+/** Assign a CREW to a job in one action (docs/15: "crew is the default"). */
+export async function assignCrew(ctx: CommandCtx, jobId: string, input: AssignCrewInput): Promise<JobRow> {
+  requireRole(ctx, ['owner', 'dispatcher']);
+  const job = await getJob(ctx, jobId);
+  if (job.status === 'invoiced' || job.status === 'paid') throw new CommandError('closed', 'this job is already closed out');
+
+  const { rows: crew } = await ctx.db.query<{ id: string; lead_user_id: string; active: boolean }>(
+    `select id, lead_user_id, active from crew where tenant_id = $1 and id = $2`,
+    [ctx.tenantId, input.crewId],
+  );
+  if (crew.length === 0 || !crew[0].active) throw new CommandError('not_found', 'no such active crew in this tenant');
+
+  const members = (await crewMembers(ctx, input.crewId)).map((m) => m.user_id);
+  const assignees = input.assigneeIds?.length ? input.assigneeIds : members;
+  const unknown = assignees.filter((a) => !members.includes(a));
+  if (unknown.length) throw new CommandError('invalid_assignees', 'day-lends join the crew first: every assignee must be a crew member');
+  const leadId = input.leadId ?? (assignees.includes(crew[0].lead_user_id) ? crew[0].lead_user_id : assignees[0]);
+  if (!assignees.includes(leadId)) throw new CommandError('invalid_lead', 'the visit lead must be going on the visit');
+
+  await setAssignments(ctx, jobId, assignees, leadId);
+  const { rows } = await ctx.db.query<JobRow>(
+    `update job set crew_id = $3, technician_id = $4,
+       status = case when status = 'unscheduled' and $5::date is not null then 'scheduled' else status end,
+       date = coalesce($5, date), start_at = coalesce($6, start_at), end_at = coalesce($7, end_at), updated_at = now()
+     where tenant_id = $1 and id = $2
+     returning ${RETURNING}`,
+    [ctx.tenantId, jobId, input.crewId, leadId, input.date ?? null, input.startAt ?? null, input.endAt ?? null],
+  );
+  await logActivity(ctx, 'job_assigned', 'job', jobId, `${job.title} assigned to crew (${assignees.length} going)`);
+  return rows[0];
+}
+
+/** Solo assignment — one technician, who is the lead by definition. */
+export async function assignTechnician(ctx: CommandCtx, jobId: string, technicianId: string, slot?: { date?: string; startAt?: string; endAt?: string }): Promise<JobRow> {
+  requireRole(ctx, ['owner', 'dispatcher']);
+  const job = await getJob(ctx, jobId);
+  if (job.status === 'invoiced' || job.status === 'paid') throw new CommandError('closed', 'this job is already closed out');
+  const { rows: tech } = await ctx.db.query(
+    `select id from app_user where tenant_id = $1 and id = $2 and role = 'technician'`,
+    [ctx.tenantId, technicianId],
+  );
+  if (tech.length === 0) throw new CommandError('not_found', 'no such technician in this tenant');
+
+  await setAssignments(ctx, jobId, [technicianId], technicianId);
+  const { rows } = await ctx.db.query<JobRow>(
+    `update job set crew_id = null, technician_id = $3,
+       status = case when status = 'unscheduled' and $4::date is not null then 'scheduled' else status end,
+       date = coalesce($4, date), start_at = coalesce($5, start_at), end_at = coalesce($6, end_at), updated_at = now()
+     where tenant_id = $1 and id = $2
+     returning ${RETURNING}`,
+    [ctx.tenantId, jobId, technicianId, slot?.date ?? null, slot?.startAt ?? null, slot?.endAt ?? null],
+  );
+  await logActivity(ctx, 'job_assigned', 'job', jobId, `${job.title} assigned`);
+  return rows[0];
+}
+
+// ---------------------------------------------------------------- status
+
+const FORWARD: Record<string, string> = {
+  scheduled: 'en_route',
+  en_route: 'in_progress',
+  in_progress: 'completed',
+};
+
+/**
+ * Advance a job one step along scheduled → en_route → in_progress → completed.
+ * Owners and dispatchers can always advance. A technician must be assigned to
+ * the job, and the FINAL step (→ completed) belongs to the job's lead unless
+ * business_settings.any_member_can_close (Sep-1 owner decision).
+ */
+export async function advanceJobStatus(ctx: CommandCtx, jobId: string): Promise<JobRow> {
+  const job = await getJob(ctx, jobId);
+  const next = FORWARD[job.status];
+  if (!next) throw new CommandError('no_next', `a ${job.status} job has no next step here`);
+
+  if (ctx.actorRole === 'technician') {
+    const { rows: mine } = await ctx.db.query<{ role: 'lead' | 'member' }>(
+      `select role from job_assignment where tenant_id = $1 and job_id = $2 and user_id = $3`,
+      [ctx.tenantId, jobId, ctx.actorId],
+    );
+    if (mine.length === 0) throw new CommandError('forbidden', 'you are not on this job');
+    if (next === 'completed' && mine[0].role !== 'lead') {
+      const { rows: settings } = await ctx.db.query<{ any_member_can_close: boolean }>(
+        `select any_member_can_close from business_settings where tenant_id = $1`,
+        [ctx.tenantId],
+      );
+      if (!(settings[0]?.any_member_can_close ?? false)) {
+        throw new CommandError('lead_only', 'only the job lead closes a crew job (business setting)');
+      }
+    }
+  }
+
+  const { rows } = await ctx.db.query<JobRow>(
+    `update job set status = $3::job_status, updated_at = now() where tenant_id = $1 and id = $2 returning ${RETURNING}`,
+    [ctx.tenantId, jobId, next],
+  );
+  if (next === 'completed') {
+    await emitOutbox(ctx, 'job.completed', { jobId, customerId: job.customer_id, title: job.title });
+    await logActivity(ctx, 'job_completed', 'job', jobId, `${job.title} completed`);
+  }
+  return rows[0];
+}
+
+/** Move a job to another day/slot — what the week planner's Apply posts. */
+export async function rescheduleJob(ctx: CommandCtx, jobId: string, slot: { date: string; startAt?: string; endAt?: string }): Promise<JobRow> {
+  requireRole(ctx, ['owner', 'dispatcher']);
+  if (!slot.date) throw new CommandError('invalid_slot', 'a reschedule needs a date');
+  const { rows } = await ctx.db.query<JobRow>(
+    `update job set date = $3, start_at = $4, end_at = $5, updated_at = now()
+     where tenant_id = $1 and id = $2 and status in ('unscheduled', 'scheduled')
+     returning ${RETURNING}`,
+    [ctx.tenantId, jobId, slot.date, slot.startAt ?? null, slot.endAt ?? null],
+  );
+  if (rows.length === 0) throw new CommandError('not_movable', 'only an unscheduled or scheduled job can be rescheduled');
+  return rows[0];
+}
