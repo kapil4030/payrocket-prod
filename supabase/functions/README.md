@@ -17,14 +17,27 @@ that one transaction; the command modules are contract-tested on PGlite
 (supabase/tests/commands-*.test.ts, spine-e2e.test.ts) and run byte-identical
 here via _shared/q-adapter.ts.
 
-Registered commands (registry.ts is the source of truth):
+Registered commands (registry.ts is the source of truth; the TYPED map of
+every input/result shape is `_shared/commands/contracts.ts`, which
+`@field-os/client` imports type-only — a platform test holds the two equal):
 customer.create/update · lead.create/convert/archive ·
 estimate.create/update/send/approve/decline · crew.create/update/deactivate ·
 settings.update · job.assignCrew/assignTechnician/advance/reschedule/clockIn/clockOut ·
-invoice.createFromJob/create/send/void
+proposal.approve/dismiss · invoice.createFromJob/create/send/void
 
 Reads never come here: the app selects through RLS and the 0003 views
 (`job_with_assignees`, `lead_inbox`, plus 0001's `balances`).
+
+## `detectors` — time makes events happen
+
+Contract: `POST /detectors` (pg_cron, daily; GET for a manual run). Pure logic
+in `_shared/detectors.ts`, tested in `../tests/detectors.test.ts`:
+`detectOverdueInvoices` flips sent→overdue past `due_on` and emits ONE
+`invoice.overdue` outbox event per invoice per day (deterministic id
+`ovd:<invoice>:<day>`), enriched with `remindersSent` / `daysSinceLastReminder`
+from the proposal table so the escalation policy can pace email → sms → human.
+`detectExpiredEstimates` flips stale sent quotes to `expired` after 30 days
+(no outbox event until a policy speaks it — needs an enum migration).
 
 > **Status (implemented).** All three functions below are now written:
 > `ledger-post/`, `agent-worker/`, `stripe-webhook/`, sharing `_shared/` (db client,

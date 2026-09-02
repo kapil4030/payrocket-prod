@@ -37,6 +37,12 @@ invoices created and SENT. Payments, payouts, and financing return later.
 1. ✅ Schema: 0001 (init) + 0002 (leads, crews, job_assignment, settings) + 0003 (auth link, read views).
 2. ✅ Command layer: `supabase/functions/_shared/commands/*` — every spine write, contract-tested on PGlite (see `supabase/functions/README.md`).
 3. ✅ `commands` Edge Function: JWT → actor → one transaction → registry dispatch.
-4. ✅ Agent policies for `lead.created` / `estimate.approved`; `agent-worker` drains the outbox.
-5. Next: `supabase start` live (attended), then the app, thin, from the prototype's spine screens.
-6. Parked until money returns: `stripe-webhook` activation, payments, payouts, financing rails.
+4. ✅ Agent loop closed: `agent-worker` maps outbox rows to DomainEvents, runs the
+   policies, and EXECUTES auto proposals through the same `executeAction` the new
+   `proposal.approve`/`proposal.dismiss` commands use. `detectors` (daily) emits
+   `invoice.overdue` and expires stale quotes.
+5. ✅ Typed client + first bridge: `packages/client` (contract-typed FieldOSClient);
+   the prototype's Leads screen can run live against this stack
+   (`docs/10-backend-bridge.md`).
+6. Next: `supabase start` live (attended), then the app, thin, from the prototype's spine screens.
+7. Parked until money returns: `stripe-webhook` activation, payments, payouts, financing rails.
