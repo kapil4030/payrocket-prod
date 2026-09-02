@@ -100,6 +100,32 @@ test('hydrate: an expired session refreshes through the refresh grant', async ()
   assert.equal(s.getState().refreshToken, 'refresh-10');
 });
 
+test('signup: auth account → tenant.signup → signed in as the new owner', async () => {
+  const calls: string[] = [];
+  const d = deps((url) => {
+    calls.push(url);
+    if (url.includes('/auth/v1/signup')) return { status: 200, body: { access_token: 'jwt-new', refresh_token: 'r1', expires_in: 3600 } };
+    if (url.includes('/functions/v1/commands/tenant.signup')) return { status: 200, body: { ok: true, result: { tenantId: 't-new', actorId: 'u-new', slug: 'bansal-hvac' } } };
+    if (url.includes('me.get')) return { status: 200, body: { ok: true, result: ME } };
+    return null;
+  });
+  const s = new SessionStore(d);
+  const ok = await s.signUpNewBusiness('kapil@example.com', 'pw12345', { businessName: 'Bansal HVAC', ownerName: 'Kapil', phone: '+15125550001' });
+  assert.equal(ok, true);
+  assert.equal(s.getState().status, 'signed_in');
+  assert.ok(calls.some((u) => u.includes('tenant.signup')), 'the business was created');
+});
+
+test('signup with email confirmation on: honest guidance, not a broken session', async () => {
+  const d = deps((url) => {
+    if (url.includes('/auth/v1/signup')) return { status: 200, body: { id: 'auth-1', email: 'x@example.com' } }; // no session
+    return null;
+  });
+  const s = new SessionStore(d);
+  assert.equal(await s.signUpNewBusiness('x@example.com', 'pw12345', { businessName: 'B', ownerName: 'X', phone: '+1' }), false);
+  assert.match(s.getState().error ?? '', /confirm/i);
+});
+
 test('sign out clears state and storage; dev token path resolves the actor', async () => {
   const d = deps(happyRoute);
   const s = new SessionStore(d);

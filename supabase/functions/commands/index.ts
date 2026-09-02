@@ -19,6 +19,7 @@ import { resolveActor } from '../_shared/auth.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
 import { dispatch, statusFor } from '../_shared/commands/registry.ts';
+import { signupTenant } from '../_shared/commands/signup.ts';
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
@@ -44,6 +45,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   try {
+    // The one pre-identity command: a verified login with no app_user creates
+    // its business (see _shared/commands/signup.ts). Everything else resolves
+    // an actor first.
+    if (name === 'tenant.signup') {
+      const result = await sql.begin(async (tx) => signupTenant(asQ(tx), sub, input as never));
+      return json({ ok: true, result }, 200);
+    }
+
     const result = await sql.begin(async (tx) => {
       const q = asQ(tx);
       const actor = await resolveActor(q, sub);

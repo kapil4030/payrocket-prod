@@ -93,6 +93,46 @@ export class SessionStore {
     return this.completeSignIn(grant);
   }
 
+  /**
+   * Self-serve onboarding: create the auth login, then the BUSINESS
+   * (tenant.signup — the one pre-identity command), then resolve the actor.
+   */
+  async signUpNewBusiness(
+    email: string,
+    password: string,
+    biz: { businessName: string; ownerName: string; phone: string },
+  ): Promise<boolean> {
+    this.set({ error: null });
+    try {
+      const res = await this.deps.fetch(`${this.deps.url.replace(/\/+$/, '')}/auth/v1/signup`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', apikey: this.deps.anonKey },
+        body: JSON.stringify({ email, password }),
+      });
+      const json = (await res.json()) as {
+        access_token?: string; refresh_token?: string; expires_in?: number;
+        error_description?: string; msg?: string;
+      };
+      if (!res.ok) {
+        this.set({ error: json.error_description ?? json.msg ?? `Sign-up failed (HTTP ${res.status})` });
+        return false;
+      }
+      if (!json.access_token) {
+        // Email confirmation is on for this environment — the session arrives
+        // only after the user clicks the link.
+        this.set({ error: 'Check your email to confirm the account, then sign in.' });
+        return false;
+      }
+      const now = this.deps.now?.() ?? Date.now();
+      this.set({ token: json.access_token, refreshToken: json.refresh_token ?? '', expiresAt: now + (json.expires_in ?? 3600) * 1000 });
+      await this.client().signup({ businessName: biz.businessName, ownerName: biz.ownerName, phone: biz.phone, email });
+      return this.resolveActor();
+    } catch (e) {
+      this.set({ error: e instanceof Error ? e.message : 'Sign-up failed' });
+      return false;
+    }
+  }
+
   /** Dev fallback: paste a JWT signed with the local secret (docs/10). */
   async signInWithToken(token: string): Promise<boolean> {
     this.set({ token, refreshToken: '', expiresAt: (this.deps.now?.() ?? Date.now()) + 3600_000, error: null });

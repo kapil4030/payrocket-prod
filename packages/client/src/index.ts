@@ -17,6 +17,8 @@ import type {
   CommandName,
   CommandOk,
   CommandResult,
+  SignupInput,
+  SignupResult,
 } from '../../../supabase/functions/_shared/commands/contracts.ts';
 
 export type {
@@ -24,6 +26,7 @@ export type {
   // Domain shapes the app renders:
   CustomerRow, LeadRow, EstimateRow, JobRow, CrewRow, InvoiceRow, SettingsRow,
   ConvertLeadResult, ApproveEstimateResult, LineItemIn, SlotIn, ProposalRow, MeResult,
+  SignupInput, SignupResult,
 } from '../../../supabase/functions/_shared/commands/contracts.ts';
 
 /** A command refusal (4xx) or transport failure, with everything the UI needs to react. */
@@ -90,6 +93,11 @@ export class FieldOSClient {
       throw new FieldOSError(f.code ?? `http_${res.status}`, res.status, f.error ?? `commands/${name} failed`);
     }
     return (body as CommandOk<N>).result;
+  }
+
+  /** The one pre-identity command: a fresh login creates its business. */
+  async signup(input: SignupInput): Promise<SignupResult> {
+    return this.command('tenant.signup' as never, input as never) as Promise<SignupResult>;
   }
 
   // ------------------------------------------------------------- reads

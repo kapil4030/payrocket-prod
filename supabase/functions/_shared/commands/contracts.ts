@@ -18,6 +18,7 @@ import type { SettingsRow, UpdateSettingsInput } from './settings.ts';
 import type { InvoiceRow } from './invoices.ts';
 import type { ProposalRow } from './proposals.ts';
 import type { MeResult } from './me.ts';
+import type { SignupInput, SignupResult } from './signup.ts';
 
 export type {
   LineItemIn,
@@ -29,6 +30,9 @@ export type {
   InvoiceRow,
   ProposalRow,
   MeResult,
+  // tenant.signup is the one PRE-IDENTITY call (no app_user yet), so it lives
+  // outside CommandContracts; the Edge wrapper special-cases it.
+  SignupInput, SignupResult,
 };
 
 /** A calendar slot as the job commands take it. */

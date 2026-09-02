@@ -12,18 +12,26 @@ export default function SignInScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [devToken, setDevToken] = useState('');
-  const [showDev, setShowDev] = useState(false);
+  const [mode, setMode] = useState<'signin' | 'signup' | 'dev'>('signin');
+  const [biz, setBiz] = useState({ businessName: '', ownerName: '', phone: '' });
   const [busy, setBusy] = useState(false);
+  const showDev = mode === 'dev';
 
   async function submit() {
     if (busy) return;
     setBusy(true);
-    const ok = showDev && devToken.trim()
+    const ok = mode === 'dev' && devToken.trim()
       ? await store.signInWithToken(devToken.trim())
-      : await store.signIn(email.trim(), password);
+      : mode === 'signup'
+        ? await store.signUpNewBusiness(email.trim(), password, {
+            businessName: biz.businessName.trim(), ownerName: biz.ownerName.trim(), phone: biz.phone.trim(),
+          })
+        : await store.signIn(email.trim(), password);
     setBusy(false);
     if (ok) router.replace('/home');
   }
+
+  const signupReady = mode !== 'signup' || (biz.businessName.trim() && biz.ownerName.trim() && biz.phone.trim());
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -73,15 +81,62 @@ export default function SignInScreen() {
           </>
         )}
 
+        {mode === 'signup' && (
+          <>
+            <Text style={styles.label}>Business name</Text>
+            <TextInput
+              value={biz.businessName}
+              onChangeText={(t) => setBiz((b) => ({ ...b, businessName: t }))}
+              placeholder="Bansal HVAC & Plumbing"
+              placeholderTextColor={Colors.gray}
+              style={styles.input}
+              accessibilityLabel="Business name"
+            />
+            <Text style={styles.label}>Your name</Text>
+            <TextInput
+              value={biz.ownerName}
+              onChangeText={(t) => setBiz((b) => ({ ...b, ownerName: t }))}
+              placeholder="Kapil Bansal"
+              placeholderTextColor={Colors.gray}
+              style={styles.input}
+              accessibilityLabel="Your name"
+            />
+            <Text style={styles.label}>Phone</Text>
+            <TextInput
+              value={biz.phone}
+              onChangeText={(t) => setBiz((b) => ({ ...b, phone: t }))}
+              placeholder="+1 512 555 0100"
+              placeholderTextColor={Colors.gray}
+              keyboardType="phone-pad"
+              style={styles.input}
+              accessibilityLabel="Phone"
+            />
+          </>
+        )}
+
         {session.error ? <Text style={styles.error}>{session.error}</Text> : null}
 
-        <Pressable style={[styles.button, busy && { opacity: 0.6 }]} onPress={submit} disabled={busy} accessibilityRole="button">
-          <Text style={styles.buttonText}>{busy ? 'Signing in…' : 'Sign in'}</Text>
+        <Pressable style={[styles.button, (busy || !signupReady) && { opacity: 0.6 }]} onPress={submit} disabled={busy || !signupReady} accessibilityRole="button">
+          <Text style={styles.buttonText}>
+            {busy ? 'Working…' : mode === 'signup' ? 'Create my business' : 'Sign in'}
+          </Text>
         </Pressable>
 
-        <Pressable onPress={() => setShowDev((v) => !v)} accessibilityRole="button">
-          <Text style={styles.devLink}>{showDev ? 'Use email & password' : 'Developer: sign in with a token'}</Text>
-        </Pressable>
+        {mode !== 'signup' && !showDev && (
+          <Pressable onPress={() => setMode('signup')} accessibilityRole="button">
+            <Text style={styles.devLink}>New here? Create your business</Text>
+          </Pressable>
+        )}
+        {mode !== 'signin' && (
+          <Pressable onPress={() => setMode('signin')} accessibilityRole="button">
+            <Text style={styles.devLink}>Back to sign in</Text>
+          </Pressable>
+        )}
+        {mode === 'signin' && (
+          <Pressable onPress={() => setMode('dev')} accessibilityRole="button">
+            <Text style={styles.devLink}>Developer: sign in with a token</Text>
+          </Pressable>
+        )}
       </View>
     </KeyboardAvoidingView>
   );
