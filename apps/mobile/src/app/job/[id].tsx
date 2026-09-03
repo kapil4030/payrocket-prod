@@ -6,9 +6,12 @@
  */
 import { useLocalSearchParams } from 'expo-router';
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import type { ChecklistItem } from '@field-os/client';
 
 import { useCommand, useSelect } from '@/lib/data';
+import { fmtCents } from '@/lib/money';
 import { useSession } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 import { Badge, Button, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
@@ -22,23 +25,49 @@ const NEXT_ACTION: Partial<Record<BoardRow['status'], string>> = {
 };
 
 interface TechRow { id: string; name: string; role: string }
+interface JobDetailsRow { id: string; notes: string; checklist: ChecklistItem[]; line_items: { description: string; qty: number; unit_cents: number }[] }
 
 export default function JobDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const jobs = useSelect<BoardRow>('job_with_assignees', `id=eq.${id}`);
+  const details = useSelect<JobDetailsRow>('job', `id=eq.${id}&select=id,notes,checklist,line_items`);
   const techs = useSelect<TechRow>('app_user', 'select=id,name,role&role=eq.technician&order=name');
   const cmd = useCommand();
   const session = useSession();
   const me = session.actor;
   const [newDate, setNewDate] = useState('');
+  const [newItem, setNewItem] = useState('');
+  const [editingNotes, setEditingNotes] = useState(false);
+  const [notesDraft, setNotesDraft] = useState('');
 
   const job = jobs.rows[0];
+  const det = details.rows[0];
   if (jobs.loading && !job) return <Loading label="Loading job…" />;
   if (!job) return <Empty message={jobs.error ?? 'Job not found (or not in your company).'} />;
 
   const myAssignment = job.assignees.find((a) => a.user_id === me?.actorId);
   const canDispatch = me?.role === 'owner' || me?.role === 'dispatcher';
+  const canWork = canDispatch || Boolean(myAssignment);
+  const seesPrices = canDispatch;
   const nextLabel = NEXT_ACTION[job.status];
+
+  async function toggleItem(index: number) {
+    if (!det) return;
+    const checklist = det.checklist.map((c, i) => (i === index ? { ...c, done: !c.done } : c));
+    await cmd.run('job.updateDetails', { jobId: job.id, patch: { checklist } });
+  }
+
+  async function addItem() {
+    if (!det || !newItem.trim()) return;
+    const checklist = [...det.checklist, { text: newItem.trim(), done: false }];
+    const ok = await cmd.run('job.updateDetails', { jobId: job.id, patch: { checklist } });
+    if (ok) setNewItem('');
+  }
+
+  async function saveNotes() {
+    const ok = await cmd.run('job.updateDetails', { jobId: job.id, patch: { notes: notesDraft } });
+    if (ok) setEditingNotes(false);
+  }
 
   return (
     <ScrollView contentContainerStyle={styles.screen}>
@@ -70,6 +99,80 @@ export default function JobDetailScreen() {
           />
         )}
       </Card>
+
+      {det && det.line_items.length > 0 && (
+        <>
+          <SectionLabel>Scope of work</SectionLabel>
+          <Card>
+            {det.line_items.map((li, i) => (
+              <View key={i} style={styles.scopeRow}>
+                <Text style={styles.scopeDesc}>{li.description}{li.qty > 1 ? `  ×${li.qty}` : ''}</Text>
+                {seesPrices && <Text style={styles.scopeAmt}>{fmtCents(li.unit_cents)}{li.qty > 1 ? ' ea' : ''}</Text>}
+              </View>
+            ))}
+          </Card>
+        </>
+      )}
+
+      {det && (
+        <>
+          <SectionLabel>Checklist</SectionLabel>
+          <Card>
+            {det.checklist.length === 0 && <Text style={styles.meta}>No checklist yet — add the steps below.</Text>}
+            {det.checklist.map((c, i) => (
+              <Pressable
+                key={i}
+                style={styles.checkRow}
+                onPress={() => canWork && void toggleItem(i)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: c.done }}
+                accessibilityLabel={c.text}
+              >
+                <Text style={[styles.checkBox, c.done && styles.checkBoxDone]}>{c.done ? '✓' : ''}</Text>
+                <Text style={[styles.checkText, c.done && styles.checkTextDone]}>{c.text}</Text>
+              </Pressable>
+            ))}
+            {canWork && (
+              <View style={styles.addRow}>
+                <TextInput
+                  style={[styles.input, { flex: 1, marginTop: 0 }]}
+                  placeholder="Add a step…"
+                  placeholderTextColor={Colors.gray}
+                  value={newItem}
+                  onChangeText={setNewItem}
+                  onSubmitEditing={addItem}
+                  accessibilityLabel="New checklist step"
+                />
+                <Button label="Add" variant="secondary" onPress={addItem} disabled={cmd.busy || !newItem.trim()} />
+              </View>
+            )}
+          </Card>
+
+          <SectionLabel>Notes</SectionLabel>
+          <Card>
+            {!editingNotes ? (
+              <>
+                <Text style={det.notes ? styles.notesText : styles.meta}>{det.notes || 'Nothing yet — gate codes, parking, what the customer said.'}</Text>
+                {canWork && <Button label={det.notes ? 'Edit notes' : 'Add notes'} variant="ghost" onPress={() => { setNotesDraft(det.notes); setEditingNotes(true); }} />}
+              </>
+            ) : (
+              <>
+                <TextInput
+                  style={[styles.input, { minHeight: 70 }]}
+                  multiline
+                  value={notesDraft}
+                  onChangeText={setNotesDraft}
+                  placeholder="Notes for whoever works this job…"
+                  placeholderTextColor={Colors.gray}
+                  accessibilityLabel="Job notes"
+                />
+                <Button label={cmd.busy ? 'Saving…' : 'Save notes'} onPress={saveNotes} disabled={cmd.busy} />
+                <Button label="Cancel" variant="ghost" onPress={() => setEditingNotes(false)} />
+              </>
+            )}
+          </Card>
+        </>
+      )}
 
       <SectionLabel>Crew on this visit</SectionLabel>
       <Card>
@@ -147,4 +250,17 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: Colors.line, borderRadius: Radius.md, paddingHorizontal: Spacing.md,
     paddingVertical: 9, fontSize: FontSizes.sm, color: Colors.ink, backgroundColor: Colors.paper, marginTop: Spacing.xs,
   },
+  scopeRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: Spacing.xs },
+  scopeDesc: { flex: 1, fontSize: FontSizes.sm, color: Colors.ink },
+  scopeAmt: { fontSize: FontSizes.sm, color: Colors.slate },
+  checkRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingVertical: Spacing.xs + 2 },
+  checkBox: {
+    width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: Colors.line, textAlign: 'center',
+    fontSize: 14, fontWeight: '900', color: Colors.white, lineHeight: 18,
+  },
+  checkBoxDone: { backgroundColor: Colors.success, borderColor: Colors.success },
+  checkText: { flex: 1, fontSize: FontSizes.sm, color: Colors.ink },
+  checkTextDone: { color: Colors.gray, textDecorationLine: 'line-through' },
+  addRow: { flexDirection: 'row', gap: Spacing.xs, alignItems: 'center', marginTop: Spacing.xs },
+  notesText: { fontSize: FontSizes.sm, color: Colors.ink, lineHeight: 20 },
 });

@@ -28,6 +28,8 @@ const ME_TECH = {
 };
 let currentAuth = ''; // last-seen bearer token, set per request below
 
+const TODAY = new Date().toISOString().slice(0, 10);
+
 const state = {
   lead: [
     { id: 'lead-1', source: 'text', name: 'Derek Nguyen', phone: '+15125550201', email: null, trade: 'HVAC', message: 'AC died, 98 out.', status: 'new', converted_customer_id: null, converted_estimate_id: null, created_at: '2026-09-02T01:00:00Z' },
@@ -42,9 +44,12 @@ const state = {
   estimate: [
     { id: 'est-1', customer_id: 'cust-1', job_id: null, title: 'Water heater replacement', trade: 'Plumbing', notes: '', status: 'sent', total_cents: 135500, line_items: [{ description: '50-gal water heater', qty: 1, unit_cents: 98000 }, { description: 'Install labor', qty: 3, unit_cents: 12500 }], created_at: '2026-09-01T12:00:00Z' },
   ],
-  job: [],
+  job: [
+    { id: 'job-1', notes: '', checklist: [], line_items: [{ description: 'Igniter', qty: 1, unit_cents: 6500 }, { description: 'Labor', qty: 2, unit_cents: 12500 }] },
+  ],
+  tenant: [{ trust_overrides: { send_reminder: 'draft' } }],
   job_with_assignees: [
-    { id: 'job-1', customer_id: 'cust-1', crew_id: 'crew-a', title: 'Igniter swap', trade: 'HVAC', status: 'scheduled', date: '2026-09-02', crew_name: 'Crew A', crew_color: '#2E8A8A', customer_name: 'James Brown', assignees: [{ user_id: 'user-marcus', name: 'Marcus Reed', role: 'lead', clock_in_at: null, clock_out_at: null }] },
+    { id: 'job-1', customer_id: 'cust-1', crew_id: 'crew-a', title: 'Igniter swap', trade: 'HVAC', status: 'scheduled', date: TODAY, crew_name: 'Crew A', crew_color: '#2E8A8A', customer_name: 'James Brown', assignees: [{ user_id: 'user-marcus', name: 'Marcus Reed', role: 'lead', clock_in_at: null, clock_out_at: null }] },
   ],
   invoice: [
     { id: 'inv-1', customer_id: 'cust-1', job_id: 'job-1', title: 'Igniter swap', status: 'draft', amount_cents: 31500, issued_on: null, due_on: null, line_items: [{ description: 'Igniter', qty: 1, unit_cents: 6500 }, { description: 'Labor', qty: 2, unit_cents: 12500 }] },
@@ -109,13 +114,27 @@ const commands = {
     e.job_id = 'job-1';
     return { estimate: e, jobId: 'job-1' };
   },
-  'schedule.planWeek': () => ({
-    dates: ['2026-09-02', '2026-09-03', '2026-09-04', '2026-09-05', '2026-09-06'],
-    moves: [{ jobId: 'job-1', title: 'Igniter swap', customerName: 'James Brown', fromDate: '2026-09-02', toDate: '2026-09-03' }],
-    currentDrive: 120,
-    plannedDrive: 80,
-    unplacedIds: [],
-  }),
+  'schedule.planWeek': () => {
+    // Dates relative to the REAL clock — the app groups by its own "today".
+    const day = (n) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10);
+    return {
+      dates: [day(0), day(1), day(2), day(3), day(4)],
+      moves: [{ jobId: 'job-1', title: 'Igniter swap', customerName: 'James Brown', fromDate: day(0), toDate: day(1) }],
+      currentDrive: 120,
+      plannedDrive: 80,
+      unplacedIds: [],
+    };
+  },
+  'job.updateDetails': (i) => {
+    const j = state.job.find((x) => x.id === i.jobId);
+    if (i.patch.checklist !== undefined) j.checklist = i.patch.checklist;
+    if (i.patch.notes !== undefined) j.notes = i.patch.notes;
+    return { notes: j.notes, checklist: j.checklist };
+  },
+  'settings.trust': (i) => {
+    Object.assign(state.tenant[0].trust_overrides, i.overrides);
+    return { trust_overrides: state.tenant[0].trust_overrides };
+  },
   'schedule.applyPlan': (i) => {
     for (const m of i.moves) {
       const j = state.job_with_assignees.find((x) => x.id === m.jobId);
@@ -255,6 +274,10 @@ async function run() {
   await expectText(page, 'Head out (en route)', 'job detail shows the next status action');
   await page.getByRole('button', { name: 'Head out (en route)' }).click();
   await expectText(page, 'Arrived — start work', 'advance moved the machine (scheduled → en_route)');
+  await expectText(page, 'Scope of work', 'job detail shows the scope of work');
+  await page.getByLabel('New checklist step').fill('Test heat cycle');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expectText(page, 'Test heat cycle', 'checklist step round-trips through the command');
 
   // 4 · Money: send the draft invoice.
   await page.goBack();
@@ -271,6 +294,8 @@ async function run() {
   await expectText(page, 'no invoice', 'proposal rationale is shown');
   await page.getByRole('button', { name: 'Approve' }).first().click();
   await expectText(page, 'Decision trail', 'approved proposal lands in the decision trail');
+  await expectText(page, 'Assistant trust', 'the trust dial is on screen');
+  await expectText(page, 'The dial only tightens', 'rule 7 is stated to the owner');
 
   // 6 · The technician's app: My Day, and no sales/money surfaces.
   const techCtx = await browser.newContext({ viewport: { width: 480, height: 900 } });

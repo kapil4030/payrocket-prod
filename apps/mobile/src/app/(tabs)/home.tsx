@@ -24,6 +24,11 @@ export default function HomeScreen() {
   const openQuotes = useSelect<{ id: string }>('estimate', 'select=id&status=eq.sent');
   // The technician's day: today's (and dateless in-flight) jobs where they're on the visit.
   const board = useSelect<BoardRow>('job_with_assignees', 'select=*&order=date.asc.nullsfirst');
+  // Getting-started signals (one cheap existence probe each).
+  const anyTeam = useSelect<{ id: string }>('app_user', 'select=id&role=neq.owner&limit=1');
+  const anyLead = useSelect<{ id: string }>('lead', 'select=id&limit=1');
+  const anyQuote = useSelect<{ id: string }>('estimate', 'select=id&limit=1');
+  const anyInvoice = useSelect<{ id: string }>('invoice', 'select=id&limit=1');
   const today = new Date().toISOString().slice(0, 10);
   const myJobs = board.rows.filter(
     (j) =>
@@ -52,6 +57,35 @@ export default function HomeScreen() {
           )}
         </>
       )}
+
+      {!isTech && (() => {
+        const stepsLoaded = !anyTeam.loading && !anyLead.loading && !anyQuote.loading && !anyInvoice.loading;
+        const steps = [
+          { done: anyTeam.rows.length > 0, label: 'Add your first teammate', go: () => router.push('/team') },
+          { done: anyLead.rows.length > 0, label: 'Capture your first lead', go: () => router.push('/(tabs)/leads') },
+          { done: anyQuote.rows.length > 0, label: 'Send your first quote', go: () => router.push('/(tabs)/customers') },
+          { done: anyInvoice.rows.length > 0, label: 'Put an invoice on the books', go: () => router.push('/(tabs)/jobs') },
+        ];
+        const remaining = steps.filter((s) => !s.done);
+        if (!stepsLoaded || remaining.length === 0 || a?.role !== 'owner') return null;
+        return (
+          <>
+            <SectionLabel>{`Getting started · ${steps.length - remaining.length}/${steps.length}`}</SectionLabel>
+            <Card>
+              {steps.map((s) => (
+                <Text
+                  key={s.label}
+                  style={[styles.step, s.done && styles.stepDone]}
+                  onPress={() => !s.done && s.go()}
+                  accessibilityRole={s.done ? 'text' : 'button'}
+                >
+                  {s.done ? '✓' : '○'}  {s.label}{s.done ? '' : '  ›'}
+                </Text>
+              ))}
+            </Card>
+          </>
+        );
+      })()}
 
       {!isTech && (<>
       <SectionLabel>Today</SectionLabel>
@@ -103,4 +137,6 @@ const styles = StyleSheet.create({
   meta: { fontSize: FontSizes.sm, color: Colors.slate, marginTop: 2, marginBottom: Spacing.sm },
   stat: { fontSize: FontSizes.sm, color: Colors.ink, marginBottom: Spacing.sm },
   statNum: { fontWeight: '900', fontSize: FontSizes.lg, color: Colors.accent },
+  step: { fontSize: FontSizes.sm, fontWeight: '700', color: Colors.ink, paddingVertical: 6 },
+  stepDone: { color: Colors.gray, textDecorationLine: 'line-through', fontWeight: '600' },
 });

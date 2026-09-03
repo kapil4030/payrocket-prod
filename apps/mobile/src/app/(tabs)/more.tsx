@@ -9,7 +9,7 @@
  * owner-only (the server refuses anyone else; the UI hides it too).
  */
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { useCommand, useSelect } from '@/lib/data';
@@ -28,6 +28,17 @@ interface ProposalListRow {
 
 const TRUST_TONE = { auto: 'success', draft: 'warning', human: 'danger' } as const;
 const SPLITS = ['hours', 'equal', 'role'] as const;
+const LEVELS = ['auto', 'draft', 'human'] as const;
+const RANK = { auto: 0, draft: 1, human: 2 } as const;
+
+/** The action kinds the dial governs, in plain words. */
+const DIAL_KINDS: { kind: string; label: string }[] = [
+  { kind: 'assign_job', label: 'Putting a tech on a job' },
+  { kind: 'draft_invoice', label: 'Drafting invoices' },
+  { kind: 'send_reminder', label: 'Payment reminders' },
+  { kind: 'reply_customer', label: 'Replying to customers' },
+  { kind: 'notify_owner', label: 'Notifying you' },
+];
 
 function describeAction(a: ProposalListRow['action']): string {
   switch (a.kind) {
@@ -52,6 +63,12 @@ export default function MoreScreen() {
 
   const pending = useSelect<ProposalListRow>('proposal', 'select=id,trust,status,rationale,action,created_at&status=eq.pending&order=created_at.desc&limit=50');
   const decided = useSelect<ProposalListRow>('proposal', 'select=id,trust,status,rationale,action,created_at&status=neq.pending&order=created_at.desc&limit=15');
+  const dial = useSelect<{ trust_overrides: Record<string, 'auto' | 'draft' | 'human'> }>('tenant', 'select=trust_overrides');
+  const overrides = dial.rows[0]?.trust_overrides ?? {};
+
+  async function tighten(kind: string, level: 'auto' | 'draft' | 'human') {
+    await cmd.run('settings.trust', { overrides: { [kind]: level } });
+  }
 
   async function signOut() {
     await store.signOut();
@@ -110,6 +127,42 @@ export default function MoreScreen() {
 
       {me?.role === 'owner' && (
         <>
+          <SectionLabel>Assistant trust</SectionLabel>
+          <Card>
+            <Text style={styles.meta}>
+              How much the assistant may do on its own, per action. The dial only tightens — it can never be loosened, and the database itself enforces that.
+            </Text>
+            {DIAL_KINDS.map(({ kind, label }) => {
+              const current = overrides[kind];
+              return (
+                <View key={kind} style={styles.dialRow}>
+                  <Text style={styles.dialLabel}>{label}</Text>
+                  <View style={styles.dialChips}>
+                    {LEVELS.map((lvl) => {
+                      const active = current === lvl;
+                      const looser = current !== undefined && RANK[lvl] < RANK[current];
+                      return (
+                        <Pressable
+                          key={lvl}
+                          style={[styles.chip, active && styles.chipActive, looser && styles.chipLocked]}
+                          disabled={cmd.busy || active || looser}
+                          onPress={() => void tighten(kind, lvl)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${label}: set to ${lvl}`}
+                        >
+                          <Text style={[styles.chipText, active && styles.chipTextActive, looser && styles.chipTextLocked]}>
+                            {lvl}{looser ? ' 🔒' : ''}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  {current === undefined && <Text style={styles.dialDefault}>policy default</Text>}
+                </View>
+              );
+            })}
+          </Card>
+
           <SectionLabel>Crew rules</SectionLabel>
           <Card>
             <Text style={styles.subhead}>Commission split</Text>
@@ -167,4 +220,14 @@ const styles = StyleSheet.create({
   meta: { fontSize: FontSizes.xs, color: Colors.slate, marginTop: 1, marginBottom: Spacing.xs },
   subhead: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.ink },
   splitRow: { flexDirection: 'row', gap: Spacing.xs, marginTop: Spacing.xs },
+  dialRow: { marginTop: Spacing.md },
+  dialLabel: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.ink, marginBottom: Spacing.xs },
+  dialChips: { flexDirection: 'row', gap: Spacing.xs },
+  chip: { borderRadius: 999, borderWidth: 1, borderColor: Colors.line, paddingHorizontal: 14, paddingVertical: 6, backgroundColor: Colors.paper },
+  chipActive: { backgroundColor: Colors.navy, borderColor: Colors.navy },
+  chipLocked: { opacity: 0.45 },
+  chipText: { fontSize: FontSizes.xs, fontWeight: '800', color: Colors.slate },
+  chipTextActive: { color: Colors.white },
+  chipTextLocked: { color: Colors.gray },
+  dialDefault: { fontSize: 10, color: Colors.gray, marginTop: 3 },
 });
