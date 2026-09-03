@@ -202,6 +202,65 @@ export async function advanceJobStatus(ctx: CommandCtx, jobId: string): Promise<
   return rows[0];
 }
 
+export interface ChecklistItem {
+  text: string;
+  done: boolean;
+}
+
+export interface UpdateJobDetailsInput {
+  notes?: string;
+  checklist?: ChecklistItem[];
+}
+
+/**
+ * Notes + checklist — the job's working memory. Staff may always update; a
+ * technician only on jobs they're assigned to (their day, their scope).
+ * These are the schema's notes/checklist columns, finally on screen.
+ */
+export async function updateJobDetails(ctx: CommandCtx, jobId: string, patch: UpdateJobDetailsInput): Promise<{ notes: string; checklist: ChecklistItem[] }> {
+  requireRole(ctx, ['owner', 'dispatcher', 'technician']);
+  if (patch.notes === undefined && patch.checklist === undefined) {
+    throw new CommandError('empty_patch', 'nothing to change');
+  }
+  let checklist: ChecklistItem[] | null = null;
+  if (patch.checklist !== undefined) {
+    if (!Array.isArray(patch.checklist) || patch.checklist.length > 50) {
+      throw new CommandError('invalid_checklist', 'checklist must be a list of at most 50 items');
+    }
+    checklist = patch.checklist.map((it) => {
+      const text = typeof it?.text === 'string' ? it.text.trim() : '';
+      if (!text) throw new CommandError('invalid_checklist', 'every checklist item needs text');
+      return { text: text.slice(0, 200), done: it.done === true };
+    });
+  }
+
+  const { rows: found } = await ctx.db.query<{ id: string }>(
+    `select id from job where tenant_id = $1 and id = $2 for update`,
+    [ctx.tenantId, jobId],
+  );
+  if (found.length === 0) throw new CommandError('not_found', 'no such job in this tenant');
+
+  if (ctx.actorRole === 'technician') {
+    const { rows: mine } = await ctx.db.query<{ user_id: string }>(
+      `select user_id from job_assignment where tenant_id = $1 and job_id = $2 and user_id = $3`,
+      [ctx.tenantId, jobId, ctx.actorId],
+    );
+    if (mine.length === 0) throw new CommandError('forbidden', 'only assignees update a job they are not staff on');
+  }
+
+  const { rows } = await ctx.db.query<{ notes: string; checklist: ChecklistItem[] }>(
+    `update job set
+       notes = coalesce($3, notes),
+       checklist = coalesce($4::jsonb, checklist),
+       updated_at = now()
+     where tenant_id = $1 and id = $2
+     returning notes, checklist`,
+    [ctx.tenantId, jobId, patch.notes ?? null, checklist ? JSON.stringify(checklist) : null],
+  );
+  // Activity row awaits enum migration 0005 ('job_updated'); no mislabel.
+  return rows[0];
+}
+
 /** Move a job to another day/slot — what the week planner's Apply posts. */
 export async function rescheduleJob(ctx: CommandCtx, jobId: string, slot: { date: string; startAt?: string; endAt?: string }): Promise<JobRow> {
   requireRole(ctx, ['owner', 'dispatcher']);

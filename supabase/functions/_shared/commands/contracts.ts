@@ -13,8 +13,8 @@ import type { LineItemIn } from './context.ts';
 import type { CreateCustomerInput, CustomerRow, UpdateCustomerInput } from './customers.ts';
 import type { ConvertLeadInput, ConvertLeadResult, CreateLeadInput, LeadRow } from './leads.ts';
 import type { ApproveEstimateResult, CreateEstimateInput, EstimateRow, UpdateEstimateInput } from './estimates.ts';
-import type { AssignCrewInput, CrewRow, JobRow } from './jobs.ts';
-import type { SettingsRow, UpdateSettingsInput } from './settings.ts';
+import type { AssignCrewInput, ChecklistItem, CrewRow, JobRow, UpdateJobDetailsInput } from './jobs.ts';
+import type { SettingsRow, TightenTrustInput, TrustDialRow, UpdateSettingsInput } from './settings.ts';
 import type { InvoiceRow } from './invoices.ts';
 import type { ProposalRow } from './proposals.ts';
 import type { MeResult } from './me.ts';
@@ -29,8 +29,8 @@ export type {
   CreateCustomerInput, CustomerRow, UpdateCustomerInput,
   ConvertLeadInput, ConvertLeadResult, CreateLeadInput, LeadRow,
   ApproveEstimateResult, CreateEstimateInput, EstimateRow, UpdateEstimateInput,
-  AssignCrewInput, CrewRow, JobRow,
-  SettingsRow, UpdateSettingsInput,
+  AssignCrewInput, CrewRow, JobRow, ChecklistItem, UpdateJobDetailsInput,
+  SettingsRow, UpdateSettingsInput, TightenTrustInput, TrustDialRow,
   InvoiceRow,
   ProposalRow,
   MeResult,
@@ -79,6 +79,8 @@ export interface CommandContracts {
   'crew.update': { input: { crewId: string; patch: { name?: string; color?: string; leadId?: string; memberIds?: string[] } }; result: CrewRow };
   'crew.deactivate': { input: { crewId: string }; result: void };
   'settings.update': { input: UpdateSettingsInput; result: SettingsRow };
+  'settings.trust': { input: TightenTrustInput; result: TrustDialRow };
+  'job.updateDetails': { input: { jobId: string; patch: UpdateJobDetailsInput }; result: { notes: string; checklist: ChecklistItem[] } };
 
   'job.clockIn': { input: { jobId: string }; result: void };
   'job.clockOut': { input: { jobId: string }; result: { minutes: number } };
@@ -108,7 +110,7 @@ export const COMMAND_NAMES = [
   'customer.create', 'customer.update',
   'lead.create', 'lead.convert', 'lead.archive',
   'estimate.create', 'estimate.update', 'estimate.send', 'estimate.approve', 'estimate.decline',
-  'crew.create', 'crew.update', 'crew.deactivate', 'settings.update',
+  'crew.create', 'crew.update', 'crew.deactivate', 'settings.update', 'settings.trust', 'job.updateDetails',
   'job.clockIn', 'job.clockOut', 'job.assignCrew', 'job.assignTechnician', 'job.advance', 'job.reschedule',
   'schedule.planWeek', 'schedule.applyPlan',
   'proposal.approve', 'proposal.dismiss',

@@ -8,8 +8,8 @@ import { CommandError } from './context.ts';
 import { createCustomer, updateCustomer } from './customers.ts';
 import { archiveLead, convertLead, createLead } from './leads.ts';
 import { approveEstimate, createEstimate, declineEstimate, sendEstimate, updateEstimate } from './estimates.ts';
-import { advanceJobStatus, assignCrew, assignTechnician, clockIn, clockOut, createCrew, deactivateCrew, rescheduleJob, updateCrew } from './jobs.ts';
-import { updateSettings } from './settings.ts';
+import { advanceJobStatus, assignCrew, assignTechnician, clockIn, clockOut, createCrew, deactivateCrew, rescheduleJob, updateCrew, updateJobDetails } from './jobs.ts';
+import { tightenTrust, updateSettings } from './settings.ts';
 import { createInvoice, createInvoiceFromJob, sendInvoice, voidInvoice } from './invoices.ts';
 import { approveProposal, dismissProposal } from './proposals.ts';
 import { getMe } from './me.ts';
@@ -40,6 +40,8 @@ export const COMMANDS: Record<string, Handler> = {
   'crew.update': (ctx, i) => updateCrew(ctx, i?.crewId, i?.patch ?? {}),
   'crew.deactivate': (ctx, i) => deactivateCrew(ctx, i?.crewId),
   'settings.update': (ctx, i) => updateSettings(ctx, i ?? {}),
+  'settings.trust': (ctx, i) => tightenTrust(ctx, i),
+  'job.updateDetails': (ctx, i) => updateJobDetails(ctx, i?.jobId, i?.patch ?? {}),
   'job.clockIn': (ctx, i) => clockIn(ctx, i?.jobId),
   'job.clockOut': (ctx, i) => clockOut(ctx, i?.jobId),
   'job.assignCrew': (ctx, i) => assignCrew(ctx, i?.jobId, i),

@@ -17,6 +17,53 @@ export interface UpdateSettingsInput {
   anyMemberCanClose?: boolean;
 }
 
+export type TrustLevelName = 'auto' | 'draft' | 'human';
+
+export interface TightenTrustInput {
+  /** Action kind (assign_job, draft_invoice, send_reminder, …) → new trust level. */
+  overrides: Record<string, TrustLevelName>;
+}
+
+export interface TrustDialRow {
+  trust_overrides: Record<string, TrustLevelName>;
+}
+
+/**
+ * The owner's trust dial — RULE 7: it only tightens. The database is the
+ * enforcer (invariant 11: a per-kind override may go auto→draft→human, never
+ * back, and never be removed); this command merges the request and turns the
+ * trigger's refusal into a clear 4xx instead of a 500.
+ */
+export async function tightenTrust(ctx: CommandCtx, input: TightenTrustInput): Promise<TrustDialRow> {
+  requireRole(ctx, ['owner']);
+  const overrides = input?.overrides ?? {};
+  const kinds = Object.keys(overrides);
+  if (kinds.length === 0) throw new CommandError('empty_patch', 'nothing to change');
+  for (const k of kinds) {
+    if (!['auto', 'draft', 'human'].includes(overrides[k])) {
+      throw new CommandError('invalid_trust', `trust level for ${k} must be auto, draft, or human`);
+    }
+  }
+  try {
+    const { rows } = await ctx.db.query<TrustDialRow>(
+      `update tenant set trust_overrides = trust_overrides || $2::jsonb
+       where id = $1 returning trust_overrides`,
+      [ctx.tenantId, JSON.stringify(overrides)],
+    );
+    await logActivity(
+      ctx, 'settings_updated', 'tenant', ctx.tenantId,
+      `Assistant trust tightened: ${kinds.map((k) => `${k} → ${overrides[k]}`).join(', ')}`,
+    );
+    return rows[0];
+  } catch (e) {
+    if (e instanceof CommandError) throw e;
+    // Invariant 11 speaks in raise-exception; hand its words to the caller.
+    const msg = e instanceof Error ? e.message : 'trust update refused';
+    if (/trust_overrides/.test(msg)) throw new CommandError('trust_only_tightens', msg.replace(/^.*trust_overrides: /, ''));
+    throw e;
+  }
+}
+
 export async function updateSettings(ctx: CommandCtx, patch: UpdateSettingsInput): Promise<SettingsRow> {
   requireRole(ctx, ['owner']);
   if (patch.commissionSplit === undefined && patch.anyMemberCanClose === undefined) {
