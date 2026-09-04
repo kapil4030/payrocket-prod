@@ -1,5 +1,5 @@
 // me.get — who am I? The app's first call after sign-in: the JWT proves the
-// login, this returns the Field OS identity behind it (role, name, tenant)
+// login, this returns the Payrocket identity behind it (role, name, tenant)
 // plus the tenant's operating rules, so the UI can gate itself before any
 // other request. Read-only; no activity row.
 

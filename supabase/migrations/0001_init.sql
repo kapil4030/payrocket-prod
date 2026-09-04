@@ -1,4 +1,4 @@
--- 0001_init.sql — Field OS wedge spine schema.
+-- 0001_init.sql — Payrocket wedge spine schema.
 -- Spec: docs/03-data-model-and-events.md (tables, chart of accounts, 12 invariants).
 -- Tested in-process on PGlite by supabase/tests/invariants.test.ts; runs unchanged on Supabase.
 --

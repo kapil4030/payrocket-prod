@@ -86,7 +86,7 @@ export function financingOffer(events: LedgerEvent[], asOf: string): FinancingOf
   });
 
   if (days < UNDERWRITING.minHistoryDays) {
-    return ineligible(`Only ${days} days of payment history on Field OS — offers start at ${UNDERWRITING.minHistoryDays} days.`);
+    return ineligible(`Only ${days} days of payment history on Payrocket — offers start at ${UNDERWRITING.minHistoryDays} days.`);
   }
   if (t90.total < UNDERWRITING.minTrailing90Gpv) {
     return ineligible(

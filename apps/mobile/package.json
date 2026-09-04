@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "main": "expo-router/entry",
-  "description": "The Field OS production app — one Expo codebase shipping web, iOS, and Android. Thin by rule: reads the database views through RLS, writes only through the typed command client. No mock data, no money math, no policy logic.",
+  "description": "The Payrocket production app — one Expo codebase shipping web, iOS, and Android. Thin by rule: reads the database views through RLS, writes only through the typed command client. No mock data, no money math, no policy logic.",
   "scripts": {
     "start": "expo start",
     "web": "expo start --web",

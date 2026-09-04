@@ -62,7 +62,7 @@ test('bad password: honest error, no session persisted', async () => {
   assert.equal(d.storageMap.size, 0);
 });
 
-test('a login with no Field OS user signs OUT with the server message', async () => {
+test('a login with no Payrocket user signs OUT with the server message', async () => {
   const d = deps((url) => {
     if (url.includes('grant_type=password')) return { status: 200, body: { access_token: 'jwt-x', refresh_token: 'r', expires_in: 3600 } };
     if (url.includes('me.get')) return { status: 401, body: { error: 'no app user for this login', code: 'unauthorized' } };

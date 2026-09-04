@@ -76,7 +76,7 @@ export function paymentReceived(
 }
 
 /**
- * A technician cashes out earned pay. Instant-to-card credits their Field OS
+ * A technician cashes out earned pay. Instant-to-card credits their Payrocket
  * card (an internal move); standard/instant-to-bank sends it outside. An
  * instant-to-bank fee is deducted from the tech's gross by default.
  */
@@ -133,7 +133,7 @@ export function billPaid(at: string, dollars: number, refs: LedgerRefs, memo = '
   ], refs);
 }
 
-/** A technician logs a purchase on their Field OS card. */
+/** A technician logs a purchase on their Payrocket card. */
 export function expenseLogged(at: string, technicianId: string, dollars: number, refs: LedgerRefs = {}, memo = 'Expense'): LedgerEvent {
   const c = toCents(dollars);
   return build('expense_logged', at, dollars, memo, [

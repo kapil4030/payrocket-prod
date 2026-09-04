@@ -24,7 +24,7 @@ export async function resolveActor(db: Q, authUserId: string): Promise<Actor> {
     `select id, tenant_id, role, name from app_user where auth_user_id = $1`,
     [authUserId],
   );
-  if (rows.length === 0) throw new CommandError('unauthorized', 'this login is not linked to a Field OS user');
+  if (rows.length === 0) throw new CommandError('unauthorized', 'this login is not linked to a Payrocket user');
   const u = rows[0];
   if (u.role === 'customer') throw new CommandError('forbidden', 'customer logins use the portal, not staff commands');
   return { tenantId: u.tenant_id, actorId: u.id, actorRole: u.role as Actor['actorRole'], name: u.name };

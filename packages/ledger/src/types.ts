@@ -1,5 +1,5 @@
 /**
- * Field OS ledger — the single source of truth for money.
+ * Payrocket ledger — the single source of truth for money.
  *
  * Every dollar that moves is an immutable LedgerEvent made of balanced
  * postings (the deltas across accounts sum to zero). Balances, GPV, aging and
@@ -15,7 +15,7 @@
 
 /** Named accounts. Technician-scoped accounts are templated on the tech id. */
 export type LedgerAccount =
-  | 'business:cash' // the business's operating balance (a Field OS deposit account, eventually)
+  | 'business:cash' // the business's operating balance (a Payrocket deposit account, eventually)
   | 'business:receivables' // invoices issued, not yet collected
   | 'business:revenue' // earned revenue (credit side of an issued invoice)
   | 'business:expenses' // bills, technician expenses, fees
@@ -27,7 +27,7 @@ export type LedgerAccount =
   | 'external:vendor' // counterparty: bills paid to vendors
   | 'external:lender' // counterparty: the financing partner
   | 'external:tax_authority'
-  | `tech:${string}:card` // a technician's Field OS card balance
+  | `tech:${string}:card` // a technician's Payrocket card balance
   | `tech:${string}:payable`; // wages earned by a technician, not yet paid out
 
 export type PaymentMethod = 'card' | 'ach' | 'check' | 'cash' | 'financing';

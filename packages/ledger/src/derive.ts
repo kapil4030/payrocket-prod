@@ -47,7 +47,7 @@ export function inWindow(e: LedgerEvent, w: Window): boolean {
 export interface GpvBreakdown {
   total: number;
   byMethod: Record<PaymentMethod, number>;
-  /** share of total that settled through rails Field OS can verify (card/ach/financing) */
+  /** share of total that settled through rails Payrocket can verify (card/ach/financing) */
   digitalShare: number;
   paymentCount: number;
   distinctCustomers: number;

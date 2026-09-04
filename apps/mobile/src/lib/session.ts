@@ -227,7 +227,7 @@ export class SessionStore {
     } catch (e) {
       this.set({
         status: 'signed_out', token: '', refreshToken: '', actor: null,
-        error: e instanceof Error ? e.message : 'This login has no Field OS user',
+        error: e instanceof Error ? e.message : 'This login has no Payrocket user',
       });
       return false;
     }

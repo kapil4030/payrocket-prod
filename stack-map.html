@@ -1,4 +1,4 @@
-<title>Field OS Blueprint</title>
+<title>Payrocket Blueprint</title>
 <meta name="description" content="The key build decisions in one place: the vendor stack, the banking-core fork, and how crews and smart scheduling work.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -228,8 +228,8 @@
 
 <div class="wrap">
   <header>
-    <span class="eyebrow">Field OS &middot; Build decisions</span>
-    <h1>Field OS Blueprint</h1>
+    <span class="eyebrow">Payrocket &middot; Build decisions</span>
+    <h1>Payrocket Blueprint</h1>
     <p class="thesis">
       The key decisions in one place: the <strong>vendor stack</strong> we buy vs. build, the
       <strong>banking-core fork</strong> everything hangs on, and how <strong>crews</strong> and
@@ -256,7 +256,7 @@
 
     <section class="fork" aria-label="The core decision">
       <div class="fork__head"><span class="fork__tag">The one decision</span><h3 class="fork__title">Who holds the money</h3></div>
-      <p class="fork__body">One fork reshapes the rest of the map: who holds the operating account and moves the money &mdash; the Field OS Balance, the technician card, payouts, advances. The ledger stays the source of truth either way, so it's speed now vs. margin and control later. <em>(Full comparison in the Banking core tab.)</em></p>
+      <p class="fork__body">One fork reshapes the rest of the map: who holds the operating account and moves the money &mdash; the Payrocket Balance, the technician card, payouts, advances. The ledger stays the source of truth either way, so it's speed now vs. margin and control later. <em>(Full comparison in the Banking core tab.)</em></p>
       <div class="paths">
         <div class="path path--a"><span class="when">Launch &middot; design partners</span><h4>Path A &mdash; All-Stripe <span class="pill">Now</span></h4><p>Connect + Treasury + Issuing + Capital + Tax. One integration, fastest to real money. Cedes margin; Treasury is middleware on a sponsor bank, not a bank.</p></div>
         <div class="arrowcol" aria-hidden="true"><span>&rarr;</span></div>
@@ -417,7 +417,7 @@
     <div class="subhead">Migration is a swap &mdash; if we avoid these traps</div>
     <div class="traps">
       <div class="trap"><b>Card BINs don't port</b><span>Re-issue every technician card on the new bank's BIN &mdash; the heaviest cost. Dual-run reissue in waves, not a cutover.</span></div>
-      <div class="trap"><b>Account + routing change</b><span>Field OS Balances get new numbers; migrate contractor direct-deposits and ACH mandates &mdash; favor instant rails.</span></div>
+      <div class="trap"><b>Account + routing change</b><span>Payrocket Balances get new numbers; migrate contractor direct-deposits and ACH mandates &mdash; favor instant rails.</span></div>
       <div class="trap"><b>Ledger stays authoritative</b><span>Never let a vendor's balances become the source of truth; treat them as reconciliation targets.</span></div>
       <div class="trap"><b>KYC/KYB re-verify</b><span>The new bank runs its own onboarding; plan a re-KYC or a portfolio transfer with sign-off.</span></div>
     </div>
@@ -425,7 +425,7 @@
 
   <!-- ============ TAB 3: CREWS ============ -->
   <section class="panel" id="p-crew" role="tabpanel" aria-labelledby="tab-crew" tabindex="0" hidden>
-    <p class="lead-in">Field OS assumed one technician per job. Cleaning &mdash; and plenty of trades &mdash; run <strong>crews</strong>: three go to a job together, one might be off but the team still runs, and the office has <strong>one dispatcher, sometimes two</strong>. Here's how <span class="amark">multiple people on one job</span> works.</p>
+    <p class="lead-in">Payrocket assumed one technician per job. Cleaning &mdash; and plenty of trades &mdash; run <strong>crews</strong>: three go to a job together, one might be off but the team still runs, and the office has <strong>one dispatcher, sometimes two</strong>. Here's how <span class="amark">multiple people on one job</span> works.</p>
 
     <div class="cards2">
       <div class="card">

@@ -42,7 +42,7 @@ export default function SignInScreen() {
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.card}>
-        <Text style={styles.logo}>Field OS</Text>
+        <Text style={styles.logo}>Payrocket</Text>
         <Text style={styles.tagline}>The operating system for your field business</Text>
 
         {!showDev ? (

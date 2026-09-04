@@ -8,9 +8,9 @@ Purpose: the spec engineers code from for v1. Supersedes PRD v3 for scope; v3 st
 
 | Role | What they do on the spine |
 |---|---|
-| Owner | Approves drafts, watches the Field OS balance, accepts or declines the working-capital offer, sets the agent trust dial (tighten only). |
+| Owner | Approves drafts, watches the Payrocket balance, accepts or declines the working-capital offer, sets the agent trust dial (tighten only). |
 | Dispatcher | Creates jobs, accepts or overrides the agent's `assign_job` suggestion; never chases invoices. |
-| Technician | Completes the job on the phone, presents the estimate with financing, captures payment, cashes out earned wages to a Field OS card. |
+| Technician | Completes the job on the phone, presents the estimate with financing, captures payment, cashes out earned wages to a Payrocket card. |
 | Customer | Receives estimate/invoice by SMS link, sees "$X/mo" beside the total, pays by card/ACH/BNPL/check; no app, no login. |
 
 ## The spine
@@ -24,7 +24,7 @@ Ledger events: `LedgerEventKind` in `src/ledger/types.ts`. Agent actions: `Agent
 | 3 | Execution + completion | `job/[id]` | Tech taps Start / Complete; adds photos and change-orders. | Emits `job.completed` → `draft_invoice` (**draft**); `notify_owner` if amount deviates > 10% from estimate (assumption). | none | (a) Completion without an invoice always yields a pending `draft_invoice`. (b) Completion time and tech id stored for payable. |
 | 4 | Invoice | `invoice/new`, `invoice/[id]` | Tech or owner reviews the draft, taps Send. Customer gets a pay link. | On `invoice.overdue` → `send_reminder` (**auto**: email first, SMS after 3 days; **human** `notify_owner` after two are ignored or when `customerFlag = frustrated`). | `invoice_issued` (receivables +, revenue −) | (a) Postings sum to zero. (b) Void emits `invoice_voided`; the original is never mutated. (c) First reminder sends with no tap; frustrated customers never get an automated one. |
 | 5 | Customer pays | `pay/[invoiceId]` (customer), `invoice/[id]/payment` (tech) | Customer picks card, ACH or BNPL; or the tech photographs a check. | Stripe Connect charge/ACH debit; Wisetack funds the loan; check image → remote capture → settlement. Emits `invoice.paid`, which closes reminders. Deposits and partials supported. | `payment_received` (cash +, receivables −) with `method` ∈ card/ach/check/financing | (a) All four methods produce the same `payment_received` shape; only `method` differs. (b) Check posts on settlement, not on photo; shows as pending until then. (c) Receivables reach 0 on full payment. |
-| 6 | Field OS balance | `banking` (Money) | Owner sees available vs. pending, trailing-90-day GPV, aging. | Balance = sum of `business:cash` postings; Stripe Treasury holds the funds. `cashflow.negative` → `explain_cashflow` (**auto**). | none (derived view) | (a) Matches Stripe Treasury to the cent at daily reconciliation; mismatch alerts the owner. (b) GPV = sum of `payment_received` in the window; check/cash count at half weight in underwriting (`derive.ts`, `underwrite.ts`). |
+| 6 | Payrocket balance | `banking` (Money) | Owner sees available vs. pending, trailing-90-day GPV, aging. | Balance = sum of `business:cash` postings; Stripe Treasury holds the funds. `cashflow.negative` → `explain_cashflow` (**auto**). | none (derived view) | (a) Matches Stripe Treasury to the cent at daily reconciliation; mismatch alerts the owner. (b) GPV = sum of `payment_received` in the window; check/cash count at half weight in underwriting (`derive.ts`, `underwrite.ts`). |
 | 7 | Technician payout | `payout` | Tech taps Cash out (instant to card or standard to bank). Owner sets the payable rule. | Earned pay accrues per completed job (`tech:{id}:payable`, reserved in the enum; accrual rule is v1 work). Instant via Issuing card, standard via Connect payout. | `payout` (cash −, `tech:{id}:card` + or external:bank +; fee → expenses or external:bank per `feePaidBy`) | (a) Cash-out ≤ earned pay. (b) Instant payout is instant; 1% fee shown before confirm (Stripe, Aug 2026). (c) Every `payout` references a `payStubId` or `jobId`. |
 | 8 | Working-capital offer & draw | `banking` (offer card) | Owner sees amount, flat fee, remittance %; taps Accept. | `src/ledger/underwrite.ts` computes the offer from trailing-90 GPV (prototype gate: 60 days, $10k; production gate: Stripe Capital's ≥ 3 months). Remittance = 12% of daily `payment_received` (`UNDERWRITING.remittanceRate`). | `financing_draw` (cash +, financing_liability −), `financing_remittance` (cash −, liability +, fee → expenses) | (a) No offer below 3 months of in-platform GPV. (b) Offer is a pure function of ledger events. (c) Liability hits 0 exactly when remittances = draw + fee. |
 
@@ -52,7 +52,7 @@ Cohort (assumption): 8–12 employer-segment shops, 90 days. Every target below 
 |---|---|---|
 | Share of invoices paid in-platform (GPV capture) | ≥ 60% of invoiced $ (vs. Jobber ~30%, internal Aug 2026) | Thesis: checks meet remote capture |
 | Financing shown → applied on estimates ≥ $2,500 | ≥ 15% apply; ≥ 8% fund | Wedge (high-ticket) is real |
-| Owners who say they'd trust a Field OS deposit account within 90 days | ≥ 30% | PRD v3 tripwire 1 |
+| Owners who say they'd trust a Payrocket deposit account within 90 days | ≥ 30% | PRD v3 tripwire 1 |
 | Reminders sent with zero human taps | ≥ 70% of reminders `auto`; < 5% dismissed | Agent trust model holds |
 | Technician instant-payout adoption | ≥ 50% of techs cash out at least once/week | Payout is the tech's reason to use the app |
 | Advance offer acceptance | ≥ 25% of eligible owners accept; 0 delinquencies > 30 days in cohort | PRD v3 tripwire 3 |

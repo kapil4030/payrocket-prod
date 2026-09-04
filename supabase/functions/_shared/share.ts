@@ -200,6 +200,6 @@ export function renderSharePage(v: ShareView, opts: { message?: string } = {}): 
     ${actions}
     <div class="printbar"><button type="button" class="printbtn" onclick="window.print()">Print / Save as PDF</button></div>
   </div>
-  <p class="fine" style="text-align:center;margin-top:14px">Powered by Field OS</p>
+  <p class="fine" style="text-align:center;margin-top:14px">Powered by Payrocket</p>
 </div></body></html>`;
 }

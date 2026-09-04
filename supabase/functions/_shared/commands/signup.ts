@@ -1,4 +1,4 @@
-// tenant.signup — a LOGIN with no Field OS identity creates its business.
+// tenant.signup — a LOGIN with no Payrocket identity creates its business.
 // The one command that runs before resolveActor: the Edge wrapper special-
 // cases it (a verified auth uid is still required — this is self-serve
 // onboarding, not an open door). Creates tenant + owner + default operating
