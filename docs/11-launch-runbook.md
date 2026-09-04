@@ -21,7 +21,7 @@ brand swappable in one block). 169 automated checks; browser smoke 18/18.
    0001–0004. (Do NOT run seed.sql in prod.)
 3. Set function secrets: `supabase secrets set SUPABASE_DB_URL=... SUPABASE_JWT_SECRET=...
    FIELD_OS_RAILS=mock` (Twilio vars come later).
-4. Deploy functions: `supabase functions deploy commands agent-worker detectors share inbound-sms`
+4. Deploy functions: `supabase functions deploy commands agent-worker detectors share inbound-sms lead-intake`
    (`ledger-post` too; `stripe-webhook` stays undeployed — money is parked).
 5. Schedule the workers (SQL editor, pg_cron):
    `select cron.schedule('agent-worker', '* * * * *', $$select net.http_post('<url>/functions/v1/agent-worker', '{}'::jsonb)$$);`
