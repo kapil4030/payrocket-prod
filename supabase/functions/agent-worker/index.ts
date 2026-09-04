@@ -17,9 +17,11 @@ import { entityOf, executeAction } from '../_shared/commands/proposals.ts';
 import { suggestTechnicianFor } from '../_shared/scheduler-ctx.ts';
 import type { CommandCtx } from '../_shared/commands/context.ts';
 import type { OutboxRow } from '../_shared/domain-events.ts';
+import { messagingFromEnv } from '../_shared/messaging.ts';
+import type { Messaging } from '../_shared/messaging.ts';
 import type { Tx } from '../_shared/db.ts';
 
-async function drainOne(tx: Tx, row: OutboxRow): Promise<number> {
+async function drainOne(tx: Tx, row: OutboxRow, rails: Messaging): Promise<number> {
   const tenantId = row.tenant_id;
 
   // Column + payload → one DomainEvent (enriched where the policy needs it).
@@ -77,7 +79,7 @@ async function drainOne(tx: Tx, row: OutboxRow): Promise<number> {
       try {
         await tx.savepoint(async (sp) => {
           const cctx: CommandCtx = {
-            db: asQ(sp), tenantId, actorId: actor.id, actorRole: actor.role, now: () => new Date().toISOString(),
+            db: asQ(sp), tenantId, actorId: actor.id, actorRole: actor.role, now: () => new Date().toISOString(), rails,
           };
           const { summary } = await executeAction(cctx, p.action);
           const ent = entityOf(p.action);
@@ -99,6 +101,7 @@ async function drainOne(tx: Tx, row: OutboxRow): Promise<number> {
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== 'POST' && req.method !== 'GET') return json({ error: 'GET or POST' }, 405);
 
+  const rails = messagingFromEnv((k) => Deno.env.get(k));
   const result = await sql.begin(async (tx) => {
     const rows = (await tx`
       select id, tenant_id, type, payload, created_at from domain_event_outbox
@@ -108,7 +111,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       for update skip locked`) as unknown as OutboxRow[];
 
     let proposals = 0;
-    for (const row of rows) proposals += await drainOne(tx, row);
+    for (const row of rows) proposals += await drainOne(tx, row, rails);
     return { drained: rows.length, proposals };
   });
 

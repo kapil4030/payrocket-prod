@@ -45,6 +45,7 @@ export async function handleWebLead(
   tenantId: string,
   input: WebLeadInput,
   now: () => string = () => new Date().toISOString(),
+  source: 'website' | 'email' = 'website',
 ): Promise<WebLeadResult> {
   if (clean(input.company) !== '') return { leadId: '', appended: false, dropped: true };
 
@@ -96,6 +97,6 @@ export async function handleWebLead(
   }
   if (!leadName) leadName = email || 'Website request';
 
-  const lead = await createLead(ctx, { source: 'website', name: leadName, phone, email, trade, message });
+  const lead = await createLead(ctx, { source, name: leadName, phone, email, trade, message });
   return { leadId: lead.id, appended: false };
 }

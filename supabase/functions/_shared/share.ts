@@ -9,7 +9,7 @@
 
 import type { Q } from './commands/context.ts';
 import type { CommandCtx } from './commands/context.ts';
-import { CommandError, logActivity } from './commands/context.ts';
+import { CommandError, emitOutbox, logActivity } from './commands/context.ts';
 import { approveEstimate, declineEstimate } from './commands/estimates.ts';
 import { signJwt, verifyJwt } from './jwt.ts';
 
@@ -24,11 +24,15 @@ export interface ShareLink {
   expiresAt: string;
 }
 
-/** Staff mint a link for a document in THEIR tenant. */
+/** Staff mint a link for a document in THEIR tenant. When `actorId` is given
+ * (the HTTP door — a person tapped Send), a `share.created` outbox event fires
+ * and the agent texts the link to the customer (shareLinkTexter policy, auto).
+ * Internal callers (the reminder executor) mint WITHOUT actorId so a reminder
+ * never re-triggers a second text. */
 export async function createShareLink(
   db: Q,
   secret: string,
-  actor: { tenantId: string; actorRole: 'owner' | 'dispatcher' | 'technician' },
+  actor: { tenantId: string; actorRole: 'owner' | 'dispatcher' | 'technician'; actorId?: string },
   kind: ShareKind,
   id: string,
   nowMs = Date.now(),
@@ -41,6 +45,10 @@ export async function createShareLink(
   if (rows.length === 0) throw new CommandError('not_found', `no such ${kind} in this company`);
   const exp = Math.floor(nowMs / 1000) + SHARE_DAYS * 86400;
   const code = await signJwt({ sub: id, tid: actor.tenantId, kind: 'share', st: kind, exp }, secret);
+  if (actor.actorId) {
+    const ctx: CommandCtx = { db, tenantId: actor.tenantId, actorId: actor.actorId, actorRole: actor.actorRole, now: () => new Date(nowMs).toISOString() };
+    await emitOutbox(ctx, 'share.created', { kind, id, code });
+  }
   return { code, kind, id, expiresAt: new Date(exp * 1000).toISOString() };
 }
 

@@ -18,10 +18,10 @@ brand swappable in one block). 169 automated checks; browser smoke 18/18.
    `us-east-1` or `us-west-1`). Grab: project URL, anon key, service-role key,
    JWT secret, DB password.
 2. `supabase link --project-ref <ref>` then `supabase db push` — applies
-   0001–0004. (Do NOT run seed.sql in prod.)
+   0001–0005. (Do NOT run seed.sql in prod.)
 3. Set function secrets: `supabase secrets set SUPABASE_DB_URL=... SUPABASE_JWT_SECRET=...
    FIELD_OS_RAILS=mock` (Twilio vars come later).
-4. Deploy functions: `supabase functions deploy commands agent-worker detectors share inbound-sms lead-intake`
+4. Deploy functions: `supabase functions deploy commands agent-worker detectors share inbound-sms inbound-voice inbound-email lead-intake`
    (`ledger-post` too; `stripe-webhook` stays undeployed — money is parked).
 5. Schedule the workers (SQL editor, pg_cron):
    `select cron.schedule('agent-worker', '* * * * *', $$select net.http_post('<url>/functions/v1/agent-worker', '{}'::jsonb)$$);`
@@ -53,10 +53,16 @@ DNS plan (any registrar; Cloudflare recommended for the proxy + free TLS):
 ## 3 · Twilio (real texts in) **[K account]** — ~30 min
 
 1. **[K]** Create account, buy a local number, note the auth token.
-2. `supabase secrets set TWILIO_AUTH_TOKEN=... FIELD_OS_RAILS=sandbox
-   FIELD_OS_INBOUND_TENANT=<tenant id>` (single-tenant pin until 0005).
+2. `supabase secrets set TWILIO_AUTH_TOKEN=... TWILIO_ACCOUNT_SID=...
+   TWILIO_FROM_NUMBER=... FIELD_OS_RAILS=sandbox` and either set the tenant's
+   `business_settings.inbound_number` to the bought number (0005 routing) or
+   pin `FIELD_OS_INBOUND_TENANT=<tenant id>`.
 3. Point the number's "A message comes in" webhook at
-   `<url>/functions/v1/inbound-sms` (POST). Text it — the lead appears.
+   `<url>/functions/v1/inbound-sms` and "A call comes in" at
+   `<url>/functions/v1/inbound-voice` (both POST). Text it — the lead
+   appears; call it and hang unanswered — a lead appears AND the caller gets
+   the text-back. With the same secrets set, quote/invoice links and payment
+   reminders now text automatically (they were mock-logged until now).
 4. Outbound (reminders actually sending) is a later step: it unlocks the
    `send_reminder` executor that today refuses honestly.
 

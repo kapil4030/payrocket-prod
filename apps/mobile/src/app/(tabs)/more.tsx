@@ -35,6 +35,7 @@ const RANK = { auto: 0, draft: 1, human: 2 } as const;
 const DIAL_KINDS: { kind: string; label: string }[] = [
   { kind: 'assign_job', label: 'Putting a tech on a job' },
   { kind: 'draft_invoice', label: 'Drafting invoices' },
+  { kind: 'send_share_link', label: 'Texting customers their links' },
   { kind: 'send_reminder', label: 'Payment reminders' },
   { kind: 'reply_customer', label: 'Replying to customers' },
   { kind: 'notify_owner', label: 'Notifying you' },
@@ -45,6 +46,7 @@ function describeAction(a: ProposalListRow['action']): string {
     case 'notify_owner': return String(a.title ?? 'Heads-up for the owner');
     case 'assign_job': return `Assign ${String(a.technicianName ?? 'a tech')} to a job`;
     case 'draft_invoice': return 'Draft the invoice for a finished job';
+    case 'send_share_link': return `Text the ${String(a.shareKind ?? 'document')} link to the customer`;
     case 'send_reminder': return `Send a payment reminder (${String(a.channel ?? 'email')})`;
     case 'reply_customer': return 'Reply to a customer message';
     case 'page_oncall': return 'Page the on-call tech';

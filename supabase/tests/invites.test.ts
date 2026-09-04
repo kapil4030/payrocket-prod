@@ -12,7 +12,7 @@ import { acceptInvite, createInvite } from '../functions/_shared/invites.ts';
 import { resolveActor } from '../functions/_shared/auth.ts';
 import { signJwt } from '../functions/_shared/jwt.ts';
 
-const M = ['0001_init.sql', '0002_operations_spine.sql', '0003_auth_and_views.sql', '0004_postgrest_reads.sql']
+const M = ['0001_init.sql', '0002_operations_spine.sql', '0003_auth_and_views.sql', '0004_postgrest_reads.sql', '0005_messaging_and_routing.sql']
   .map((f) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
 
 const T = newId();

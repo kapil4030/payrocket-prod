@@ -22,6 +22,7 @@ import { dispatch, statusFor } from '../_shared/commands/registry.ts';
 import { signupTenant } from '../_shared/commands/signup.ts';
 import { acceptInvite, createInvite } from '../_shared/invites.ts';
 import { createShareLink } from '../_shared/share.ts';
+import { messagingFromEnv } from '../_shared/messaging.ts';
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
@@ -77,7 +78,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const result = await sql.begin(async (tx) => {
         const q = asQ(tx);
         const actor = await resolveActor(q, sub);
-        return createShareLink(q, secret, { tenantId: actor.tenantId, actorRole: actor.actorRole }, i?.kind ?? 'estimate', i?.id ?? '');
+        return createShareLink(q, secret, { tenantId: actor.tenantId, actorRole: actor.actorRole, actorId: actor.actorId }, i?.kind ?? 'estimate', i?.id ?? '');
       });
       return json({ ok: true, result }, 200);
     }
@@ -91,6 +92,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         actorId: actor.actorId,
         actorRole: actor.actorRole,
         now: () => new Date().toISOString(),
+        rails: messagingFromEnv((k) => Deno.env.get(k)),
       }, input);
     });
     return json({ ok: true, result }, 200);

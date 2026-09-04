@@ -257,7 +257,8 @@ export async function updateJobDetails(ctx: CommandCtx, jobId: string, patch: Up
      returning notes, checklist`,
     [ctx.tenantId, jobId, patch.notes ?? null, checklist ? JSON.stringify(checklist) : null],
   );
-  // Activity row awaits enum migration 0005 ('job_updated'); no mislabel.
+  const changed = [patch.notes !== undefined ? 'notes' : '', checklist ? 'checklist' : ''].filter(Boolean).join(' + ');
+  await logActivity(ctx, 'job_updated', 'job', jobId, `Updated ${changed || 'details'}`);
   return rows[0];
 }
 

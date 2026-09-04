@@ -11,6 +11,7 @@ import type { CommandCtx } from './context.ts';
 import { CommandError, logActivity, requireRole } from './context.ts';
 import { assignTechnician } from './jobs.ts';
 import { createInvoiceFromJob } from './invoices.ts';
+import { createShareLink } from '../share.ts';
 
 export interface ProposalRow {
   id: string;
@@ -33,6 +34,8 @@ export function entityOf(action: AgentAction): { type: string; id: string } {
       return { type: 'job', id: action.jobId };
     case 'send_reminder':
       return { type: 'invoice', id: action.invoiceId };
+    case 'send_share_link':
+      return { type: action.shareKind, id: action.id };
     case 'reply_customer':
       return { type: 'thread', id: action.threadId };
     case 'explain_cashflow':
@@ -69,9 +72,33 @@ export async function executeAction(ctx: CommandCtx, action: AgentAction): Promi
       return { summary: `Cash-flow note for week of ${action.weekOf}` };
     case 'page_oncall':
       return { summary: `On-call paged: ${action.reason}` };
-    // No messaging rail in the operations spine (Sep-1 decision) — refuse
-    // honestly rather than mark a send as done.
-    case 'send_reminder':
+    // Messaging actions go through ctx.rails (mock by default) — send LAST,
+    // after all reads, so a savepoint rollback can't strand a sent message.
+    case 'send_share_link': {
+      const rails = ctx.rails;
+      if (!rails) throw new CommandError('unsupported_action', 'no messaging rails configured');
+      const url = rails.shareBaseUrl + action.code;
+      await rails.sendSms(action.phone, action.text.replaceAll('{link}', url));
+      return { summary: `Texted the ${action.shareKind === 'estimate' ? 'quote' : 'invoice'} link to ${action.phone} (${rails.mode})` };
+    }
+    case 'send_reminder': {
+      const rails = ctx.rails;
+      if (!rails) throw new CommandError('unsupported_action', 'no messaging rails configured');
+      const { rows } = await ctx.db.query<{ phone: string; email: string }>(
+        `select c.phone, c.email from invoice i join customer c on c.tenant_id = i.tenant_id and c.id = i.customer_id
+         where i.tenant_id = $1 and i.id = $2`,
+        [ctx.tenantId, action.invoiceId],
+      );
+      if (rows.length === 0) throw new CommandError('not_found', 'no such invoice');
+      const to = action.channel === 'email' ? rows[0].email : rows[0].phone;
+      if (!to) throw new CommandError('no_contact', `customer has no ${action.channel === 'email' ? 'email' : 'phone'} on file — remind them another way`);
+      const link = await createShareLink(ctx.db, rails.shareSecret,
+        { tenantId: ctx.tenantId, actorRole: ctx.actorRole }, 'invoice', action.invoiceId);
+      const body = `${action.text} Pay or view your invoice: ${rails.shareBaseUrl}${link.code}`;
+      if (action.channel === 'email') await rails.sendEmail(to, 'Payment reminder', body);
+      else await rails.sendSms(to, body);
+      return { summary: `Reminder sent by ${action.channel} to ${to} (${rails.mode})` };
+    }
     case 'reply_customer':
     case 'draft_estimate':
       throw new CommandError('unsupported_action', `no rail for ${action.kind} yet`);

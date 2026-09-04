@@ -86,3 +86,26 @@ test('triage buckets proposals by trust', () => {
   assert.equal(t.review.length, 1);
   assert.equal(t.escalate.length, 0);
 });
+
+test('a minted share link with a phone on file is texted automatically; without one, nothing fires', () => {
+  const ev = {
+    type: 'share.created' as const, at: NOW, shareKind: 'estimate' as const, entityId: 'est-1', code: 'tok123',
+    title: 'AC replacement', totalCents: 875000, businessName: 'Bansal HVAC', customerName: 'Linda Harper', phone: '+15122201145',
+  };
+  const [p] = decide(ev, ctx());
+  assert.equal(p.trust, 'auto');
+  assert.equal(p.action.kind, 'send_share_link');
+  if (p.action.kind === 'send_share_link') {
+    assert.equal(p.action.phone, '+15122201145');
+    assert.match(p.action.text, /Linda.*quote "AC replacement" \(\$8,750\.00\) from Bansal HVAC/);
+    assert.match(p.action.text, /\{link\}/);
+  }
+  assert.ok(p.rationale.length > 0);
+  assert.equal(decide({ ...ev, phone: null }, ctx()).length, 0);
+  // The dial can pull link-texting back to a human review.
+  const tightened = decide(ev, ctx({ trustOverrides: { send_share_link: 'draft' } }))[0];
+  assert.equal(tightened.trust, 'draft');
+  // Invoice wording differs from quote wording.
+  const [inv] = decide({ ...ev, shareKind: 'invoice' as const, title: 'Final invoice' }, ctx());
+  if (inv.action.kind === 'send_share_link') assert.match(inv.action.text, /invoice "Final invoice"/);
+});

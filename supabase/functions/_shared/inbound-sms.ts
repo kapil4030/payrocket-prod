@@ -32,12 +32,23 @@ export async function verifyTwilioSignature(authToken: string, url: string, para
 // ---------------------------------------------------------------- routing
 
 /**
- * Which business does this text belong to? Explicit env pin first (the
- * single-tenant launch case); otherwise, if exactly one tenant exists, it's
- * theirs. Multi-tenant number routing needs a business_settings column —
- * queued for migration 0005 (ask Kapil) alongside the activity enum value.
+ * Which business does this text/call belong to? The number it arrived ON
+ * (business_settings.inbound_number, migration 0005) wins; then the explicit
+ * env pin (single-tenant launch case); then, if exactly one tenant exists,
+ * it's theirs.
  */
-export async function resolveInboundTenant(db: Q, envTenantId?: string): Promise<string> {
+export async function resolveInboundTenant(db: Q, envTenantId?: string, toNumber?: string): Promise<string> {
+  if (toNumber) {
+    const digits = toNumber.replace(/\D/g, '');
+    if (digits) {
+      const { rows } = await db.query<{ tenant_id: string }>(
+        `select tenant_id from business_settings
+         where inbound_number <> '' and right(regexp_replace(inbound_number, '\\D', '', 'g'), 10) = right($1, 10) limit 1`,
+        [digits],
+      );
+      if (rows.length > 0) return rows[0].tenant_id;
+    }
+  }
   if (envTenantId) {
     const { rows } = await db.query<{ id: string }>(`select id from tenant where id = $1`, [envTenantId]);
     if (rows.length === 0) throw new CommandError('not_found', 'FIELD_OS_INBOUND_TENANT does not exist');
@@ -45,7 +56,7 @@ export async function resolveInboundTenant(db: Q, envTenantId?: string): Promise
   }
   const { rows } = await db.query<{ id: string }>(`select id from tenant limit 2`);
   if (rows.length === 1) return rows[0].id;
-  throw new CommandError('ambiguous_tenant', 'multiple tenants and no FIELD_OS_INBOUND_TENANT set — number routing lands with migration 0005');
+  throw new CommandError('ambiguous_tenant', 'multiple tenants and no match — set business_settings.inbound_number for this number or FIELD_OS_INBOUND_TENANT');
 }
 
 // ---------------------------------------------------------------- the lead

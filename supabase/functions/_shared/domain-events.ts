@@ -84,6 +84,31 @@ export async function toDomainEvent(db: Q, tenantId: string, row: OutboxRow): Pr
       };
     }
 
+    case 'share.created': {
+      // Emit-time payload: kind, id, code. Enriched with everything the
+      // texter policy needs to write a human message — at drain time, so the
+      // customer's CURRENT phone number is used.
+      const kind = str(p.kind);
+      const id = str(p.id);
+      const code = str(p.code);
+      if ((kind !== 'estimate' && kind !== 'invoice') || !id || !code) return null;
+      const q = kind === 'estimate'
+        ? `select e.title, e.total_cents as cents, c.name as customer_name, c.phone, t.name as business_name
+           from estimate e join customer c on c.tenant_id = e.tenant_id and c.id = e.customer_id
+           join tenant t on t.id = e.tenant_id where e.tenant_id = $1 and e.id = $2`
+        : `select i.title, i.amount_cents as cents, c.name as customer_name, c.phone, t.name as business_name
+           from invoice i join customer c on c.tenant_id = i.tenant_id and c.id = i.customer_id
+           join tenant t on t.id = i.tenant_id where i.tenant_id = $1 and i.id = $2`;
+      const { rows } = await db.query<{ title: string; cents: string | number; customer_name: string; phone: string; business_name: string }>(q, [tenantId, id]);
+      if (rows.length === 0) return null;
+      const r = rows[0];
+      return {
+        type: 'share.created', at, shareKind: kind, entityId: id, code,
+        title: r.title, totalCents: Number(r.cents), businessName: r.business_name,
+        customerName: r.customer_name, phone: r.phone || null,
+      };
+    }
+
     default:
       return null; // no policy speaks this event yet; publish without proposals
   }

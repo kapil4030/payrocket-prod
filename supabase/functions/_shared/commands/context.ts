@@ -10,6 +10,8 @@
 
 import { newId } from '@field-os/types';
 
+import type { Messaging } from '../messaging.ts';
+
 /** Minimal parameterized-query surface both PGlite and postgres-js can satisfy. */
 export interface Q {
   query<T = Record<string, unknown>>(text: string, params?: unknown[]): Promise<{ rows: T[] }>;
@@ -23,6 +25,9 @@ export interface CommandCtx {
   actorRole: 'owner' | 'dispatcher' | 'technician';
   /** Injected clock, ISO string (playbook: no Date.now() without injection). */
   now: () => string;
+  /** Messaging rails (_shared/messaging.ts) — only the executor's send actions
+   * use them; commands that don't message never touch this. Absent → sends refuse. */
+  rails?: Messaging;
 }
 
 /** A command refusal the caller can map to a 4xx — as opposed to a bug. */

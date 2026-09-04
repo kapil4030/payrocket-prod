@@ -147,7 +147,25 @@ export const estimateApproved: Policy = (e, ctx) => {
     'No scheduling candidate cleared the checks — a person picks the slot.', ctx);
 };
 
+/** Staff minted a customer link → text it to the customer. AUTO because the
+ * human decision already happened: tapping "Send quote"/"Send invoice" IS the
+ * approval; the agent only saves the copy/paste into a texting app (docs/12,
+ * reduction #2). `{link}` is substituted by the executor, which knows the
+ * deployment's share URL. No phone on file → nothing to send; the app keeps
+ * showing the link for manual delivery. */
+export const shareLinkTexter: Policy = (e, ctx) => {
+  if (e.type !== 'share.created') return null;
+  if (!e.phone) return null;
+  const first = e.customerName.split(' ')[0] || 'there';
+  const text = e.shareKind === 'estimate'
+    ? `Hi ${first} — your quote "${e.title}" (${money(e.totalCents / 100)}) from ${e.businessName} is ready. View and approve here: {link}`
+    : `Hi ${first} — your invoice "${e.title}" (${money(e.totalCents / 100)}) from ${e.businessName}: {link}. Thank you!`;
+  return propose(e, { kind: 'send_share_link', shareKind: e.shareKind, id: e.entityId, code: e.code, phone: e.phone, text }, 'auto',
+    `Texted automatically — staff created this ${e.shareKind === 'estimate' ? 'quote' : 'invoice'} link on purpose; delivering it is the last step of that same action.`, ctx);
+};
+
 export const DEFAULT_POLICIES: Policy[] = [invoiceOnCompletion, autoAssign, reminderEscalation, inboundTriage, cashflowExplainer, atRiskUpdate,
   leadCreated,
   estimateApproved,
+  shareLinkTexter,
 ];

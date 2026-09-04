@@ -7,7 +7,7 @@
 import { newId } from '@field-os/types';
 
 import type { CommandCtx } from './context.ts';
-import { CommandError, requireRole } from './context.ts';
+import { CommandError, logActivity, requireRole } from './context.ts';
 
 export interface StaffRow {
   id: string;
@@ -47,8 +47,6 @@ export async function createUser(ctx: CommandCtx, input: CreateUserInput): Promi
      returning id, role, name, phone, email`,
     [id, ctx.tenantId, input.role, name, phone, input.email?.trim() || null],
   );
-  // No activity row yet: the activity_action enum has no user_created value
-  // and mislabeling would lie to the trail. Migration 0005 (ask Kapil) adds
-  // 'user_created' and the logActivity call lands with it.
+  await logActivity(ctx, 'user_created', 'user', id, `Added ${input.role} ${name} to the team`);
   return rows[0];
 }

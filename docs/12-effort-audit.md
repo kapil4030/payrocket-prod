@@ -1,6 +1,6 @@
 # 12 · Effort audit — what it takes to run the business
 
-*Written Sep 4, 2026, against the production app as built (191 checks green). The thesis this
+*Written Sep 4, 2026, against the production app as built; updated the same day after reductions #1–#4 shipped (201 checks green). The thesis this
 measures: **lowest effort to run**. Effort = human taps × wall-clock × who has to be present.
 Every number below is the app as it behaves today, not aspiration; targets are marked as such.*
 
@@ -8,11 +8,11 @@ Every number below is the app as it behaves today, not aspiration; targets are m
 
 | Channel | Shop effort today | Wall-clock to a lead card | Automated? | The gap |
 |---|---|---|---|---|
-| **Text / SMS** | 0 taps — webhook files or extends the lead, agent notifies the owner | < 5 s | ✅ live (`inbound-sms`) | multi-number routing waits on migration 0005 |
+| **Text / SMS** | 0 taps — webhook files or extends the lead, agent notifies the owner | < 5 s | ✅ live (`inbound-sms`) | none — per-tenant number routing shipped with 0005 |
 | **Website form** | 0 taps — form POSTs to `lead-intake`, same dedupe as SMS, channels converge on one card | < 5 s | ✅ live as of today (was a demo form that sent nothing) | site must set `PAYROCKET_INTAKE_URL` at deploy |
 | **Phone (answered)** | Human takes the call (3–8 min), then ~8 taps to type the lead | minutes, only if someone answers | ❌ human | the call itself is the product moment — keep, but capture automatically |
-| **Phone (missed)** | Lead is **lost** | never | ❌ | worst leak in the funnel |
-| **Email** | Human reads, re-types ~8 taps | hours (whenever inbox is checked) | ❌ | no inbound parser |
+| **Phone (missed)** | 0 taps — `inbound-voice` files the lead and texts the caller back into the SMS flow | < 5 s | ✅ shipped | was the worst leak in the funnel |
+| **Email** | 0 taps — `inbound-email` parses the provider webhook into the same intake handler | < 5 s | ✅ shipped | [K] pick provider + set the forwarding address |
 
 ## 2 · The spine, step by step
 
@@ -23,18 +23,17 @@ built app; where the agent acts, the trust level is in parentheses.
 |---|---|---|---|---|
 | Review lead → customer | O | 2–3 taps (existing-customer match is surfaced) | < 30 s | agent pre-matches and pre-fills (draft) |
 | Build the quote | O | 10+ taps, amounts typed by hand — **no price book yet** | 2–4 min | price book + agent drafts the quote from the lead's own words (draft) → 1 approve tap |
-| Send the quote | O | 1 tap mints the signed link, then **copy/paste into a texting app by hand** | ~30 s | outbound SMS on `share.link` — the single biggest cut available |
+| Send the quote | O | 1 tap — minting the link now auto-texts it to the customer (agent, auto; dial can tighten) | < 5 s | done (was a manual copy/paste) |
 | Customer decides | C | taps the link; approve/decline is recorded with timestamp | 0 shop effort | done |
 | Schedule the visit | O/A | agent suggests the tech (crew-first, least-loaded): 1 accept tap; whole-week plan = 3 taps (Plan → review → Apply) | seconds | reversible calendar moves already run at **auto** |
 | Do the job | T | 3 status taps + checklist + clock in/out | the work itself | irreducible (physical) |
-| Invoice | O/A | agent drafts on `job.completed` (draft): **1 approve tap** — then the same manual link delivery | < 1 min | auto-create when total = approved estimate (owner flips the dial); auto-send link |
+| Invoice | O/A | agent drafts on `job.completed` (draft): **1 approve tap**; the link then auto-texts | < 1 min | auto-create on estimate match (policy-default decision, ask first) |
 | Get paid | C/O | rails parked by decision — mark-paid is manual; overdue chase is **auto** (email first, SMS +3 days, frustrated → human) | n/a until rails | Stripe/Wisetack (deferred, deliberately) |
 | Rebook / review ask | — | not built | — | agent follow-up policy (draft) — cheap once outbound SMS exists |
 
-**Net, today:** an SMS-originated job for an existing customer costs the shop ≈ **3–5 minutes of
-human effort from text to sent quote**, ≈ **1 minute from job-close to sent invoice**, and the two
-worst residues are both the same defect: **a human copy/pasting links into their own texting app**.
-A phone-originated new customer adds ~8 minutes of typing; a missed call costs the lead entirely.
+**Net, after today's reductions:** every intake channel except an ANSWERED phone call is zero-tap;
+quote and invoice links deliver themselves; the residue is quote ASSEMBLY (~2–4 min of typing line
+items — falls to reduction #5) and the answered call itself. A missed call now costs nothing.
 
 ## 3 · Human dependencies, and which ones we keep
 
@@ -62,10 +61,18 @@ itself N % this week") once numbers are real.
 
 ## 5 · Build order for the reductions
 
-1. ~~Website form → lead~~ — **shipped with this doc** (`lead-intake` function, 7 contract tests).
-2. Outbound SMS on share links + reminders — kills the copy/paste twice; needs Twilio ([K]).
-3. Price book + agent-drafted quotes (draft trust).
-4. Missed-call text-back webhook — turns the phone leak into the SMS flow; same Twilio account.
-5. Inbound email → the same intake handler.
-6. Match-the-estimate auto-invoicing behind the trust dial.
-7. Voice agent for answered calls — after 0005 and real-world call volume data.
+1. ~~Website form → lead~~ — **shipped** (`lead-intake` function, 7 contract tests).
+2. ~~Outbound SMS on share links + reminders~~ — **shipped** (Sep 4): minting a quote/invoice link
+   auto-texts it (`shareLinkTexter`, auto — it completes the human's explicit Send; the dial can
+   tighten it), and reminder proposals now actually send with a fresh pay link. Mock rail until
+   Twilio creds exist ([K]); the copy/paste step is gone.
+3. ~~Missed-call text-back~~ — **shipped** (`inbound-voice`): an unanswered call files a lead and
+   texts the caller into the automated SMS flow. The funnel's worst leak is closed.
+4. ~~Inbound email → lead~~ — **shipped** (`inbound-email`, provider-agnostic parse, same handler).
+5. Price book + agent-drafted quotes (draft trust) — the next big cut: quote in <60 s.
+6. Match-the-estimate auto-invoicing — needs a policy-default decision (dial only tightens), ask first.
+7. Voice agent for answered calls — wants real call-volume data first.
+
+Migration 0005 (approved Sep 4) added the share.created event, honest `user_created`/`job_updated`
+activity labels, and per-tenant `inbound_number` routing — multi-tenant SMS/voice no longer needs
+the env pin.
