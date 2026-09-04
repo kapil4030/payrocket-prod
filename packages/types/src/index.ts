@@ -1,5 +1,5 @@
 /**
- * Field OS domain model — the wedge spine only (docs/01 "The spine", docs/03 tables).
+ * Payrocket domain model — the wedge spine only (docs/01 "The spine", docs/03 tables).
  *
  * One interface per Postgres table in supabase/migrations/0001_init.sql, same
  * column names (camelCased), same enums. Money is integer cents end to end;

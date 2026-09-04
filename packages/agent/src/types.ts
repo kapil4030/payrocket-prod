@@ -1,5 +1,5 @@
 /**
- * Field OS agent spine — Notice → Decide → Act-or-handoff.
+ * Payrocket agent spine — Notice → Decide → Act-or-handoff.
  *
  * Domain events are facts ("this invoice just went overdue"). Policies map an
  * event to a proposed action with a TRUST LEVEL:

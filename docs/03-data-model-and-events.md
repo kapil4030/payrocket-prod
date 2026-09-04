@@ -36,7 +36,7 @@ Purpose: the Postgres schema for the wedge spine plus the ledger and agent event
 **payment** — one rail attempt; the ledger event is created only on success.
 `id`, `tenant_id`, `invoice_id`, `customer_id`, `method` (`card|ach|check|cash|financing`), `amount_cents`, `fee_cents`, `status` (`pending|succeeded|failed|refunded`), `rail` (`stripe|wisetack|manual`), `rail_ref` (PaymentIntent / loan id / check image key), `ledger_event_id` (null until succeeded), `verified bool` (card/ach/financing = true; check/cash = false — feeds underwriting), `created_at`, `settled_at`. Unique `(rail, rail_ref)` — webhook idempotency.
 
-**payout** — a technician cash-out from the Field OS balance.
+**payout** — a technician cash-out from the Payrocket balance.
 `id`, `tenant_id`, `technician_id`, `amount_cents`, `fee_cents`, `fee_paid_by` (`technician|business`), `destination` (`card|bank`), `speed` (`instant|standard`), `status` (`requested|approved|sent|settled|failed`), `stripe_transfer_id`, `ledger_event_id`, `approved_by` (→ user), `created_at`, `settled_at`.
 
 **financing_advance** — a working-capital offer and its life.
@@ -60,7 +60,7 @@ Convention (prototype's, kept): balance = plain sum of deltas; asset-like and ex
 
 | Account | Normal sign | Meaning |
 |---|---|---|
-| `business:cash` | + | Field OS balance (mirrors the Stripe Treasury financial account; reconciled nightly) |
+| `business:cash` | + | Payrocket balance (mirrors the Stripe Treasury financial account; reconciled nightly) |
 | `business:receivables` | + | invoices issued, not collected |
 | `business:revenue` | − | earned revenue |
 | `business:expenses` | + | fees, bills, tech card spend |

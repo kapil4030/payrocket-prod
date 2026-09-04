@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Typed client for the Field OS backend: commands via the one HTTP door, reads via PostgREST. Types come from the server's own contract map, so app and backend cannot drift silently.",
+  "description": "Typed client for the Payrocket backend: commands via the one HTTP door, reads via PostgREST. Types come from the server's own contract map, so app and backend cannot drift silently.",
   "exports": { ".": "./src/index.ts" },
   "scripts": {
     "typecheck": "tsc -p .",

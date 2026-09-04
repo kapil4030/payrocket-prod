@@ -2,7 +2,7 @@
 
 _Build-vs-buy across the whole stack. Last reviewed: Aug 31, 2026._
 
-Field OS is a fintech-native, mobile-first operating system for the trades. Most of the stack is a
+Payrocket is a fintech-native, mobile-first operating system for the trades. Most of the stack is a
 commodity we should **buy** so we can spend our engineering on the two things that are actually the
 product: the **event-sourced money ledger** and the **agentic layer**. This doc names a recommended
 partner for every layer, the credible alternatives, a rough cost model, and what would make us revisit.
@@ -14,7 +14,7 @@ already made are marked **DECIDED**.
 ## The one decision everything else hangs on
 
 There is exactly one fork that reshapes the rest of the map: **who holds the operating account and moves
-the money** — the Field OS Balance, the technician card, payouts, advances.
+the money** — the Payrocket Balance, the technician card, payouts, advances.
 
 - **Path A — All-Stripe.** Connect + Treasury + Issuing + Capital + Stripe Tax. Fastest to launch, one
   integration, one reconciliation surface, one bill. You cede margin and product control, and Treasury is
@@ -81,7 +81,7 @@ the same "close to the metal" philosophy with excellent API quality. **Do not ma
 — it cut ~15% of staff and the classic fintech→BaaS-middleware→sponsor-bank model is under heavy regulatory
 pressure (Synapse fallout still shapes diligence).
 
-**Card issuing (Field OS Card) — follows the banking choice.** Path A → **Stripe Issuing** (spend straight
+**Card issuing (Payrocket Card) — follows the banking choice.** Path A → **Stripe Issuing** (spend straight
 from the Treasury balance, one stack). Path B → **Lithic** (developer-first, clean fit with Column/Increase,
 transparent pricing). **Marqeta** is the most configurable but enterprise-weight and over-scaled for us now.
 Keep issuing aligned with the bank core or reconciliation gets painful. Interchange revenue-share turns this

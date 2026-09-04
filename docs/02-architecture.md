@@ -1,6 +1,6 @@
 # 02 — Architecture & ADRs
 
-Purpose: the production shape of Field OS v1 (the wedge spine only) and the four decisions that constrain it.
+Purpose: the production shape of Payrocket v1 (the wedge spine only) and the four decisions that constrain it.
 
 ## Part A — System
 
@@ -10,7 +10,7 @@ flowchart LR
     APP[Expo mobile app<br/>owner · dispatcher · tech]
     PORTAL[Customer pay/estimate link]
   end
-  subgraph Core["Field OS core (TypeScript)"]
+  subgraph Core["Payrocket core (TypeScript)"]
     API[API<br/>auth · RLS · commands]
     PG[(Postgres<br/>domain tables + append-only ledger)]
     Q[[Queue]]
@@ -52,7 +52,7 @@ Money flow: customer pays via Stripe/Wisetack → webhook → `SYNC` writes a ba
 | Stripe (Connect/Treasury/Issuing/Capital) | Card/ACH acquiring, FBO balance, tech cards, advance origination and repayment. | Be source of truth. Stripe balance is reconciled against the ledger daily; a mismatch pages the founder. |
 | Wisetack | Consumer BNPL at estimate time (up to $65k, 3.9% merchant fee, June 2026). | Change an estimate total. Financed amount is recorded as `payment_received(method: financing)`. |
 | Messaging (Twilio-class) | Outbound SMS/email, inbound → `message.received` event. | Send without a proposal id. Every outbound message references the proposal that authorized it. |
-| QuickBooks sync (phase 2; not in v1 per 01) | One-way export of ledger events as journal entries. | Import. QBO never writes back into Field OS. |
+| QuickBooks sync (phase 2; not in v1 per 01) | One-way export of ledger events as journal entries. | Import. QBO never writes back into Payrocket. |
 
 ## Part B — ADRs
 

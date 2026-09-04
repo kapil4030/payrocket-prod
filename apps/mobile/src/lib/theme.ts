@@ -1,4 +1,4 @@
-/** Field OS brand tokens — same system as the prototype (design source of truth). */
+/** Payrocket brand tokens — same system as the prototype (design source of truth). */
 export const Colors = {
   navy: '#16213A',
   navyLight: '#2A3B5C',

@@ -2,7 +2,7 @@
   "name": "field-os",
   "version": "0.1.0",
   "private": true,
-  "description": "Field OS production monorepo — ledger, agent, types, Supabase schema.",
+  "description": "Payrocket production monorepo — ledger, agent, types, Supabase schema.",
   "engines": {
     "node": ">=22.18"
   },

@@ -1,4 +1,4 @@
-# CLAUDE.md — Field OS engineering playbook
+# CLAUDE.md — Payrocket engineering playbook
 
 Purpose: the rules of the production repo. Read this before touching anything.
 

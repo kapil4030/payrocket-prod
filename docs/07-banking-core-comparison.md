@@ -3,7 +3,7 @@
 _Companion to `06-tech-partner-map.md`, digging into the one fork everything hangs on: who holds the
 operating account and moves the money. Last reviewed: Aug 31, 2026._
 
-Field OS holds a **Field OS Balance** for each contractor business, issues a **debit card** to technicians,
+Payrocket holds a **Payrocket Balance** for each contractor business, issues a **debit card** to technicians,
 runs **instant payouts**, moves money over **ACH/wire/RTP/FedNow**, and originates **consumer financing** and
 **working-capital advances**. The money core is the vendor that makes all of that real. This doc compares the
 four candidates — **Stripe Treasury, Column, Increase, Unit** — places the adjacent options, and lands a
@@ -86,7 +86,7 @@ Its explicit pitch is the anti-Synapse one: the bank and the technology are the 
 middleware ledger to diverge. It arguably has the **best pure developer experience** of the four — clean,
 well-documented banking primitives (clients include Ramp, Gusto) — plus its own Visa issuing, ACH/wire/RTP/
 FedNow, in one API. The caution: Increase Bank is **brand-new and small** ($115M assets), so its capacity to
-hold large aggregate Field OS Balances and its commercial terms are unproven, and lending-program depth is
+hold large aggregate Payrocket Balances and its commercial terms are unproven, and lending-program depth is
 less publicly documented than Column's. Choose Increase over Column if API/DX and the partner-bank hedge
 matter more than Column's deeper, proven lending stack and longer chartered track record.
 
@@ -130,7 +130,7 @@ That posture is exactly what makes a later swap feasible: we never marry a vendo
 
 **Why a chartered bank at scale.** Economics — Stripe's revenue-share compresses interchange and float, while
 Column's ~$0.50/ACH + $5/wire + keeping our own interchange and deposit interest is structurally cheaper at
-volume, and float/interest on Field OS Balances becomes a real revenue line only close to the bank. Risk —
+volume, and float/interest on Payrocket Balances becomes a real revenue line only close to the bank. Risk —
 removing the intermediary entirely (bank == tech) is the strongest post-Synapse posture when we hold operating
 balances for thousands of businesses. Lending — **Column's originate + warehouse + loan-purchase stack is the
 tiebreaker**, serving our financing ambitions on a charter rather than reselling a program. Increase is the
@@ -157,7 +157,7 @@ first, and keep it honest so the second adapter is additive.
 2. **Card BINs don't port.** Migrating issuing means **re-issuing every technician card on the new bank's
    BIN** — PANs, Apple/Google Pay tokens, and cards-on-file all change. This is the heaviest single cost for a
    debit-card product; plan a dual-run reissue in waves, not a cutover.
-3. **Account + routing numbers change.** Field OS Balances get new numbers on the new bank; anything with the
+3. **Account + routing numbers change.** Payrocket Balances get new numbers on the new bank; anything with the
    old numbers (contractor direct deposits, ACH debits) must migrate — favor RTP/instant to avoid stranded
    ACH mandates.
 4. **KYC/KYB re-verification.** The new bank runs its own onboarding; plan a re-KYC or a portfolio transfer

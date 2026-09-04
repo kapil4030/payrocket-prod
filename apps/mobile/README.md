@@ -1,4 +1,4 @@
-# apps/mobile — the Field OS app (web · iOS · Android)
+# apps/mobile — the Payrocket app (web · iOS · Android)
 
 One Expo Router codebase. Thin by rule (CLAUDE.md): reads the database views
 through PostgREST + RLS (migration 0004 scopes every row to the signed-in

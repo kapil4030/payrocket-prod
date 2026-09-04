@@ -1,7 +1,7 @@
-# Field OS
+# Payrocket
 
-Production repo for the Field OS wedge: job → estimate (financing by default) → invoice → payment →
-Field OS balance → technician payout → working-capital offer. Money lives in an append-only ledger in
+Production repo for the Payrocket wedge: job → estimate (financing by default) → invoice → payment →
+Payrocket balance → technician payout → working-capital offer. Money lives in an append-only ledger in
 Postgres; a server-side agent turns domain events into proposals a human can trust or tighten.
 The prototype repo (`field-os`, Expo) stays the UI spec; this repo is the backend and the pure packages.
 
