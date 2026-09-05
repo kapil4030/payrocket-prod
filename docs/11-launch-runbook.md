@@ -18,7 +18,7 @@ brand swappable in one block). 169 automated checks; browser smoke 18/18.
    `us-east-1` or `us-west-1`). Grab: project URL, anon key, service-role key,
    JWT secret, DB password.
 2. `supabase link --project-ref <ref>` then `supabase db push` — applies
-   0001–0005. (Do NOT run seed.sql in prod.)
+   0001–0006. (Do NOT run seed.sql in prod.)
 3. Set function secrets: `supabase secrets set SUPABASE_DB_URL=... SUPABASE_JWT_SECRET=...
    FIELD_OS_RAILS=mock` (Twilio vars come later).
 4. Deploy functions: `supabase functions deploy commands agent-worker detectors share inbound-sms inbound-voice inbound-email lead-intake`
@@ -76,8 +76,10 @@ DNS plan (any registrar; Cloudflare recommended for the proxy + free TLS):
 
 ## 5 · Before the first real customer
 
-- **[K]** Approve migration 0005 (activity enum `user_created` + inbound
-  number routing column) — drafted on request.
+- ~~[K] Approve migration 0005~~ — approved Sep 4; ~~0006 (price book)~~ —
+  approved Sep 5. Both applied by the step-1 migration run.
+- **[K]** Seed the real price book (More → Price book) — every item added
+  widens the leads-arrive-pre-quoted path.
 - **[K]** Attended `supabase start` walkthrough OR use the hosted project as
   the walkthrough (steps 1.8) — either satisfies "seen it live end to end".
 - Terms of service + privacy policy pages on the domain (drafts on request —

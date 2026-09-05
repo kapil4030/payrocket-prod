@@ -8,4 +8,8 @@ Sonnet (Mac): don't edit source/tests/migrations here — append requests below 
 (none)
 
 ## Done
+- 2026-09-05 · Reductions #5 + #6 shipped (Fable): migration 0006 price book (approved), quoteDrafter
+  policy (a lead's words → draft quote; approve = convert + estimate), pricebook.save + Price book
+  screen, and auto-invoicing when a job finishes at exactly the approved estimate (policy default
+  AUTO per Kapil, dial can tighten). All suites green (agent 15, supabase 155, app smoke 34).
 - 2026-09-04 · Payrocket rename (Sonnet, copy-only) — reviewed, checks green, merged upstream by Fable.

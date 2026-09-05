@@ -22,18 +22,19 @@ built app; where the agent acts, the trust level is in parentheses.
 | Step | Who | Effort today | Wall-clock today | What eliminates it |
 |---|---|---|---|---|
 | Review lead → customer | O | 2–3 taps (existing-customer match is surfaced) | < 30 s | agent pre-matches and pre-fills (draft) |
-| Build the quote | O | 10+ taps, amounts typed by hand — **no price book yet** | 2–4 min | price book + agent drafts the quote from the lead's own words (draft) → 1 approve tap |
+| Build the quote | O/A | price-book match → agent drafts it: **1 approve tap** (converts the lead too); no match → typed by hand | < 30 s matched | grow the book; every added item widens the zero-typing path |
 | Send the quote | O | 1 tap — minting the link now auto-texts it to the customer (agent, auto; dial can tighten) | < 5 s | done (was a manual copy/paste) |
 | Customer decides | C | taps the link; approve/decline is recorded with timestamp | 0 shop effort | done |
 | Schedule the visit | O/A | agent suggests the tech (crew-first, least-loaded): 1 accept tap; whole-week plan = 3 taps (Plan → review → Apply) | seconds | reversible calendar moves already run at **auto** |
 | Do the job | T | 3 status taps + checklist + clock in/out | the work itself | irreducible (physical) |
-| Invoice | O/A | agent drafts on `job.completed` (draft): **1 approve tap**; the link then auto-texts | < 1 min | auto-create on estimate match (policy-default decision, ask first) |
+| Invoice | O/A | exact estimate match → **0 taps** (auto, dial can tighten); otherwise draft: 1 approve tap; the link auto-texts either way | < 5 s matched | done (Kapil set the auto default Sep 5) |
 | Get paid | C/O | rails parked by decision — mark-paid is manual; overdue chase is **auto** (email first, SMS +3 days, frustrated → human) | n/a until rails | Stripe/Wisetack (deferred, deliberately) |
 | Rebook / review ask | — | not built | — | agent follow-up policy (draft) — cheap once outbound SMS exists |
 
-**Net, after today's reductions:** every intake channel except an ANSWERED phone call is zero-tap;
-quote and invoice links deliver themselves; the residue is quote ASSEMBLY (~2–4 min of typing line
-items — falls to reduction #5) and the answered call itself. A missed call now costs nothing.
+**Net, after reductions #1–#6:** every intake channel except an ANSWERED phone call is zero-tap;
+a price-book lead arrives pre-quoted (1 tap); a job finished on-estimate invoices itself (0 taps);
+links deliver themselves. The residue is the answered call, off-book quotes, and payment rails
+(parked by decision).
 
 ## 3 · Human dependencies, and which ones we keep
 
@@ -69,8 +70,12 @@ itself N % this week") once numbers are real.
 3. ~~Missed-call text-back~~ — **shipped** (`inbound-voice`): an unanswered call files a lead and
    texts the caller into the automated SMS flow. The funnel's worst leak is closed.
 4. ~~Inbound email → lead~~ — **shipped** (`inbound-email`, provider-agnostic parse, same handler).
-5. Price book + agent-drafted quotes (draft trust) — the next big cut: quote in <60 s.
-6. Match-the-estimate auto-invoicing — needs a policy-default decision (dial only tightens), ask first.
+5. ~~Price book + agent-drafted quotes~~ — **shipped** (Sep 5, migration 0006): a new lead whose
+   own words name price-book work gets a draft quote proposed; one approve tap converts the lead
+   AND creates the estimate. Owners manage the book from More → Price book.
+6. ~~Match-the-estimate auto-invoicing~~ — **shipped** (Sep 5): Kapil set the policy default to
+   AUTO when the finished job equals the approved estimate to the cent; any drift drafts. The
+   dial can tighten it.
 7. Voice agent for answered calls — wants real call-volume data first.
 
 Migration 0005 (approved Sep 4) added the share.created event, honest `user_created`/`job_updated`
