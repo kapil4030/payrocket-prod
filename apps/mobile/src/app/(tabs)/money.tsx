@@ -1,11 +1,13 @@
 /** Money — every invoice on the books, grouped by where it stands. The spine
  * ends at "sent" (payments return later), so this is the collect-later list. */
 import { useRouter } from 'expo-router';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useCommand, useSelect } from '@/lib/data';
+import { useSessionStore } from '@/lib/session-context';
 import { fmtCents } from '@/lib/money';
+import type { BusinessPulse } from '@field-os/client';
 import { Colors, FontSizes, Spacing } from '@/lib/theme';
 import { Badge, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
 
@@ -29,6 +31,15 @@ interface BalanceRow { account: string; balance_cents: string | number }
 
 export default function MoneyScreen() {
   const invoices = useSelect<InvListRow>('invoice', 'select=id,customer_id,title,status,amount_cents,due_on&order=due_on.asc.nullslast');
+  const store = useSessionStore();
+  // The Business Pulse — customers, jobs, payments in one glance, computed
+  // server-side from the trail and the ledger (metrics.pulse).
+  const [pulse, setPulse] = useState<BusinessPulse | null>(null);
+  useEffect(() => {
+    let on = true;
+    store.client().command('metrics.pulse', {}).then((p) => { if (on) setPulse(p); }).catch(() => {});
+    return () => { on = false; };
+  }, [store]);
   // The BOOKS, not a client-side sum (rule 3): balances is the ledger view.
   const balances = useSelect<BalanceRow>('balances', 'select=account,balance_cents');
   const cmd = useCommand();
@@ -43,6 +54,37 @@ export default function MoneyScreen() {
     >
       {cmd.error ? <ErrorNote message={cmd.error} onRetry={cmd.clearError} /> : null}
       {invoices.error ? <ErrorNote message={invoices.error} onRetry={invoices.refresh} /> : null}
+
+      {pulse && (
+        <>
+          <SectionLabel>Business pulse · 30 days</SectionLabel>
+          <Card>
+            <View style={styles.pulseRow}>
+              <PulseStat label="Customers" value={String(pulse.customers.total)} sub={`+${pulse.customers.new30d} new · ${pulse.customers.active90d} active`} />
+              <PulseStat label="Repeat" value={pulse.customers.repeatPct === null ? '—' : `${pulse.customers.repeatPct}%`} sub="come back" />
+              <PulseStat label="Jobs done" value={String(pulse.jobs.completed30d)} sub={`${pulse.jobs.booked30d} booked · ${pulse.jobs.scheduledNext7d} next 7d`} />
+            </View>
+            <View style={[styles.pulseRow, { marginTop: Spacing.md }]}>
+              <PulseStat label="Collected" value={fmtCents(pulse.payments.collected30dCents)} sub="last 30 days" />
+              <PulseStat
+                label="Overdue"
+                value={fmtCents(pulse.payments.overdueCents)}
+                sub={`${pulse.payments.overdueCount} invoice${pulse.payments.overdueCount === 1 ? '' : 's'}`}
+                tone={pulse.payments.overdueCents > 0 ? 'danger' : undefined}
+              />
+              <PulseStat
+                label="Not invoiced"
+                value={fmtCents(pulse.jobs.uninvoicedCents)}
+                sub={`${pulse.jobs.uninvoicedCount} finished job${pulse.jobs.uninvoicedCount === 1 ? '' : 's'}`}
+                tone={pulse.jobs.uninvoicedCents > 0 ? 'warning' : undefined}
+              />
+            </View>
+            {pulse.payments.failed30d > 0 && (
+              <Text style={styles.pulseWarn}>{pulse.payments.failed30d} payment attempt{pulse.payments.failed30d === 1 ? '' : 's'} failed this month — retry texts are drafted in Assistant.</Text>
+            )}
+          </Card>
+        </>
+      )}
 
       {(receivables || revenue) && (
         <Card>
@@ -97,7 +139,23 @@ export default function MoneyScreen() {
   );
 }
 
+function PulseStat({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: 'danger' | 'warning' }) {
+  const color = tone === 'danger' ? Colors.danger : tone === 'warning' ? Colors.warning : Colors.ink;
+  return (
+    <View style={{ flex: 1 }}>
+      <Text style={styles.pulseLabel}>{label}</Text>
+      <Text style={[styles.pulseValue, { color }]}>{value}</Text>
+      <Text style={styles.pulseSub}>{sub}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  pulseRow: { flexDirection: 'row', gap: Spacing.sm },
+  pulseLabel: { fontSize: FontSizes.xs, fontWeight: '700', color: Colors.slate },
+  pulseValue: { fontSize: FontSizes.lg, fontWeight: '800', marginTop: 2 },
+  pulseSub: { fontSize: 10, color: Colors.gray, marginTop: 1 },
+  pulseWarn: { fontSize: FontSizes.xs, color: Colors.danger, marginTop: Spacing.md, lineHeight: 16 },
   screen: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingVertical: Spacing.sm, paddingHorizontal: Spacing.xs },
   rowBorder: { borderBottomWidth: 1, borderBottomColor: Colors.line },

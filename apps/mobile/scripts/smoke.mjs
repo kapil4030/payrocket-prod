@@ -106,6 +106,12 @@ const commands = {
     inv.due_on = '2026-09-16';
     return inv;
   },
+  'metrics.pulse': () => ({
+    at: new Date().toISOString(),
+    customers: { total: 42, new30d: 5, active90d: 18, repeatPct: 61 },
+    jobs: { booked30d: 31, completed30d: 27, scheduledNext7d: 9, uninvoicedCount: 2, uninvoicedCents: 84500 },
+    payments: { collected30dCents: 1264500, outstandingCents: 218000, overdueCount: 3, overdueCents: 96500, failed30d: 1 },
+  }),
   'pricebook.save': (i) => {
     const existing = i.id && state.price_book_item.find((x) => x.id === i.id);
     if (existing) return Object.assign(existing, { name: i.name, trade: i.trade ?? '', unit: i.unit ?? 'each', unit_price_cents: i.unitCents, active: i.active ?? true });
@@ -297,6 +303,9 @@ async function run() {
   // 4 · Money: send the draft invoice.
   await page.goBack();
   await page.getByText('Money', { exact: true }).first().click();
+  await expectText(page, 'Business pulse', 'the pulse renders on Money');
+  await expectText(page, '$12,645.00', 'pulse: collected 30d from the server');
+  await expectText(page, 'payment attempt failed', 'pulse: failed payments surface, never silent');
   await expectText(page, 'Owed to you', 'Money leads with the real books');
   await expectText(page, '$315.00', 'Money lists the invoice with server cents');
   await page.getByLabel('Open invoice Igniter swap').click();

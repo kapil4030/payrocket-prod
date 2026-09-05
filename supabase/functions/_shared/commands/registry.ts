@@ -13,6 +13,8 @@ import { tightenTrust, updateSettings } from './settings.ts';
 import { createInvoice, createInvoiceFromJob, sendInvoice, voidInvoice } from './invoices.ts';
 import { approveProposal, dismissProposal } from './proposals.ts';
 import { savePriceBookItem } from './pricebook.ts';
+import { computeBusinessPulse } from '../metrics.ts';
+import { requireRole } from './context.ts';
 import { getMe } from './me.ts';
 import { createUser } from './users.ts';
 import { applyPlan, planWeekCommand } from './schedule.ts';
@@ -38,6 +40,11 @@ export const COMMANDS: Record<string, Handler> = {
   'estimate.decline': (ctx, i) => declineEstimate(ctx, i?.estimateId),
 
   'pricebook.save': (ctx, i) => savePriceBookItem(ctx, i),
+
+  'metrics.pulse': (ctx) => {
+    requireRole(ctx, ['owner', 'dispatcher']);
+    return computeBusinessPulse(ctx.db, ctx.tenantId, ctx.now());
+  },
 
   'crew.create': (ctx, i) => createCrew(ctx, i),
   'crew.update': (ctx, i) => updateCrew(ctx, i?.crewId, i?.patch ?? {}),
