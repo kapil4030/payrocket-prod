@@ -140,7 +140,7 @@ export async function sendInvoice(ctx: CommandCtx, invoiceId: string): Promise<I
 
   // The ledger builder does the money math (dollars in, balanced postings out).
   const ev = invoiceIssued(ctx.now(), Number(inv.amount_cents) / 100, {
-    invoiceId, jobId: inv.job_id ?? undefined, customerId: inv.customer_id,
+    invoiceId, jobId: inv.job_id ?? undefined, estimateId: inv.estimate_id ?? undefined, customerId: inv.customer_id,
   }, `Invoice sent: ${inv.title}`);
   await writeLedger(ctx, ev, `invoice_issued:${invoiceId}`);
   await logActivity(ctx, 'invoice_sent', 'invoice', invoiceId, `Invoice sent: ${inv.title}`);
@@ -173,7 +173,7 @@ export async function voidInvoice(ctx: CommandCtx, invoiceId: string): Promise<I
   if (inv.status !== 'draft') {
     // Only a SENT invoice reached the books; voiding a draft reverses nothing.
     const ev = invoiceVoided(ctx.now(), Number(inv.amount_cents) / 100, {
-      invoiceId, jobId: inv.job_id ?? undefined, customerId: inv.customer_id,
+      invoiceId, jobId: inv.job_id ?? undefined, estimateId: inv.estimate_id ?? undefined, customerId: inv.customer_id,
     }, `Invoice voided: ${inv.title}`);
     await writeLedger(ctx, ev, `invoice_voided:${invoiceId}`);
   }

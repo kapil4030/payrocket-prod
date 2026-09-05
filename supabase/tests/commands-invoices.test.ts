@@ -135,6 +135,23 @@ test('void reverses the books and reopens the job; the reversal nets receivables
   assert.equal(Number(again.amount_cents), 33000);
 });
 
+test("lineage: an estimate-born invoice's ledger event carries estimate_id in refs", async () => {
+  const estId = newId();
+  await db.exec(`insert into estimate (id, tenant_id, customer_id, title, trade, line_items, total_cents, status)
+                 values ('${estId}', '${T}', '${CUST}', 'From quote', 'HVAC', '[]', 33000, 'approved')`);
+  const jobId = newId();
+  await db.exec(`insert into job (id, tenant_id, customer_id, estimate_id, title, trade, status, line_items)
+                 values ('${jobId}', '${T}', '${CUST}', '${estId}', 'Quoted work', 'HVAC', 'completed',
+                 '[{"description":"Labor","qty":2,"unit_cents":12500},{"description":"Parts","qty":1,"unit_cents":8000}]')`);
+  const inv = await inTx((q) => createInvoiceFromJob(ctx(q), jobId));
+  assert.equal(inv.estimate_id, estId, 'the invoice row inherits the estimate');
+  await inTx((q) => sendInvoice(ctx(q), inv.id));
+  const { rows } = await db.query<{ estimate_id: string | null }>(
+    `select refs ->> 'estimate_id' as estimate_id from ledger_event where tenant_id = '${T}' and refs ->> 'invoice_id' = '${inv.id}'`,
+  );
+  assert.equal(rows[0].estimate_id, estId, 'money lineage reaches back to the quote');
+});
+
 test('a standalone invoice works without a job; voiding a DRAFT touches no ledger', async () => {
   const inv = await inTx((q) => createInvoice(ctx(q), { customerId: CUST, title: 'Filter delivery', lineItems: [{ description: 'Filters', qty: 4, unitCents: 1500 }] }));
   assert.equal(Number(inv.amount_cents), 6000);
