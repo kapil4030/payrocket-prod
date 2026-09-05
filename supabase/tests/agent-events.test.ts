@@ -104,9 +104,14 @@ test('job.completed: enriched at drain time — invoice drafted only while none 
   assert.equal(ev1.hasInvoice, false);
   assert.equal(ev1.amount, 1355); // dollars, from the job's line items
   assert.equal(ev1.technicianId, MARCUS);
+  assert.equal(ev1.estimateTotal, 1355); // the approved estimate, enriched at drain time
 
   const ps1 = decide(ev1, { now: NOW });
-  assert.ok(ps1.some((p) => p.action.kind === 'draft_invoice' && p.trust === 'draft'));
+  // Finished at exactly the approved number → the invoice creates itself
+  // (policy default AUTO, decided by Kapil Sep 5; the dial can tighten it).
+  assert.ok(ps1.some((p) => p.action.kind === 'draft_invoice' && p.trust === 'auto'));
+  const tightened = decide(ev1, { now: NOW, trustOverrides: { draft_invoice: 'draft' } });
+  assert.ok(tightened.some((p) => p.action.kind === 'draft_invoice' && p.trust === 'draft'));
 
   // Same row mapped AFTER the invoice exists → hasInvoice true → policy silent.
   await run('invoice.createFromJob', { jobId });

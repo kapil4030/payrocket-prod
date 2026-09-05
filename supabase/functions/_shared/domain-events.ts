@@ -60,11 +60,14 @@ export async function toDomainEvent(db: Q, tenantId: string, row: OutboxRow): Pr
       if (!jobId) return null;
       const { rows } = await db.query<{
         customer_id: string; technician_id: string | null; title: string; amount_cents: string | number; has_invoice: boolean;
+        estimate_cents: string | number | null;
       }>(
         `select j.customer_id, j.technician_id, j.title,
                 coalesce((select sum((li ->> 'qty')::int * (li ->> 'unit_cents')::int)
                           from jsonb_array_elements(j.line_items) li), 0) as amount_cents,
-                exists(select 1 from invoice i where i.tenant_id = $1 and i.job_id = j.id and i.status <> 'void') as has_invoice
+                exists(select 1 from invoice i where i.tenant_id = $1 and i.job_id = j.id and i.status <> 'void') as has_invoice,
+                (select e.total_cents from estimate e
+                  where e.tenant_id = $1 and e.id = j.estimate_id and e.status = 'approved') as estimate_cents
          from job j where j.tenant_id = $1 and j.id = $2`,
         [tenantId, jobId],
       );
@@ -77,6 +80,8 @@ export async function toDomainEvent(db: Q, tenantId: string, row: OutboxRow): Pr
         hasInvoice: j.has_invoice,
         amount: Number(j.amount_cents) / 100, // policies speak dollars (see @field-os/agent money())
         title: str(p.title) ?? j.title,
+        // Exact-match auto-invoicing compares to the APPROVED estimate only.
+        estimateTotal: j.estimate_cents === null || j.estimate_cents === undefined ? null : Number(j.estimate_cents) / 100,
       };
     }
 

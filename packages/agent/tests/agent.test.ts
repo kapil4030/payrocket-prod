@@ -6,12 +6,12 @@ import type { PolicyContext } from '../src/index.ts';
 const NOW = '2026-08-27T10:00:00';
 const ctx = (extra: Partial<PolicyContext> = {}): PolicyContext => ({ now: NOW, ...extra });
 
-test('job.completed without an invoice → draft invoice', () => {
-  const ps = decide({ type: 'job.completed', at: NOW, jobId: 'j1', customerId: 'c1', technicianId: 't1', hasInvoice: false, amount: 340, title: 'Blower motor repair' }, ctx());
+test('job.completed without an invoice → draft invoice (no estimate to match)', () => {
+  const ps = decide({ type: 'job.completed', at: NOW, jobId: 'j1', customerId: 'c1', technicianId: 't1', hasInvoice: false, amount: 340, title: 'Blower motor repair', estimateTotal: null }, ctx());
   assert.equal(ps.length, 1);
   assert.equal(ps[0].action.kind, 'draft_invoice');
   assert.equal(ps[0].trust, 'draft');
-  const already = decide({ type: 'job.completed', at: NOW, jobId: 'j1', customerId: 'c1', technicianId: 't1', hasInvoice: true, amount: 340, title: 'x' }, ctx());
+  const already = decide({ type: 'job.completed', at: NOW, jobId: 'j1', customerId: 'c1', technicianId: 't1', hasInvoice: true, amount: 340, title: 'x', estimateTotal: null }, ctx());
   assert.equal(already.length, 0);
 });
 
@@ -108,6 +108,20 @@ test('a minted share link with a phone on file is texted automatically; without 
   // Invoice wording differs from quote wording.
   const [inv] = decide({ ...ev, shareKind: 'invoice' as const, title: 'Final invoice' }, ctx());
   if (inv.action.kind === 'send_share_link') assert.match(inv.action.text, /invoice "Final invoice"/);
+});
+
+test('job.completed at exactly the approved estimate → the invoice creates itself (auto)', () => {
+  const e = { type: 'job.completed' as const, at: NOW, jobId: 'j1', customerId: 'c1', technicianId: 't1', hasInvoice: false, title: 'Water heater swap' };
+  const exact = decide({ ...e, amount: 340, estimateTotal: 340 }, ctx());
+  assert.equal(exact[0].action.kind, 'draft_invoice');
+  assert.equal(exact[0].trust, 'auto');
+  // Any drift from the agreed number — even a cent — goes back to draft.
+  const drifted = decide({ ...e, amount: 340.01, estimateTotal: 340 }, ctx());
+  assert.equal(drifted[0].trust, 'draft');
+  assert.match(drifted[0].rationale, /estimate was/);
+  // The dial still tightens: an owner override to draft wins over the auto default.
+  const tightened = decide({ ...e, amount: 340, estimateTotal: 340 }, ctx({ trustOverrides: { draft_invoice: 'draft' } }));
+  assert.equal(tightened[0].trust, 'draft');
 });
 
 const BOOK = [

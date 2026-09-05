@@ -14,7 +14,7 @@
  */
 
 export type DomainEvent =
-  | { type: 'job.completed'; at: string; jobId: string; customerId: string; technicianId: string | null; hasInvoice: boolean; amount: number; title: string }
+  | { type: 'job.completed'; at: string; jobId: string; customerId: string; technicianId: string | null; hasInvoice: boolean; amount: number; title: string; estimateTotal: number | null }
   | { type: 'job.created'; at: string; jobId: string; technicianId: string | null; trade: string; date: string; address?: string; title?: string; startTime?: string; endTime?: string }
   | { type: 'invoice.overdue'; at: string; invoiceId: string; customerId: string; amount: number; daysOverdue: number; remindersSent: number; daysSinceLastReminder: number | null }
   | { type: 'invoice.paid'; at: string; invoiceId: string; customerId: string; amount: number; method: string }

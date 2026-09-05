@@ -14,11 +14,20 @@ function propose(event: DomainEvent, action: AgentAction, trust: TrustLevel, rat
 
 const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-/** A finished job with no invoice → draft it from what was logged. */
+/** A finished job with no invoice → invoice it. When the work matches the
+ * approved estimate TO THE CENT, the invoice is exactly what the customer
+ * already said yes to — it creates itself (policy default AUTO, decided by
+ * Kapil Sep 5; the dial can tighten it). Any difference from the estimate,
+ * or no estimate at all, drafts for a human tap. */
 export const invoiceOnCompletion: Policy = (e, ctx) => {
   if (e.type !== 'job.completed' || e.hasInvoice || e.amount <= 0) return null;
+  const exactMatch = e.estimateTotal !== null && e.amount === e.estimateTotal;
+  if (exactMatch) {
+    return propose(e, { kind: 'draft_invoice', jobId: e.jobId, amount: e.amount }, 'auto',
+      `Job "${e.title}" finished at exactly the approved estimate (${money(e.amount)}) — the customer already agreed to this number, so the invoice created itself.`, ctx);
+  }
   return propose(e, { kind: 'draft_invoice', jobId: e.jobId, amount: e.amount }, 'draft',
-    `Job "${e.title}" is complete with ${money(e.amount)} of logged work and no invoice. Drafted from the line items — one tap to send.`, ctx);
+    `Job "${e.title}" is complete with ${money(e.amount)} of logged work and no invoice${e.estimateTotal !== null ? ` (estimate was ${money(e.estimateTotal)})` : ''}. Drafted from the line items — one tap to send.`, ctx);
 };
 
 /** A new unassigned job → assign the best-fit tech automatically (reversible: it's a calendar move). */
