@@ -54,6 +54,30 @@ Without items 1–2 in the contract, launch payments-only (PRD tripwire 2; ADR-1
 9. **Wisetack** — whether Stripe KYB satisfies merchant onboarding; funding SLA to the merchant (the ledger needs a settlement date, not "approved").
 10. **Counsel** — whether surfacing a Stripe Capital offer makes Payrocket a broker under CA SB 1235 / NY CFDL requiring its own disclosure.
 
+## D. Balance presentation — one balance, four envelopes (spec, parked with money)
+
+*Added Sep 5 2026 from Kapil's BILL-prototype review: the pattern to reuse when the Payrocket
+balance ships. UI spec only — the LEDGER already supports it (envelopes are derived views over
+accounts; nothing new is stored).*
+
+The balance screen leads with ONE number and immediately shows the arithmetic that composes it,
+so a scary total becomes a plan (BILL: "$29.7K + $18.3K + $14.2K + $22.1K = $84,250"):
+
+| Envelope | Derivation (ledger accounts) | Sub-line (the consequence) |
+|---|---|---|
+| **Spendable now** | business:cash − the three reservations below | "Safe to spend or draw" |
+| **Crew pay · reserved** | sum of tech:{id}:payable accruals | "N techs · next cash-out Friday" |
+| **Taxes · set aside** | configurable % of payment_received (rule, not account, until Tax ships) | "X% of every job, automatically" |
+| **On its way** | receivables where an invoice is `sent` + checks pending settlement | "N invoices · oldest M days" |
+
+Rules: the envelope math is DISPLAYED as an equation summing to the headline balance, to the cent
+(rule 3: every figure a ledger derivation — no client math). Each envelope row is tappable and
+lands on the list that explains it (crew pay → payables by tech; on its way → open invoices).
+Every automated movement between envelopes carries the ⚡ agent badge and an activity row, and a
+"Why this sits here" expander gives the plain-words rationale (BILL's treasury panel pattern).
+Related: the cash-flow surface adopts the "Next gap: <date> · $X before <cause>" callout —
+date + amount + cause, ending in a verb (Draw or Chase), never a bare projection chart.
+
 ## Open questions
 
 1. Is payroll on the v1 spine, or contractor-payout-only until a payroll provider is embedded?
