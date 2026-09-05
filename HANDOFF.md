@@ -8,6 +8,12 @@ Sonnet (Mac): don't edit source/tests/migrations here — append requests below 
 (none)
 
 ## Done
+- 2026-09-05 · Jobber gap closers (Fable): migration 0008 + customers can request quote changes
+  from their link (note relayed verbatim, quote unlocks, re-send works), job costing (ledger-pure
+  jobProfit; owner-set tech hourly costs on Team; "What this job made" card), QBO journal export
+  on Money, review-ask-on-paid-invoice (review link in More; auto, dial-governed), and the 0005
+  dial bug fixed (send_share_link tightening was DB-refused). Suites: supabase 172, ledger 15,
+  agent 15, smoke 38.
 - 2026-09-05 · Reliability pass (Fable): migration 0007 — exact-once commands (Idempotency-Key
   claim-first replay store; client auto-retries once with the same key), failed auto actions now
   queue a pending owner heads-up (no silent Twilio/Stripe/email failures), Stripe payment_failed
