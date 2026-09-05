@@ -19,6 +19,8 @@ import type { InvoiceRow } from './invoices.ts';
 import type { ProposalRow } from './proposals.ts';
 import type { PriceBookItemRow, SavePriceBookItemInput } from './pricebook.ts';
 import type { BusinessPulse } from '../metrics.ts';
+import type { JobCostingResult } from './costing.ts';
+import type { ExportJournalInput, ExportJournalResult } from './export.ts';
 import type { MeResult } from './me.ts';
 import type { SignupInput, SignupResult } from './signup.ts';
 import type { CreateUserInput, StaffRow } from './users.ts';
@@ -48,6 +50,7 @@ export type {
   ApplyPlanInput, ApplyPlanResult, PlanWeekInput, PlanWeekResult, PlannedMove,
   PriceBookItemRow, SavePriceBookItemInput,
   BusinessPulse,
+  JobCostingResult, ExportJournalInput, ExportJournalResult,
 };
 
 /** A calendar slot as the job commands take it. */
@@ -82,6 +85,10 @@ export interface CommandContracts {
   'pricebook.save': { input: SavePriceBookItemInput; result: PriceBookItemRow };
 
   'metrics.pulse': { input: Record<string, never>; result: BusinessPulse };
+
+  'job.costing': { input: { jobId: string }; result: JobCostingResult };
+  'user.setRate': { input: { userId: string; hourlyRateCents: number }; result: StaffRow };
+  'ledger.exportJournal': { input: ExportJournalInput; result: ExportJournalResult };
 
   'crew.create': { input: { name: string; memberIds: string[]; leadId: string; color?: string }; result: CrewRow };
   'crew.update': { input: { crewId: string; patch: { name?: string; color?: string; leadId?: string; memberIds?: string[] } }; result: CrewRow };
@@ -120,6 +127,7 @@ export const COMMAND_NAMES = [
   'estimate.create', 'estimate.update', 'estimate.send', 'estimate.approve', 'estimate.decline',
   'pricebook.save',
   'metrics.pulse',
+  'job.costing', 'user.setRate', 'ledger.exportJournal',
   'crew.create', 'crew.update', 'crew.deactivate', 'settings.update', 'settings.trust', 'job.updateDetails',
   'job.clockIn', 'job.clockOut', 'job.assignCrew', 'job.assignTechnician', 'job.advance', 'job.reschedule',
   'schedule.planWeek', 'schedule.applyPlan',

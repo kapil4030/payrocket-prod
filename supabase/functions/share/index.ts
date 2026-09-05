@@ -27,13 +27,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (req.method === 'POST') {
       const form = await req.formData().catch(() => null);
       const decision = form?.get('decision');
-      if (decision !== 'approve' && decision !== 'decline') return oops('That action is not available', 422);
+      const note = typeof form?.get('note') === 'string' ? String(form.get('note')) : '';
+      if (decision !== 'approve' && decision !== 'decline' && decision !== 'changes') return oops('That action is not available', 422);
       const { view, message } = await sql.begin(async (tx) => {
         const q = asQ(tx);
-        const out = await decideShare(q, secret, code, decision);
+        const out = await decideShare(q, secret, code, decision, note);
         return {
           view: await loadShare(q, secret, code),
-          message: out.approved ? 'Thank you! The work is approved — they will be in touch to schedule.' : 'No problem — the business has been told.',
+          message: out.approved
+            ? 'Thank you! The work is approved — they will be in touch to schedule.'
+            : decision === 'changes'
+              ? "Got it — they'll update the quote and send you a fresh one."
+              : 'No problem — the business has been told.',
         };
       });
       return html(renderSharePage(view, { message }));

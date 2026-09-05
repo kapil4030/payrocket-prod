@@ -9,7 +9,7 @@
  * owner-only (the server refuses anyone else; the UI hides it too).
  */
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { useCommand, useSelect } from '@/lib/data';
@@ -39,6 +39,7 @@ const DIAL_KINDS: { kind: string; label: string }[] = [
   { kind: 'draft_estimate', label: 'Drafting quotes from new leads' },
   { kind: 'send_share_link', label: 'Texting customers their links' },
   { kind: 'send_reminder', label: 'Payment reminders' },
+  { kind: 'send_review_ask', label: 'Review asks after payment' },
   { kind: 'reply_customer', label: 'Replying to customers' },
   { kind: 'notify_owner', label: 'Notifying you' },
 ];
@@ -51,6 +52,7 @@ function describeAction(a: ProposalListRow['action']): string {
     case 'draft_estimate': return `Draft a quote: ${String(a.title ?? 'from a new lead')}`;
     case 'send_share_link': return `Text the ${String(a.shareKind ?? 'document')} link to the customer`;
     case 'send_reminder': return `Send a payment reminder (${String(a.channel ?? 'email')})`;
+    case 'send_review_ask': return 'Text a review ask to a paying customer';
     case 'reply_customer': return 'Reply to a customer message';
     case 'page_oncall': return 'Page the on-call tech';
     case 'explain_cashflow': return 'Explain a cash-flow dip';
@@ -186,6 +188,21 @@ export default function MoreScreen() {
                 </View>
               ))}
             </View>
+            <Text style={[styles.subhead, { marginTop: Spacing.md }]}>Review link</Text>
+            <Text style={styles.meta}>Where happy customers land (your Google or Yelp review URL). When set, a paid invoice triggers a thank-you text with this link — the assistant handles it, the dial above governs it.</Text>
+            <TextInput
+              style={styles.linkInput}
+              defaultValue={me.settings.review_link ?? ''}
+              placeholder="https://g.page/r/your-business/review"
+              placeholderTextColor={Colors.gray}
+              autoCapitalize="none"
+              onEndEditing={(ev) => {
+                const v = ev.nativeEvent.text.trim();
+                void cmd.run('settings.update', { reviewLink: v }).then((r) => {
+                  if (r) { notify(v ? 'Review link saved — paid invoices now earn you reviews.' : 'Review asks turned off.'); void store.reloadActor(); }
+                });
+              }}
+            />
             <Text style={[styles.subhead, { marginTop: Spacing.md }]}>Who can close a job</Text>
             <Button
               label={me.settings.any_member_can_close ? 'Any crew member (tap for lead-only)' : 'Crew lead only (tap to allow any member)'}
@@ -218,6 +235,7 @@ export default function MoreScreen() {
 }
 
 const styles = StyleSheet.create({
+  linkInput: { borderWidth: 1, borderColor: Colors.line, borderRadius: 10, backgroundColor: Colors.white, paddingHorizontal: Spacing.sm, paddingVertical: Spacing.sm, fontSize: FontSizes.sm, color: Colors.ink, marginTop: Spacing.xs },
   screen: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
   propHead: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, marginBottom: Spacing.xs },
   propTitle: { flex: 1, fontSize: FontSizes.base, fontWeight: '800', color: Colors.ink },

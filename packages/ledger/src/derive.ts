@@ -112,3 +112,40 @@ export function statement(events: LedgerEvent[], account: LedgerAccount = 'busin
 }
 
 export const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** One assignee's clocked contribution to a job's cost. */
+export interface LaborLine {
+  minutes: number;
+  hourlyRateCents: number;
+}
+
+export interface JobProfit {
+  priceCents: number;
+  laborCostCents: number;
+  expenseCents: number;
+  profitCents: number;
+  /** null when price is zero (margin of nothing is meaningless) */
+  marginPct: number | null;
+}
+
+/**
+ * Job costing: price − clocked labor − logged expenses, in integer cents.
+ * Labor rounds half-up per line (minutes × rate / 60), matching how a
+ * bookkeeper would compute each tech's cost before summing.
+ */
+export function jobProfit(priceCents: number, labor: LaborLine[], expenseCents = 0): JobProfit {
+  if (!Number.isInteger(priceCents) || priceCents < 0) throw new Error('jobProfit: priceCents must be non-negative integer cents');
+  if (!Number.isInteger(expenseCents) || expenseCents < 0) throw new Error('jobProfit: expenseCents must be non-negative integer cents');
+  const laborCostCents = labor.reduce((sum, l) => {
+    if (l.minutes < 0 || l.hourlyRateCents < 0) throw new Error('jobProfit: negative labor line');
+    return sum + Math.round((l.minutes * l.hourlyRateCents) / 60);
+  }, 0);
+  const profitCents = priceCents - laborCostCents - expenseCents;
+  return {
+    priceCents,
+    laborCostCents,
+    expenseCents,
+    profitCents,
+    marginPct: priceCents === 0 ? null : Math.round((profitCents / priceCents) * 100),
+  };
+}

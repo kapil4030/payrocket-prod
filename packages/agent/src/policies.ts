@@ -204,6 +204,33 @@ export const estimateApproved: Policy = (e, ctx) => {
     'No scheduling candidate cleared the checks — a person picks the slot.', ctx);
 };
 
+/** Paid invoice → thank the customer and ask for the review, while the good
+ * feeling is fresh. AUTO by default (routine, post-payment, and the review
+ * link is one the owner chose to set); the dial can tighten it. Fires only
+ * when a review link is configured and the customer has a phone. */
+export const reviewAsk: Policy = (e, ctx) => {
+  if (e.type !== 'invoice.paid') return null;
+  if (!e.reviewLink || !e.phone) return null;
+  const first = e.customerName.split(' ')[0] || 'there';
+  return propose(e, {
+    kind: 'send_review_ask', invoiceId: e.invoiceId, phone: e.phone,
+    text: `Thanks for your business, ${first}! If we did right by you, a quick review means the world: ${e.reviewLink}`,
+  }, 'auto',
+    'Payment just landed — the happiest moment to ask. The link is the one the owner configured; the dial can tighten this to draft any time.', ctx);
+};
+
+/** The customer asked for quote changes from their link. Time-critical and
+ * purely informational — the owner hears it in the customer's own words,
+ * immediately; editing and re-sending stays a human move. */
+export const changesRequested: Policy = (e, ctx) => {
+  if (e.type !== 'estimate.changes_requested') return null;
+  return propose(e, {
+    kind: 'notify_owner',
+    title: `${e.customerName} wants changes to "${e.title}"`,
+    body: e.note ? `In their words: "${e.note}". Edit the quote and re-send — it's unlocked for editing.` : 'No note left — the quote is unlocked for editing; re-send when ready.',
+  }, 'auto', "A customer answering a quote is the hottest moment in the funnel — the ask is relayed verbatim, and what to change stays the owner's call.", ctx);
+};
+
 /** Staff minted a customer link → text it to the customer. AUTO because the
  * human decision already happened: tapping "Send quote"/"Send invoice" IS the
  * approval; the agent only saves the copy/paste into a texting app (docs/12,
@@ -225,6 +252,8 @@ export const DEFAULT_POLICIES: Policy[] = [invoiceOnCompletion, autoAssign, remi
   paymentFailed,
   leadCreated,
   quoteDrafter,
+  changesRequested,
+  reviewAsk,
   estimateApproved,
   shareLinkTexter,
 ];

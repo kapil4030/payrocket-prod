@@ -14,9 +14,11 @@ import { createInvoice, createInvoiceFromJob, sendInvoice, voidInvoice } from '.
 import { approveProposal, dismissProposal } from './proposals.ts';
 import { savePriceBookItem } from './pricebook.ts';
 import { computeBusinessPulse } from '../metrics.ts';
+import { jobCosting } from './costing.ts';
+import { exportJournal } from './export.ts';
 import { requireRole } from './context.ts';
 import { getMe } from './me.ts';
-import { createUser } from './users.ts';
+import { createUser, setUserRate } from './users.ts';
 import { applyPlan, planWeekCommand } from './schedule.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -45,6 +47,10 @@ export const COMMANDS: Record<string, Handler> = {
     requireRole(ctx, ['owner', 'dispatcher']);
     return computeBusinessPulse(ctx.db, ctx.tenantId, ctx.now());
   },
+
+  'job.costing': (ctx, i) => jobCosting(ctx, i?.jobId),
+  'user.setRate': (ctx, i) => setUserRate(ctx, i?.userId, i?.hourlyRateCents),
+  'ledger.exportJournal': (ctx, i) => exportJournal(ctx, i ?? {}),
 
   'crew.create': (ctx, i) => createCrew(ctx, i),
   'crew.update': (ctx, i) => updateCrew(ctx, i?.crewId, i?.patch ?? {}),

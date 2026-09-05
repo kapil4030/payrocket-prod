@@ -16,7 +16,7 @@ import { decide } from '@field-os/agent';
 import type { CommandCtx, Q } from '../functions/_shared/commands/context.ts';
 import { dispatch } from '../functions/_shared/commands/registry.ts';
 
-const M = ['0001_init.sql', '0002_operations_spine.sql', '0003_auth_and_views.sql']
+const M = ['0001_init.sql', '0002_operations_spine.sql', '0003_auth_and_views.sql', '0004_postgrest_reads.sql', '0005_messaging_and_routing.sql', '0006_price_book.sql', '0007_reliability.sql', '0008_customer_voice_and_costing.sql']
   .map((f) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
 
 const T = newId();

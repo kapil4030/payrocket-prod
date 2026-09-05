@@ -14,7 +14,7 @@ import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 import { Badge, Button, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
 
 const EST_TONE: Record<EstimateRow['status'], 'info' | 'success' | 'warning' | 'danger'> = {
-  draft: 'info', sent: 'warning', approved: 'success', declined: 'danger', expired: 'danger',
+  draft: 'info', sent: 'warning', changes_requested: 'warning', approved: 'success', declined: 'danger', expired: 'danger',
 };
 const INV_TONE: Record<InvoiceRow['status'], 'info' | 'success' | 'warning' | 'danger'> = {
   draft: 'info', sent: 'warning', paid: 'success', overdue: 'danger', void: 'danger',

@@ -24,6 +24,7 @@ import {
   statement,
   financingOffer,
   UNDERWRITING,
+  jobProfit,
 } from '../src/index.ts';
 import type { LedgerEvent, PaymentMethod } from '../src/index.ts';
 
@@ -215,4 +216,25 @@ test('refs carry the estimate an invoice came from, through issue and payment', 
   assert.equal(paid.refs.estimateId, 'est-1');
   assert.equal(paid.refs.paymentId, 'pay-1');
   assert.equal(receivables([issued, paid]), 0);
+});
+
+test('jobProfit: price minus clocked labor minus expenses, to the cent', () => {
+  // 2h at $45/h + 30m at $60/h = 9000 + 3000 = 12000; price 45000, expenses 8500
+  const p = jobProfit(45000, [
+    { minutes: 120, hourlyRateCents: 4500 },
+    { minutes: 30, hourlyRateCents: 6000 },
+  ], 8500);
+  assert.equal(p.laborCostCents, 12000);
+  assert.equal(p.profitCents, 45000 - 12000 - 8500);
+  assert.equal(p.marginPct, 54); // 24500/45000 = 54.44 → 54
+});
+
+test('jobProfit: edges — no labor, zero price, rounding, refusals', () => {
+  assert.equal(jobProfit(20000, []).profitCents, 20000);
+  assert.equal(jobProfit(0, [{ minutes: 60, hourlyRateCents: 4500 }]).marginPct, null);
+  // 7 minutes at $45/h = 525.0 → 525; 1 minute at $50/h = 83.33 → 83
+  assert.equal(jobProfit(1000, [{ minutes: 1, hourlyRateCents: 5000 }]).laborCostCents, 83);
+  assert.throws(() => jobProfit(-1, []));
+  assert.throws(() => jobProfit(100, [{ minutes: -5, hourlyRateCents: 100 }]));
+  assert.throws(() => jobProfit(100, [], 10.5));
 });

@@ -10,7 +10,7 @@
 import type { Q } from './commands/context.ts';
 import type { CommandCtx } from './commands/context.ts';
 import { CommandError, emitOutbox, logActivity } from './commands/context.ts';
-import { approveEstimate, declineEstimate } from './commands/estimates.ts';
+import { approveEstimate, declineEstimate, requestEstimateChanges } from './commands/estimates.ts';
 import { signJwt, verifyJwt } from './jwt.ts';
 
 export const SHARE_DAYS = 30;
@@ -123,7 +123,8 @@ export async function decideShare(
   db: Q,
   secret: string,
   code: string,
-  decision: 'approve' | 'decline',
+  decision: 'approve' | 'decline' | 'changes',
+  note = '',
   now: () => string = () => new Date().toISOString(),
 ): Promise<{ approved: boolean; jobId?: string }> {
   const c = await verifyShare(secret, code, Date.now());
@@ -141,6 +142,10 @@ export async function decideShare(
     await logActivity(ctx, 'estimate_approved', 'estimate', c.sub, 'Customer approved via their share link');
     return { approved: true, jobId: out.jobId };
   }
+  if (decision === 'changes') {
+    await requestEstimateChanges(ctx, c.sub, note);
+    return { approved: false };
+  }
   await declineEstimate(ctx, c.sub);
   await logActivity(ctx, 'estimate_declined', 'estimate', c.sub, 'Customer declined via their share link');
   return { approved: false };
@@ -154,7 +159,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '
 export function renderSharePage(v: ShareView, opts: { message?: string } = {}): string {
   const isQuote = v.kind === 'estimate';
   const statusLine = isQuote
-    ? { sent: 'Waiting for your answer', approved: 'Approved — thank you!', declined: 'Declined', draft: 'Being prepared', expired: 'This quote has expired' }[v.status] ?? v.status
+    ? { sent: 'Waiting for your answer', changes_requested: 'Updating it for you — a new version is on the way', approved: 'Approved — thank you!', declined: 'Declined', draft: 'Being prepared', expired: 'This quote has expired' }[v.status] ?? v.status
     : { sent: v.dueOn ? `Due ${v.dueOn}` : 'Sent', paid: 'Paid — thank you!', overdue: v.dueOn ? `Past due (was due ${v.dueOn})` : 'Past due', draft: 'Being prepared', void: 'Cancelled' }[v.status] ?? v.status;
 
   const rows = v.lineItems.map((li) =>
@@ -166,6 +171,13 @@ export function renderSharePage(v: ShareView, opts: { message?: string } = {}): 
          <button name="decision" value="approve" class="approve">Approve this quote</button>
          <button name="decision" value="decline" class="decline">No thanks</button>
        </form>
+       <details class="changes">
+         <summary>Want something changed first?</summary>
+         <form method="post" class="actions" style="margin-top:10px">
+           <textarea name="note" maxlength="500" rows="3" placeholder="Tell them what you'd like different — price, scope, timing…"></textarea>
+           <button name="decision" value="changes" class="decline">Send my request</button>
+         </form>
+       </details>
        <p class="fine">Approving tells ${esc(v.businessName)} to schedule the work. Questions? Just call or text them.</p>`
     : '';
 
@@ -188,6 +200,9 @@ export function renderSharePage(v: ShareView, opts: { message?: string } = {}): 
   .approve{background:#D9631E;color:#fff}
   .decline{background:transparent;color:#5C6B7A;border:1px solid #D9D2C0}
   .fine{font-size:12px;color:#8A8F98;line-height:1.5}
+  .changes{margin-top:12px}
+  .changes summary{font-size:13px;font-weight:700;color:#5C6B7A;cursor:pointer}
+  .changes textarea{width:100%;box-sizing:border-box;border:1px solid #D9D2C0;border-radius:10px;padding:10px;font-size:14px;font-family:inherit;resize:vertical}
   .msg{background:#E7F5EC;color:#1A7A3E;border-radius:10px;padding:10px 12px;font-size:13px;font-weight:700;margin-bottom:14px}
   .printbar{margin-top:14px;text-align:center}
   .printbtn{background:transparent;color:#5C6B7A;border:1px solid #D9D2C0;font-size:13px;padding:9px 16px}

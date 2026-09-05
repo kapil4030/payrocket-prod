@@ -34,6 +34,7 @@ export type {
   PlanWeekInput, PlanWeekResult, PlannedMove, ApplyPlanInput, ApplyPlanResult,
   ChecklistItem, UpdateJobDetailsInput, TightenTrustInput, TrustDialRow,
   BusinessPulse,
+  JobCostingResult, ExportJournalResult,
 } from '../../../supabase/functions/_shared/commands/contracts.ts';
 
 /** A fresh idempotency key: crypto.randomUUID where the runtime has it

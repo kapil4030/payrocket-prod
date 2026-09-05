@@ -17,7 +17,7 @@ export interface EstimateRow {
   job_id: string | null;
   title: string;
   trade: string;
-  status: 'draft' | 'sent' | 'approved' | 'declined' | 'expired';
+  status: 'draft' | 'sent' | 'changes_requested' | 'approved' | 'declined' | 'expired';
   total_cents: string | number;
 }
 
@@ -61,7 +61,8 @@ export interface UpdateEstimateInput {
   notes?: string;
 }
 
-/** Drafts only — a sent quote is what the customer saw; withdraw it instead. */
+/** Drafts and change-requested quotes are editable — a SENT quote is what
+ * the customer saw and stays frozen until they answer or ask for changes. */
 export async function updateEstimate(ctx: CommandCtx, estimateId: string, patch: UpdateEstimateInput): Promise<EstimateRow> {
   requireRole(ctx, ['owner', 'dispatcher', 'technician']);
   if (patch.title !== undefined && !patch.title.trim()) throw new CommandError('invalid_estimate', 'title cannot be blank');
@@ -72,13 +73,13 @@ export async function updateEstimate(ctx: CommandCtx, estimateId: string, patch:
        line_items  = coalesce($4, line_items),
        total_cents = coalesce($5, total_cents),
        notes       = coalesce($6, notes)
-     where tenant_id = $1 and id = $2 and status = 'draft'
+     where tenant_id = $1 and id = $2 and status in ('draft', 'changes_requested')
      returning ${RETURNING}`,
     [ctx.tenantId, estimateId, patch.title?.trim() ?? null,
      items === null ? null : JSON.stringify(items.rows), items === null ? null : items.totalCents,
      patch.notes?.trim() ?? null],
   );
-  if (rows.length === 0) throw new CommandError('not_draft', 'only a draft estimate can be edited');
+  if (rows.length === 0) throw new CommandError('not_draft', 'only a draft or changes-requested estimate can be edited');
   return rows[0];
 }
 
@@ -86,12 +87,32 @@ export async function sendEstimate(ctx: CommandCtx, estimateId: string): Promise
   requireRole(ctx, ['owner', 'dispatcher', 'technician']);
   const { rows } = await ctx.db.query<EstimateRow>(
     `update estimate set status = 'sent', sent_at = $3
-     where tenant_id = $1 and id = $2 and status = 'draft'
+     where tenant_id = $1 and id = $2 and status in ('draft', 'changes_requested')
      returning ${RETURNING}`,
     [ctx.tenantId, estimateId, ctx.now()],
   );
-  if (rows.length === 0) throw new CommandError('not_draft', 'only a draft estimate can be sent');
+  if (rows.length === 0) throw new CommandError('not_draft', 'only a draft or changes-requested estimate can be sent');
   await logActivity(ctx, 'estimate_sent', 'estimate', estimateId, `Estimate sent: ${rows[0].title}`);
+  return rows[0];
+}
+
+/**
+ * The customer asked for changes from their share link. The quote unfreezes
+ * for editing, the note travels with the event so the owner reads the ask in
+ * the customer's own words, and re-sending goes back to 'sent'.
+ */
+export async function requestEstimateChanges(ctx: CommandCtx, estimateId: string, note: string): Promise<EstimateRow> {
+  const { rows } = await ctx.db.query<EstimateRow>(
+    `update estimate set status = 'changes_requested'
+     where tenant_id = $1 and id = $2 and status = 'sent'
+     returning ${RETURNING}`,
+    [ctx.tenantId, estimateId],
+  );
+  if (rows.length === 0) throw new CommandError('not_sent', 'only a sent quote can have changes requested');
+  const trimmed = note.trim().slice(0, 500);
+  await emitOutbox(ctx, 'estimate.changes_requested', { estimateId, note: trimmed });
+  await logActivity(ctx, 'estimate_changes_requested', 'estimate', estimateId,
+    trimmed ? `Customer asked for changes: "${trimmed}"` : 'Customer asked for changes to the quote');
   return rows[0];
 }
 

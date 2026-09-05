@@ -11,12 +11,12 @@ export interface MeResult {
   name: string;
   tenantId: string;
   tenantName: string;
-  settings: { commission_split: 'hours' | 'equal' | 'role'; any_member_can_close: boolean };
+  settings: { commission_split: 'hours' | 'equal' | 'role'; any_member_can_close: boolean; review_link: string };
 }
 
 export async function getMe(ctx: CommandCtx): Promise<MeResult> {
-  const { rows } = await ctx.db.query<{ name: string; tenant_name: string; commission_split: MeResult['settings']['commission_split'] | null; any_member_can_close: boolean | null }>(
-    `select u.name, t.name as tenant_name, s.commission_split, s.any_member_can_close
+  const { rows } = await ctx.db.query<{ name: string; tenant_name: string; commission_split: MeResult['settings']['commission_split'] | null; any_member_can_close: boolean | null; review_link: string | null }>(
+    `select u.name, t.name as tenant_name, s.commission_split, s.any_member_can_close, s.review_link
      from app_user u
      join tenant t on t.id = u.tenant_id
      left join business_settings s on s.tenant_id = u.tenant_id
@@ -33,6 +33,7 @@ export async function getMe(ctx: CommandCtx): Promise<MeResult> {
     settings: {
       commission_split: r?.commission_split ?? 'hours',
       any_member_can_close: r?.any_member_can_close ?? false,
+      review_link: r?.review_link ?? '',
     },
   };
 }

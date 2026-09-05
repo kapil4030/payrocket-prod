@@ -12,8 +12,8 @@ import type { CommandCtx, Q } from '../functions/_shared/commands/context.ts';
 import { CommandError } from '../functions/_shared/commands/context.ts';
 import { approveEstimate, createEstimate, declineEstimate, sendEstimate, updateEstimate } from '../functions/_shared/commands/estimates.ts';
 
-const M1 = readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8');
-const M2 = readFileSync(new URL('../migrations/0002_operations_spine.sql', import.meta.url), 'utf8');
+const M = ['0001_init.sql', '0002_operations_spine.sql', '0003_auth_and_views.sql', '0004_postgrest_reads.sql', '0005_messaging_and_routing.sql', '0006_price_book.sql', '0007_reliability.sql', '0008_customer_voice_and_costing.sql']
+  .map((f) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
 
 const T = newId();
 const OWNER = newId();
@@ -24,8 +24,7 @@ let db: PGlite;
 
 before(async () => {
   db = new PGlite();
-  await db.exec(M1);
-  await db.exec(M2);
+  for (const m of M) await db.exec(m);
   await db.exec(`
     insert into tenant (id, name, slug) values ('${T}', 'Acme HVAC', 'acme');
     insert into app_user (id, tenant_id, role, name, phone) values ('${OWNER}', '${T}', 'owner', 'Kapil', '+15550001');

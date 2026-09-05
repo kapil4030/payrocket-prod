@@ -17,13 +17,14 @@ export type DomainEvent =
   | { type: 'job.completed'; at: string; jobId: string; customerId: string; technicianId: string | null; hasInvoice: boolean; amount: number; title: string; estimateTotal: number | null }
   | { type: 'job.created'; at: string; jobId: string; technicianId: string | null; trade: string; date: string; address?: string; title?: string; startTime?: string; endTime?: string }
   | { type: 'invoice.overdue'; at: string; invoiceId: string; customerId: string; amount: number; daysOverdue: number; remindersSent: number; daysSinceLastReminder: number | null }
-  | { type: 'invoice.paid'; at: string; invoiceId: string; customerId: string; amount: number; method: string }
+  | { type: 'invoice.paid'; at: string; invoiceId: string; customerId: string; amount: number; method: string; customerName: string; phone: string | null; reviewLink: string }
   | { type: 'payment.failed'; at: string; invoiceId: string; customerId: string; amount: number; reason: string }
   | { type: 'message.received'; at: string; threadId: string; customerId: string; text: string }
   | { type: 'cashflow.negative'; at: string; weekOf: string; projected: number; drivers: string[] }
   | { type: 'job.at_risk'; at: string; jobId: string; customerId: string; minutesLate: number }
   | { type: 'lead.created'; at: string; leadId: string; source: string; trade: string; name: string; message: string; phone: string | null }
   | { type: 'estimate.approved'; at: string; estimateId: string; jobId: string; customerId: string; totalCents: number }
+  | { type: 'estimate.changes_requested'; at: string; estimateId: string; title: string; customerName: string; note: string }
   | { type: 'share.created'; at: string; shareKind: 'estimate' | 'invoice'; entityId: string; code: string; title: string; totalCents: number; businessName: string; customerName: string; phone: string | null };
 
 export type TrustLevel = 'auto' | 'draft' | 'human';
@@ -38,6 +39,7 @@ export type AgentAction =
   | { kind: 'draft_estimate'; leadId: string; title: string; trade: string; lineItems: { description: string; qty: number; unitCents: number }[] }
   | { kind: 'send_reminder'; invoiceId: string; channel: 'sms' | 'email' | 'call'; text: string }
   | { kind: 'send_share_link'; shareKind: 'estimate' | 'invoice'; id: string; code: string; phone: string; text: string }
+  | { kind: 'send_review_ask'; invoiceId: string; phone: string; text: string }
   | { kind: 'reply_customer'; threadId: string; text: string }
   | { kind: 'notify_owner'; title: string; body: string }
   | { kind: 'page_oncall'; reason: string; threadId?: string }

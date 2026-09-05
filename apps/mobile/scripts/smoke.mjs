@@ -20,11 +20,11 @@ const API_PORT = 54321; // the app's default Supabase URL
 
 const ME = {
   actorId: 'user-owner', role: 'owner', name: 'Kapil Bansal', tenantId: 't1', tenantName: 'Bansal HVAC',
-  settings: { commission_split: 'hours', any_member_can_close: false },
+  settings: { commission_split: 'hours', any_member_can_close: false, review_link: '' },
 };
 const ME_TECH = {
   actorId: 'user-marcus', role: 'technician', name: 'Marcus Reed', tenantId: 't1', tenantName: 'Bansal HVAC',
-  settings: { commission_split: 'hours', any_member_can_close: false },
+  settings: { commission_split: 'hours', any_member_can_close: false, review_link: '' },
 };
 let currentAuth = ''; // last-seen bearer token, set per request below
 
@@ -38,8 +38,8 @@ const state = {
     { id: 'cust-1', name: 'James Brown', phone: '+15125550101', email: 'james@example.com', address: '100 Maple Grove Dr', property_notes: '' },
   ],
   app_user: [
-    { id: 'user-owner', name: 'Kapil Bansal', role: 'owner' },
-    { id: 'user-marcus', name: 'Marcus Reed', role: 'technician' },
+    { id: 'user-owner', name: 'Kapil Bansal', role: 'owner', phone: '+15550001', auth_user_id: 'au-1', hourly_rate_cents: 0 },
+    { id: 'user-marcus', name: 'Marcus Reed', role: 'technician', phone: '+15550002', auth_user_id: 'au-2', hourly_rate_cents: 0 },
   ],
   estimate: [
     { id: 'est-1', customer_id: 'cust-1', job_id: null, title: 'Water heater replacement', trade: 'Plumbing', notes: '', status: 'sent', total_cents: 135500, line_items: [{ description: '50-gal water heater', qty: 1, unit_cents: 98000 }, { description: 'Install labor', qty: 3, unit_cents: 12500 }], created_at: '2026-09-01T12:00:00Z' },
@@ -147,6 +147,10 @@ const commands = {
     if (i.patch.notes !== undefined) j.notes = i.patch.notes;
     return { notes: j.notes, checklist: j.checklist };
   },
+  'settings.update': (i) => ({ tenant_id: 't1', commission_split: 'hours', any_member_can_close: false, review_link: i.reviewLink ?? '' }),
+  'job.costing': (i) => ({ jobId: i.jobId, priceCents: 31500, laborCostCents: 10400, expenseCents: 0, profitCents: 21100, marginPct: 67, laborMinutes: 120, unratedTechs: [] }),
+  'user.setRate': (i) => ({ id: i.userId, role: 'technician', name: 'Marcus Reed', phone: '+15550002', email: null, hourly_rate_cents: i.hourlyRateCents }),
+  'ledger.exportJournal': () => ({ filename: 'payrocket-journal.csv', csv: 'JournalNo,JournalDate,Memo,Account,Debit,Credit\n', events: 2 }),
   'settings.trust': (i) => {
     Object.assign(state.tenant[0].trust_overrides, i.overrides);
     return { trust_overrides: state.tenant[0].trust_overrides };
@@ -304,6 +308,7 @@ async function run() {
   await page.goBack();
   await page.getByText('Money', { exact: true }).first().click();
   await expectText(page, 'Business pulse', 'the pulse renders on Money');
+  await expectText(page, 'Export for your accountant', 'the books can leave the building (QBO CSV)');
   await expectText(page, '$12,645.00', 'pulse: collected 30d from the server');
   await expectText(page, 'payment attempt failed', 'pulse: failed payments surface, never silent');
   await expectText(page, 'Owed to you', 'Money leads with the real books');

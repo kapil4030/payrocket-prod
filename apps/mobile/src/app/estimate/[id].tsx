@@ -20,7 +20,7 @@ interface EstRow {
   title: string;
   trade: string;
   notes: string;
-  status: 'draft' | 'sent' | 'approved' | 'declined' | 'expired';
+  status: 'draft' | 'sent' | 'changes_requested' | 'approved' | 'declined' | 'expired';
   total_cents: string | number;
   line_items: { description: string; qty: number; unit_cents: number }[];
 }
@@ -97,8 +97,8 @@ export default function EstimateDetailScreen() {
             <Text style={styles.meta}>{e.trade}</Text>
           </View>
           <Badge
-            label={e.status}
-            tone={e.status === 'approved' ? 'success' : e.status === 'sent' ? 'warning' : e.status === 'draft' ? 'info' : 'danger'}
+            label={e.status === 'changes_requested' ? 'changes requested' : e.status}
+            tone={e.status === 'approved' ? 'success' : e.status === 'sent' || e.status === 'changes_requested' ? 'warning' : e.status === 'draft' ? 'info' : 'danger'}
           />
         </View>
 
@@ -119,13 +119,16 @@ export default function EstimateDetailScreen() {
         <>
           <SectionLabel>Actions</SectionLabel>
           <Card>
-            {e.status === 'draft' && !editing && (
+            {e.status === 'changes_requested' && !editing && (
+              <Text style={styles.changesNote}>The customer asked for changes — their note is on the activity trail and in your Assistant queue. Edit below, then re-send.</Text>
+            )}
+            {(e.status === 'draft' || e.status === 'changes_requested') && !editing && (
               <>
                 <Button label={cmd.busy ? 'Working…' : 'Send to customer'} onPress={() => void sendQuote()} disabled={cmd.busy} />
                 <Button label="Edit the quote" variant="ghost" onPress={startEditing} />
               </>
             )}
-            {e.status === 'draft' && editing && (
+            {(e.status === 'draft' || e.status === 'changes_requested') && editing && (
               <>
                 <TextInput style={styles.input} value={editTitle} onChangeText={setEditTitle} placeholder="Quote title" placeholderTextColor={Colors.gray} accessibilityLabel="Quote title" />
                 {editItems.map((it, i) => (
@@ -184,6 +187,7 @@ const styles = StyleSheet.create({
   screen: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
   head: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, marginBottom: Spacing.md },
   title: { fontSize: FontSizes.lg, fontWeight: '900', color: Colors.ink },
+  changesNote: { fontSize: FontSizes.xs, color: '#B35A00', lineHeight: 17, marginBottom: Spacing.sm },
   meta: { fontSize: FontSizes.xs, color: Colors.slate, marginTop: 2 },
   itemRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: Spacing.xs },
   itemDesc: { flex: 1, fontSize: FontSizes.sm, color: Colors.ink },

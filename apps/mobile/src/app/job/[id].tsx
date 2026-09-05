@@ -5,15 +5,17 @@
  * reschedules. Every action is a command; every reader refetches after.
  */
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { ChecklistItem } from '@field-os/client';
 
+import type { JobCostingResult } from '@field-os/client';
+
 import { useCommand, useSelect } from '@/lib/data';
 import { notify } from '@/lib/notice';
 import { fmtCents } from '@/lib/money';
-import { useSession } from '@/lib/session-context';
+import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 import { Badge, Button, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
 import { STATUS_LABEL, STATUS_TONE } from './../(tabs)/jobs';
@@ -41,6 +43,17 @@ export default function JobDetailScreen() {
   const [newItem, setNewItem] = useState('');
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState('');
+  const store = useSessionStore();
+  // Job costing (owner/dispatcher): price − clocked labor − expenses,
+  // computed in the ledger package server-side. Refreshes with the job.
+  const [costing, setCosting] = useState<JobCostingResult | null>(null);
+  const canSeeCosting = me?.role === 'owner' || me?.role === 'dispatcher';
+  useEffect(() => {
+    if (!canSeeCosting || typeof id !== 'string') return;
+    let on = true;
+    store.client().command('job.costing', { jobId: id }).then((c) => { if (on) setCosting(c); }).catch(() => {});
+    return () => { on = false; };
+  }, [store, id, canSeeCosting, jobs.rows.length]);
 
   const job = jobs.rows[0];
   const det = details.rows[0];
@@ -121,6 +134,33 @@ export default function JobDetailScreen() {
                 {seesPrices && <Text style={styles.scopeAmt}>{fmtCents(li.unit_cents)}{li.qty > 1 ? ' ea' : ''}</Text>}
               </View>
             ))}
+          </Card>
+        </>
+      )}
+
+      {canSeeCosting && costing && costing.priceCents > 0 && (
+        <>
+          <SectionLabel>What this job made</SectionLabel>
+          <Card>
+            <View style={styles.costRow}>
+              <Text style={styles.costLabel}>Price</Text>
+              <Text style={styles.costAmt}>{fmtCents(costing.priceCents)}</Text>
+            </View>
+            <View style={styles.costRow}>
+              <Text style={styles.costLabel}>Labor ({Math.round(costing.laborMinutes / 6) / 10} h clocked)</Text>
+              <Text style={styles.costAmt}>−{fmtCents(costing.laborCostCents)}</Text>
+            </View>
+            <View style={styles.costRow}>
+              <Text style={styles.costLabel}>Expenses</Text>
+              <Text style={styles.costAmt}>−{fmtCents(costing.expenseCents)}</Text>
+            </View>
+            <View style={[styles.costRow, styles.costTotal]}>
+              <Text style={[styles.costLabel, { fontWeight: '800', color: Colors.ink }]}>Profit{costing.marginPct !== null ? ` · ${costing.marginPct}%` : ''}</Text>
+              <Text style={[styles.costAmt, { fontWeight: '800', color: costing.profitCents >= 0 ? Colors.success : Colors.danger }]}>{fmtCents(costing.profitCents)}</Text>
+            </View>
+            {costing.unratedTechs.length > 0 && (
+              <Text style={styles.costWarn}>Soft number: {costing.unratedTechs.join(', ')} clocked time but has no hourly cost set — add it under Team.</Text>
+            )}
           </Card>
         </>
       )}
@@ -253,6 +293,11 @@ export default function JobDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  costRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 5 },
+  costLabel: { fontSize: FontSizes.sm, color: Colors.slate },
+  costAmt: { fontSize: FontSizes.sm, color: Colors.ink, fontVariant: ['tabular-nums'] },
+  costTotal: { borderTopWidth: 1, borderTopColor: Colors.line, marginTop: 4, paddingTop: 9 },
+  costWarn: { fontSize: FontSizes.xs, color: '#B35A00', lineHeight: 16, marginTop: Spacing.sm },
   screen: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
   head: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, marginBottom: Spacing.sm },
   title: { fontSize: FontSizes.lg, fontWeight: '900', color: Colors.ink },

@@ -5,11 +5,12 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useCommand, useSelect } from '@/lib/data';
-import { useSessionStore } from '@/lib/session-context';
+import { useSession, useSessionStore } from '@/lib/session-context';
 import { fmtCents } from '@/lib/money';
+import { notify } from '@/lib/notice';
 import type { BusinessPulse } from '@field-os/client';
 import { Colors, FontSizes, Spacing } from '@/lib/theme';
-import { Badge, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
+import { Badge, Button, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
 
 interface InvListRow {
   id: string;
@@ -32,6 +33,26 @@ interface BalanceRow { account: string; balance_cents: string | number }
 export default function MoneyScreen() {
   const invoices = useSelect<InvListRow>('invoice', 'select=id,customer_id,title,status,amount_cents,due_on&order=due_on.asc.nullslast');
   const store = useSessionStore();
+  const session = useSession();
+  const [exporting, setExporting] = useState(false);
+  // The books, handed to the accountant: QBO journal CSV (web download).
+  async function exportBooks() {
+    setExporting(true);
+    try {
+      const out = await store.client().command('ledger.exportJournal', {});
+      if (typeof document !== 'undefined') {
+        const a = document.createElement('a');
+        a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(out.csv);
+        a.download = out.filename;
+        a.click();
+      }
+      notify(`${out.events} journal entr${out.events === 1 ? 'y' : 'ies'} exported — import it in QuickBooks (or hand the file to your accountant).`);
+    } catch {
+      notify('Export failed — try again in a moment.');
+    } finally {
+      setExporting(false);
+    }
+  }
   // The Business Pulse — customers, jobs, payments in one glance, computed
   // server-side from the trail and the ledger (metrics.pulse).
   const [pulse, setPulse] = useState<BusinessPulse | null>(null);
@@ -99,6 +120,9 @@ export default function MoneyScreen() {
             </View>
           </View>
           <Text style={styles.balanceNote}>Straight from the ledger — every figure double-entry, nothing computed on this phone.</Text>
+          {session.actor?.role === 'owner' && (
+            <Button label={exporting ? 'Exporting…' : 'Export for your accountant (CSV)'} variant="ghost" onPress={() => void exportBooks()} disabled={exporting} />
+          )}
         </Card>
       )}
 

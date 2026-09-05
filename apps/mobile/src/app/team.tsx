@@ -12,14 +12,17 @@ import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 import { Badge, Button, Card, Empty, ErrorNote, SectionLabel } from '@/lib/ui';
 
-interface StaffListRow { id: string; name: string; role: 'owner' | 'dispatcher' | 'technician'; phone: string; auth_user_id: string | null }
+interface StaffListRow { id: string; name: string; role: 'owner' | 'dispatcher' | 'technician'; phone: string; auth_user_id: string | null; hourly_rate_cents: string | number }
 interface CrewListRow { id: string; name: string; color: string; lead_user_id: string; active: boolean }
 
 export default function TeamScreen() {
-  const staff = useSelect<StaffListRow>('app_user', 'select=id,name,role,phone,auth_user_id&order=role,name');
+  const staff = useSelect<StaffListRow>('app_user', 'select=id,name,role,phone,auth_user_id,hourly_rate_cents&order=role,name');
   const store = useSessionStore();
   const [invite, setInvite] = useState<{ name: string; code: string } | null>(null);
   const [inviteErr, setInviteErr] = useState<string | null>(null);
+  // Hourly cost (owner-only): the job-costing input. Tap the rate to edit.
+  const [rateFor, setRateFor] = useState<string | null>(null);
+  const [rateDraft, setRateDraft] = useState('');
 
   async function mintInvite(userId: string, name: string) {
     setInviteErr(null);
@@ -84,6 +87,24 @@ export default function TeamScreen() {
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{p.name}</Text>
               <Text style={styles.meta}>{p.phone}{p.auth_user_id ? '' : ' · no login yet'}</Text>
+              {session.actor?.role === 'owner' && p.role === 'technician' && rateFor !== p.id && (
+                <Text style={styles.rateLink} onPress={() => { setRateFor(p.id); setRateDraft(Number(p.hourly_rate_cents) > 0 ? (Number(p.hourly_rate_cents) / 100).toFixed(2) : ''); }}>
+                  {Number(p.hourly_rate_cents) > 0 ? `Costs $${(Number(p.hourly_rate_cents) / 100).toFixed(2)}/h · change` : 'Set hourly cost (for job profit)'}
+                </Text>
+              )}
+              {rateFor === p.id && (
+                <View style={styles.rateRow}>
+                  <TextInput style={styles.rateInput} value={rateDraft} onChangeText={setRateDraft} keyboardType="decimal-pad" placeholder="52.00" placeholderTextColor={Colors.gray} accessibilityLabel={`${p.name} hourly cost`} />
+                  <Button label={cmd.busy ? '…' : 'Save'} variant="secondary" disabled={cmd.busy} onPress={() => {
+                    const cents = Math.round(Number(rateDraft.replace(/[^0-9.]/g, '')) * 100);
+                    if (!Number.isFinite(cents) || cents < 0) return;
+                    void cmd.run('user.setRate', { userId: p.id, hourlyRateCents: cents }).then((ok) => {
+                      if (ok) { setRateFor(null); notify(`${p.name} now costs $${(cents / 100).toFixed(2)}/h — job profit uses it from here on.`); staff.refresh(); }
+                    });
+                  }} />
+                  <Button label="Cancel" variant="ghost" onPress={() => setRateFor(null)} />
+                </View>
+              )}
             </View>
             {!p.auth_user_id && canManage && (
               <Button label="Invite" variant="ghost" onPress={() => void mintInvite(p.id, p.name)} />
@@ -172,6 +193,9 @@ export default function TeamScreen() {
 }
 
 const styles = StyleSheet.create({
+  rateLink: { fontSize: FontSizes.xs, color: Colors.navy, fontWeight: '700', marginTop: 3 },
+  rateRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, marginTop: 6 },
+  rateInput: { borderWidth: 1, borderColor: Colors.line, borderRadius: Radius.md, backgroundColor: Colors.white, paddingHorizontal: Spacing.sm, paddingVertical: 6, fontSize: FontSizes.sm, color: Colors.ink, width: 90 },
   screen: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingVertical: Spacing.sm, paddingHorizontal: Spacing.xs },
   rowBorder: { borderBottomWidth: 1, borderBottomColor: Colors.line },
