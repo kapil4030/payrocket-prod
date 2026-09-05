@@ -143,9 +143,10 @@ export const leadCreated: Policy = (e, ctx) => {
 
 /** A new lead whose own words name price-book work → the quote drafts
  * itself (docs/12 reduction #5: quote in <60s). Matching is deliberately
- * transparent, not clever: an active item matches when at least two
- * significant words of its name appear in the lead's message (one, for a
- * single-word name). DRAFT trust — approving converts the lead to a customer
+ * transparent, not clever: an active item matches when nearly all the
+ * significant words of its name appear in the lead's message (short names
+ * need every word) — so "water heater is leaking, needs replacement" drafts
+ * the 50-gal swap without also dragging in the tankless install. DRAFT trust — approving converts the lead to a customer
  * and creates the draft quote in one transaction; a person always reviews
  * the lines before anything is sent. No match → no proposal; a human quotes
  * it like today. */
@@ -158,7 +159,8 @@ export const quoteDrafter: Policy = (e, ctx) => {
     const words = it.name.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
     if (words.length === 0) return false;
     const hits = words.filter((w) => msg.includes(w)).length;
-    return hits >= Math.min(2, words.length);
+    const needed = Math.min(words.length, Math.max(2, words.length - 1));
+    return hits >= needed;
   });
   if (matches.length === 0) return null;
   const top = matches.slice(0, 5);

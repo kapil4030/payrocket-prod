@@ -128,6 +128,9 @@ const BOOK = [
   { id: 'pb1', name: 'Water heater replacement (50 gal)', unit: 'each', unitCents: 185000, trade: 'plumbing' },
   { id: 'pb2', name: 'Drain cleaning', unit: 'each', unitCents: 24500, trade: 'plumbing' },
   { id: 'pb3', name: 'AC tune-up', unit: 'each', unitCents: 12900, trade: 'HVAC' },
+  // Shares "water heater" with pb1 — the matcher must NOT drag it in unless
+  // the customer's words actually say tankless/install (near-all-words rule).
+  { id: 'pb4', name: 'Tankless water heater install', unit: 'each', unitCents: 395000, trade: 'plumbing' },
 ];
 
 test("quoteDrafter: a lead's own words assemble a draft quote from the price book", () => {
@@ -141,7 +144,7 @@ test("quoteDrafter: a lead's own words assemble a draft quote from the price boo
   assert.equal(draft.trust, 'draft');
   if (draft.action.kind !== 'draft_estimate') throw new Error('unreachable');
   assert.equal(draft.action.leadId, 'l1');
-  assert.equal(draft.action.lineItems.length, 2);
+  assert.equal(draft.action.lineItems.length, 2, 'the tankless lookalike stays out');
   assert.equal(draft.action.lineItems.reduce((s, li) => s + li.qty * li.unitCents, 0), 209500);
   assert.match(draft.rationale, /Water heater replacement/);
   // The owner still hears about the lead itself — drafting adds, never replaces.

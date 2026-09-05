@@ -34,10 +34,37 @@ insert into customer (id, tenant_id, name, phone, email, address) values
 -- Open leads for the inbox (+ lead.created outbox rows so agent-worker has work).
 insert into lead (id, tenant_id, source, name, phone, trade, message) values
   ('lead-nguyen', 'tenant-demo', 'text',    'Derek Nguyen', '+15125550201', 'HVAC',     'AC just stopped blowing cold and it''s 98° out.'),
-  ('lead-alvarez','tenant-demo', 'website', 'Sofia Alvarez','+15125550202', 'Plumbing', 'Remodeling the kitchen — need the sink moved.');
+  ('lead-alvarez','tenant-demo', 'website', 'Sofia Alvarez','+15125550202', 'Plumbing', 'Remodeling the kitchen — need the sink moved.'),
+  ('lead-patel',  'tenant-demo', 'text',    'Anika Patel',  '+15125550203', 'Plumbing', 'Our water heater is leaking all over the garage — 50 gallon tank, probably needs a replacement.');
 insert into domain_event_outbox (id, tenant_id, type, payload) values
   ('obx-lead-1', 'tenant-demo', 'lead.created', '{"leadId":"lead-nguyen","source":"text","trade":"HVAC","name":"Derek Nguyen"}'),
-  ('obx-lead-2', 'tenant-demo', 'lead.created', '{"leadId":"lead-alvarez","source":"website","trade":"Plumbing","name":"Sofia Alvarez"}');
+  ('obx-lead-2', 'tenant-demo', 'lead.created', '{"leadId":"lead-alvarez","source":"website","trade":"Plumbing","name":"Sofia Alvarez"}'),
+  -- lead-patel's words name price-book work, so the first agent-worker run
+  -- demos reduction #5: a drafted quote proposal waiting on one approve tap.
+  ('obx-lead-3', 'tenant-demo', 'lead.created', '{"leadId":"lead-patel","source":"text","trade":"Plumbing","name":"Anika Patel"}');
+
+-- Price book — the quote drafter's raw material. Named the way customers
+-- talk, priced like a mid-size Austin shop; trade '' = any trade.
+insert into price_book_item (tenant_id, id, name, description, trade, unit, unit_price_cents) values
+  ('tenant-demo', 'pb-diag',      'Diagnostic / service call',                'Tech on site, full inspection; waived if we do the work', '',         'each', 8900),
+  ('tenant-demo', 'pb-actune',    'AC tune-up & safety inspection',           'Coil clean, refrigerant check, 21-point inspection',      'hvac',     'each', 12900),
+  ('tenant-demo', 'pb-accap',     'AC capacitor replacement',                 '',                                                        'hvac',     'each', 24900),
+  ('tenant-demo', 'pb-recharge',  'AC refrigerant recharge',                  'R-410A, leak check included',                             'hvac',     'each', 38900),
+  ('tenant-demo', 'pb-blower',    'Blower motor replacement',                 '',                                                        'hvac',     'each', 68500),
+  ('tenant-demo', 'pb-igniter',   'Furnace igniter replacement',              '',                                                        'hvac',     'each', 28500),
+  ('tenant-demo', 'pb-furntune',  'Furnace tune-up',                          'Burner clean, heat exchanger + CO check',                 'hvac',     'each', 11900),
+  ('tenant-demo', 'pb-tstat',     'Smart thermostat install',                 'Device included',                                         'hvac',     'each', 32900),
+  ('tenant-demo', 'pb-minisplit', 'Ductless mini split install (single zone)','Equipment + labor, standard mount',                       'hvac',     'each', 425000),
+  ('tenant-demo', 'pb-acswap',    'Central AC replacement (3 ton)',           'Condenser + coil, permit included',                       'hvac',     'each', 690000),
+  ('tenant-demo', 'pb-wh50',      'Water heater replacement (50 gal)',        'Tank, pan, haul-away, code-required expansion tank',      'plumbing', 'each', 185000),
+  ('tenant-demo', 'pb-tankless',  'Tankless water heater install',            'Gas line + venting evaluated on site',                    'plumbing', 'each', 395000),
+  ('tenant-demo', 'pb-drain',     'Drain cleaning (main line)',               'Cable machine up to 100 ft, camera extra',                'plumbing', 'each', 24500),
+  ('tenant-demo', 'pb-disposal',  'Garbage disposal replacement',             '1/2 HP unit included',                                    'plumbing', 'each', 38500),
+  ('tenant-demo', 'pb-toilet',    'Toilet replacement',                       'Comfort-height unit, wax ring, haul-away',                'plumbing', 'each', 42500),
+  ('tenant-demo', 'pb-faucet',    'Kitchen faucet replacement',               'Customer-supplied or stock fixture',                      'plumbing', 'each', 26500),
+  ('tenant-demo', 'pb-sump',      'Sump pump replacement',                    '1/3 HP with check valve',                                 'plumbing', 'each', 67500),
+  ('tenant-demo', 'pb-leak',      'Leak repair (minor)',                      'Accessible supply-line or fitting leak',                  'plumbing', 'each', 22500);
+
 
 -- A week of work for the board (dates relative to seed time).
 insert into job (id, tenant_id, customer_id, crew_id, technician_id, title, trade, status, date, address, line_items) values

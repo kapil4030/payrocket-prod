@@ -54,7 +54,7 @@ async function drainOne(tx: Tx, row: OutboxRow, rails: Messaging): Promise<numbe
   const book = event.type === 'lead.created'
     ? ((await tx`
         select id, name, unit, unit_price_cents, trade from price_book_item
-        where tenant_id = ${tenantId} and active and (trade = '' or trade = ${event.trade})
+        where tenant_id = ${tenantId} and active and (trade = '' or lower(trade) = lower(${event.trade}))
         order by name`) as unknown as { id: string; name: string; unit: string; unit_price_cents: string | number; trade: string }[])
         .map((r) => ({ id: r.id, name: r.name, unit: r.unit, unitCents: Number(r.unit_price_cents), trade: r.trade }))
     : null;
