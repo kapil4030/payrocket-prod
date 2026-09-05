@@ -18,6 +18,7 @@ import { verifyJwt } from '../_shared/jwt.ts';
 import { resolveActor } from '../_shared/auth.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
+import { claimIdempotencyKey, isUniqueViolation, readIdempotentReplay, storeIdempotentResult } from '../_shared/commands/idempotency.ts';
 import { dispatch, statusFor } from '../_shared/commands/registry.ts';
 import { signupTenant } from '../_shared/commands/signup.ts';
 import { acceptInvite, createInvite } from '../_shared/invites.ts';
@@ -83,19 +84,37 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json({ ok: true, result }, 200);
     }
 
-    const result = await sql.begin(async (tx) => {
-      const q = asQ(tx);
-      const actor = await resolveActor(q, sub);
-      return dispatch(name, {
-        db: q,
-        tenantId: actor.tenantId,
-        actorId: actor.actorId,
-        actorRole: actor.actorRole,
-        now: () => new Date().toISOString(),
-        rails: messagingFromEnv((k) => Deno.env.get(k)),
-      }, input);
-    });
-    return json({ ok: true, result }, 200);
+    // Exact-once: the key is claimed BEFORE the handler and the result stored
+    // after, all in the command's own transaction (see _shared/commands/
+    // idempotency.ts). A duplicate — a double-tap or an ambiguous retry —
+    // trips the primary key; we then return the committed result verbatim.
+    const idemKey = req.headers.get('idempotency-key');
+    let tenantForReplay = '';
+    try {
+      const result = await sql.begin(async (tx) => {
+        const q = asQ(tx);
+        const actor = await resolveActor(q, sub);
+        tenantForReplay = actor.tenantId;
+        if (idemKey) await claimIdempotencyKey(q, actor.tenantId, idemKey, name);
+        const r = await dispatch(name, {
+          db: q,
+          tenantId: actor.tenantId,
+          actorId: actor.actorId,
+          actorRole: actor.actorRole,
+          now: () => new Date().toISOString(),
+          rails: messagingFromEnv((k) => Deno.env.get(k)),
+        }, input);
+        if (idemKey) await storeIdempotentResult(q, actor.tenantId, idemKey, r ?? null);
+        return r;
+      });
+      return json({ ok: true, result }, 200);
+    } catch (e) {
+      if (idemKey && tenantForReplay && isUniqueViolation(e)) {
+        const replay = await sql.begin(async (tx) => readIdempotentReplay(asQ(tx), tenantForReplay, idemKey, name));
+        if (replay) return json({ ok: true, result: replay.result, replayed: true }, 200);
+      }
+      throw e;
+    }
   } catch (e) {
     if (e instanceof CommandError) return json({ error: e.message, code: e.code }, statusFor(e.code));
     console.error(`commands/${name} failed:`, e);

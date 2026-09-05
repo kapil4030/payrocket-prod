@@ -85,6 +85,18 @@ export async function toDomainEvent(db: Q, tenantId: string, row: OutboxRow): Pr
       };
     }
 
+    case 'payment.failed': {
+      // Detector-free: the rail webhook precomputed everything (rail-events.ts).
+      const invoiceId = str(p.invoiceId);
+      const customerId = str(p.customerId);
+      if (!invoiceId || !customerId) return null;
+      return {
+        type: 'payment.failed', at, invoiceId, customerId,
+        amount: (num(p.amountCents) ?? 0) / 100,
+        reason: str(p.reason) ?? 'payment failed',
+      };
+    }
+
     case 'invoice.overdue': {
       // The detector precomputes everything the escalation policy paces on.
       const invoiceId = str(p.invoiceId);

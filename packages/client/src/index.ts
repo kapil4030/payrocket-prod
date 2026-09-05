@@ -35,6 +35,14 @@ export type {
   ChecklistItem, UpdateJobDetailsInput, TightenTrustInput, TrustDialRow,
 } from '../../../supabase/functions/_shared/commands/contracts.ts';
 
+/** A fresh idempotency key: crypto.randomUUID where the runtime has it
+ * (browsers, Node 18+, modern Hermes), a time+random fallback elsewhere. */
+function newIdempotencyKey(): string {
+  const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  if (c?.randomUUID) return c.randomUUID();
+  return `ik-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
 /** A command refusal (4xx) or transport failure, with everything the UI needs to react. */
 export class FieldOSError extends Error {
   /** CommandError code (`forbidden`, `lead_only`, `not_found`, …) or a transport code (`http_500`, `bad_response`). */
@@ -77,16 +85,31 @@ export class FieldOSClient {
   // ------------------------------------------------------------- commands
 
   /** POST one command through the door. Resolves to the command's typed result; throws FieldOSError on refusal. */
+  private postCommand(name: string, input: unknown, idemKey: string): Promise<Response> {
+    return this.doFetch(`${this.base}/functions/v1/commands/${name}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${this.token}`, 'idempotency-key': idemKey },
+      body: JSON.stringify(input ?? {}),
+    });
+  }
+
   async command<N extends CommandName>(name: N, input: CommandInput<N>): Promise<CommandResult<N>> {
+    // One key per logical command, reused across retries: the server claims it
+    // inside the command's transaction (migration 0007), so a retry after an
+    // ambiguous network failure replays the committed result instead of
+    // executing twice. Double-taps collapse the same way.
+    const idemKey = newIdempotencyKey();
     let res: Response;
     try {
-      res = await this.doFetch(`${this.base}/functions/v1/commands/${name}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${this.token}` },
-        body: JSON.stringify(input ?? {}),
-      });
+      res = await this.postCommand(name, input, idemKey);
     } catch (e) {
-      throw new FieldOSError('network', 0, e instanceof Error ? e.message : 'network error');
+      // The request may have committed before the transport died — retry once
+      // with the SAME key; the server makes it exact-once either way.
+      try {
+        res = await this.postCommand(name, input, idemKey);
+      } catch {
+        throw new FieldOSError('network', 0, e instanceof Error ? e.message : 'network error');
+      }
     }
     let body: unknown;
     try {

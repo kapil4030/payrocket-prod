@@ -75,7 +75,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
         break;
       }
       case 'payment_failed': {
-        await sql`update payment set status = 'failed' where rail = 'stripe' and rail_ref = ${intent.railRef} and status <> 'succeeded'`;
+        // State flip + payment.failed outbox emit together (rail-events.ts):
+        // the agent tells the customer and the owner; nothing fails silently.
+        await sql.begin(async (tx) => markPaymentFailed(asQ(tx), 'stripe', intent.railRef, intent.reason ?? 'payment failed'));
         break;
       }
       case 'transfer_paid': {

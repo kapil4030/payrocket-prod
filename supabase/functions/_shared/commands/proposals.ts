@@ -5,9 +5,10 @@
 // byte-identical code, and an action kind with no rail yet refuses loudly
 // (unsupported_action) instead of pretending.
 
-import type { AgentAction } from '@field-os/agent';
+import type { AgentAction, Proposal } from '@field-os/agent';
+import { newId } from '@field-os/types';
 
-import type { CommandCtx } from './context.ts';
+import type { CommandCtx, Q } from './context.ts';
 import { CommandError, logActivity, requireRole } from './context.ts';
 import { assignTechnician } from './jobs.ts';
 import { convertLead } from './leads.ts';
@@ -113,6 +114,42 @@ export async function executeAction(ctx: CommandCtx, action: AgentAction): Promi
       throw new CommandError('unsupported_action', `no rail for ${action.kind} yet`);
     default:
       throw new CommandError('unsupported_action', 'unknown action kind');
+  }
+}
+
+/**
+ * An auto action failed at execution (a rail refused, a row was gone). The
+ * failure must be LOUD: the proposal is stamped failed AND a pending
+ * notify_owner proposal lands in the approval queue, so a person decides the
+ * retry — the assistant never retries a failed side effect blindly.
+ */
+export async function recordProposalFailure(
+  db: Q,
+  tenantId: string,
+  p: Pick<Proposal, 'event' | 'action'> & { id: string },
+  message: string,
+): Promise<void> {
+  await db.query(`update proposal set status = 'failed' where tenant_id = $1 and id = $2`, [tenantId, p.id]);
+  const notice: AgentAction = {
+    kind: 'notify_owner',
+    title: 'An automated action failed — needs a look',
+    body: `${describeFailure(p.action)} The attempt failed: ${message}. Nothing was done; handle it your way, or dismiss this.`,
+  };
+  await db.query(
+    `insert into proposal (id, tenant_id, event, action, trust, rationale, status)
+     values ($1, $2, $3, $4, 'human', $5, 'pending')`,
+    [newId(), tenantId, JSON.stringify(p.event), JSON.stringify(notice),
+     'The action ran at auto trust and the partner side failed — a person decides whether and how to retry.'],
+  );
+}
+
+function describeFailure(a: AgentAction): string {
+  switch (a.kind) {
+    case 'send_share_link': return `The assistant tried to text the ${a.shareKind === 'estimate' ? 'quote' : 'invoice'} link to ${a.phone}.`;
+    case 'send_reminder': return `The assistant tried to send a payment reminder by ${a.channel} for invoice ${a.invoiceId}.`;
+    case 'assign_job': return `The assistant tried to assign ${a.technicianName ?? 'a tech'} to a job.`;
+    case 'draft_invoice': return 'The assistant tried to draft an invoice for a finished job.';
+    default: return `The assistant tried to run "${a.kind}" automatically.`;
   }
 }
 

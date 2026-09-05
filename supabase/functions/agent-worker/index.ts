@@ -13,7 +13,7 @@ import { sql } from '../_shared/db.ts';
 import { json } from '../_shared/http.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import { toDomainEvent } from '../_shared/domain-events.ts';
-import { entityOf, executeAction } from '../_shared/commands/proposals.ts';
+import { entityOf, executeAction, recordProposalFailure } from '../_shared/commands/proposals.ts';
 import { suggestTechnicianFor } from '../_shared/scheduler-ctx.ts';
 import type { CommandCtx } from '../_shared/commands/context.ts';
 import type { OutboxRow } from '../_shared/domain-events.ts';
@@ -100,8 +100,11 @@ async function drainOne(tx: Tx, row: OutboxRow, rails: Messaging): Promise<numbe
             insert into activity_log (id, tenant_id, actor_id, actor_role, action, entity_type, entity_id, description, proposal_id)
             values (${newId()}, ${tenantId}, ${actor.id}, 'system', 'agent_acted', ${ent.type}, ${ent.id}, ${summary + ' — ' + p.rationale}, ${stored.id})`;
         });
-      } catch {
-        await tx`update proposal set status = 'failed' where id = ${stored.id}`;
+      } catch (err) {
+        // Loud failure: stamp failed + queue a pending heads-up for a person
+        // (commands/proposals.ts). Rail and partner errors never pass silently.
+        const msg = err instanceof Error ? err.message : String(err);
+        await recordProposalFailure(asQ(tx), tenantId, { id: stored.id, event: p.event, action: p.action }, msg);
       }
     }
   }

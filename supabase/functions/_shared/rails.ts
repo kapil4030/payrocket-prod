@@ -56,7 +56,7 @@ export function paymentReceivedPlan(
 /** The subset of Stripe events this webhook acts on, normalized to an intent. */
 export type StripeIntent =
   | { kind: 'payment_succeeded'; railRef: string; amountCents: number; feeCents: number }
-  | { kind: 'payment_failed'; railRef: string }
+  | { kind: 'payment_failed'; railRef: string; reason?: string }
   | { kind: 'transfer_paid'; railRef: string }
   | { kind: 'transfer_failed'; railRef: string }
   | { kind: 'ignored'; type: string };
@@ -79,7 +79,10 @@ export function classifyStripeEvent(event: {
       return { kind: 'payment_succeeded', railRef: String(obj.id ?? ''), amountCents, feeCents };
     }
     case 'payment_intent.payment_failed':
-      return { kind: 'payment_failed', railRef: String(obj.id ?? '') };
+      return {
+        kind: 'payment_failed', railRef: String(obj.id ?? ''),
+        reason: String((obj.last_payment_error as { message?: string } | undefined)?.message ?? 'payment failed'),
+      };
     case 'transfer.paid':
       return { kind: 'transfer_paid', railRef: String(obj.id ?? '') };
     case 'transfer.failed':

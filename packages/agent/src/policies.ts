@@ -113,6 +113,19 @@ export const inboundTriage: Policy = (e, ctx) => {
     'Intent unclear — drafted, not sent.', ctx);
 };
 
+/** A payment attempt failed on the rail (card declined, bank refused). The
+ * customer usually doesn't realize; the money is still owed. Draft a gentle
+ * SMS with a fresh pay link — a person approves the wording before it goes,
+ * because a money-failed message to a customer is never routine. */
+export const paymentFailed: Policy = (e, ctx) => {
+  if (e.type !== 'payment.failed') return null;
+  return propose(e, {
+    kind: 'send_reminder', invoiceId: e.invoiceId, channel: 'sms',
+    text: `Hi — your payment of ${money(e.amount)} didn't go through (${e.reason}), and you were not charged. You can retry any time.`,
+  }, 'draft',
+    `A ${money(e.amount)} payment attempt failed: ${e.reason}. The customer likely doesn't know — drafted a retry text with a fresh pay link for your approval.`, ctx);
+};
+
 /** Negative cash-flow projection → explain it, don't just show a number. */
 export const cashflowExplainer: Policy = (e, ctx) => {
   if (e.type !== 'cashflow.negative') return null;
@@ -209,6 +222,7 @@ export const shareLinkTexter: Policy = (e, ctx) => {
 };
 
 export const DEFAULT_POLICIES: Policy[] = [invoiceOnCompletion, autoAssign, reminderEscalation, inboundTriage, cashflowExplainer, atRiskUpdate,
+  paymentFailed,
   leadCreated,
   quoteDrafter,
   estimateApproved,
