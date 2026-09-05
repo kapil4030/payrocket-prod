@@ -27,6 +27,7 @@ import type { CreateUserInput, StaffRow } from './users.ts';
 import type { AcceptResult, InviteResult } from '../invites.ts';
 import type { ShareKind, ShareLink } from '../share.ts';
 import type { ApplyPlanInput, ApplyPlanResult, PlanWeekInput, PlanWeekResult, PlannedMove } from './schedule.ts';
+import type { SeedExamplesResult } from './seed.ts';
 
 export type {
   LineItemIn,
@@ -51,6 +52,7 @@ export type {
   PriceBookItemRow, SavePriceBookItemInput,
   BusinessPulse,
   JobCostingResult, ExportJournalInput, ExportJournalResult,
+  SeedExamplesResult,
 };
 
 /** A calendar slot as the job commands take it. */
@@ -67,6 +69,7 @@ export interface SlotIn {
  */
 export interface CommandContracts {
   'me.get': { input: Record<string, never>; result: MeResult };
+  'tenant.seedExamples': { input: Record<string, never>; result: SeedExamplesResult };
   'user.create': { input: CreateUserInput; result: StaffRow };
 
   'customer.create': { input: CreateCustomerInput; result: CustomerRow };
@@ -121,7 +124,7 @@ export type CommandName = keyof CommandContracts;
 /** Every command name, as data — the compiler holds this equal to the map's
  * keys, and commands-platform.test.ts holds it equal to the registry's. */
 export const COMMAND_NAMES = [
-  'me.get', 'user.create',
+  'me.get', 'user.create', 'tenant.seedExamples',
   'customer.create', 'customer.update',
   'lead.create', 'lead.convert', 'lead.archive',
   'estimate.create', 'estimate.update', 'estimate.send', 'estimate.approve', 'estimate.decline',

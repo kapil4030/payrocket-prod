@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import React from 'react';
+import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 
 import { useSelect } from '@/lib/data';
@@ -26,9 +26,11 @@ export default function HomeScreen() {
   const board = useSelect<BoardRow>('job_with_assignees', 'select=*&order=date.asc.nullsfirst');
   // Getting-started signals (one cheap existence probe each).
   const anyTeam = useSelect<{ id: string }>('app_user', 'select=id&role=neq.owner&limit=1');
+  const anyCustomer = useSelect<{ id: string }>('customer', 'select=id&limit=1');
   const anyLead = useSelect<{ id: string }>('lead', 'select=id&limit=1');
   const anyQuote = useSelect<{ id: string }>('estimate', 'select=id&limit=1');
   const anyInvoice = useSelect<{ id: string }>('invoice', 'select=id&limit=1');
+  const [seeding, setSeeding] = useState(false);
   const today = new Date().toISOString().slice(0, 10);
   const myJobs = board.rows.filter(
     (j) =>
@@ -40,6 +42,21 @@ export default function HomeScreen() {
   async function signOut() {
     await store.signOut();
     router.replace('/sign-in');
+  }
+
+  // First-run: a blank shop can load a worked example instead of staring at
+  // empty screens. Server-side guard (tenant.seedExamples) refuses once any
+  // real customer exists, so this can never pollute a live book.
+  async function addExamples() {
+    setSeeding(true);
+    try {
+      await store.client().command('tenant.seedExamples', {});
+      anyCustomer.refresh(); anyLead.refresh(); inbox.refresh(); board.refresh();
+    } catch {
+      // refused (already has data) or offline — either way the card just stays.
+    } finally {
+      setSeeding(false);
+    }
   }
 
   return (
@@ -55,6 +72,18 @@ export default function HomeScreen() {
           ) : (
             myJobs.map((job) => <JobCard key={job.id} job={job} onPress={() => router.push(`/job/${job.id}`)} />)
           )}
+        </>
+      )}
+
+      {a?.role === 'owner' && !anyCustomer.loading && anyCustomer.rows.length === 0 && (
+        <>
+          <SectionLabel>New here?</SectionLabel>
+          <Card>
+            <Text style={styles.seedText}>
+              Load a worked example: 3 customers, a starter price book, a lead the assistant will draft a quote for, and tomorrow's first job. Poke around, then delete or build on it.
+            </Text>
+            <Button label={seeding ? 'Adding…' : 'Add example data'} onPress={addExamples} disabled={seeding} />
+          </Card>
         </>
       )}
 
@@ -132,6 +161,12 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  seedText: {
+    fontSize: FontSizes.sm,
+    color: Colors.slate,
+    marginBottom: Spacing.md,
+    lineHeight: 19,
+  },
   screen: { padding: Spacing.lg },
   hello: { fontSize: FontSizes.xxl, fontWeight: '900', color: Colors.ink },
   meta: { fontSize: FontSizes.sm, color: Colors.slate, marginTop: 2, marginBottom: Spacing.sm },

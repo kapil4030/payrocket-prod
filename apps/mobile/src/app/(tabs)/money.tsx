@@ -100,6 +100,14 @@ export default function MoneyScreen() {
                 tone={pulse.jobs.uninvoicedCents > 0 ? 'warning' : undefined}
               />
             </View>
+            <View style={[styles.pulseRow, { marginTop: Spacing.md }]}>
+              <PulseStat label="Booked ahead" value={fmtCents(pulse.jobs.bookedNext28dCents)} sub="on the calendar · next 28d" />
+              <PulseStat
+                label="Ran itself"
+                value={pulse.automation.agentSharePct30d === null ? '—' : `${pulse.automation.agentSharePct30d}%`}
+                sub={`of ${pulse.automation.actions30d} action${pulse.automation.actions30d === 1 ? '' : 's'}`}
+              />
+            </View>
             {pulse.payments.failed30d > 0 && (
               <Text style={styles.pulseWarn}>{pulse.payments.failed30d} payment attempt{pulse.payments.failed30d === 1 ? '' : 's'} failed this month — retry texts are drafted in Assistant.</Text>
             )}

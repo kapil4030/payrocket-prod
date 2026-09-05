@@ -8,6 +8,13 @@ Sonnet (Mac): don't edit source/tests/migrations here — append requests below 
 (none)
 
 ## Done
+- 2026-09-05 · Next-10 batch, prod side (Fable): Business Pulse grew the forward book
+  (bookedNext28dCents — line-item value on the calendar, next 28 days) and an automation share
+  (agentSharePct30d — % of activity-trail actions with actor_role 'system'; null when no trail),
+  both on the Money pulse card. New tenant.seedExamples command (owner-only, refuses once any
+  customer exists): 3 customers, 6-item starter price book, a lead whose outbox event makes the
+  agent draft a quote, and tomorrow's first job — offered on a blank shop's Home ("New here?").
+  Suites: supabase 175, agent 15, ledger 15, app smoke 40.
 - 2026-09-05 · Jobber gap closers (Fable): migration 0008 + customers can request quote changes
   from their link (note relayed verbatim, quote unlocks, re-send works), job costing (ledger-pure
   jobProfit; owner-set tech hourly costs on Team; "What this job made" card), QBO journal export

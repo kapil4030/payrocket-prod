@@ -109,8 +109,9 @@ const commands = {
   'metrics.pulse': () => ({
     at: new Date().toISOString(),
     customers: { total: 42, new30d: 5, active90d: 18, repeatPct: 61 },
-    jobs: { booked30d: 31, completed30d: 27, scheduledNext7d: 9, uninvoicedCount: 2, uninvoicedCents: 84500 },
+    jobs: { booked30d: 31, completed30d: 27, scheduledNext7d: 9, uninvoicedCount: 2, uninvoicedCents: 84500, bookedNext28dCents: 1892000 },
     payments: { collected30dCents: 1264500, outstandingCents: 218000, overdueCount: 3, overdueCents: 96500, failed30d: 1 },
+    automation: { actions30d: 120, agentSharePct30d: 34 },
   }),
   'pricebook.save': (i) => {
     const existing = i.id && state.price_book_item.find((x) => x.id === i.id);
@@ -310,6 +311,8 @@ async function run() {
   await expectText(page, 'Business pulse', 'the pulse renders on Money');
   await expectText(page, 'Export for your accountant', 'the books can leave the building (QBO CSV)');
   await expectText(page, '$12,645.00', 'pulse: collected 30d from the server');
+  await expectText(page, '$18,920.00', 'pulse: forward book (next 28d) from the server');
+  await expectText(page, 'Ran itself', 'pulse: automation share renders');
   await expectText(page, 'payment attempt failed', 'pulse: failed payments surface, never silent');
   await expectText(page, 'Owed to you', 'Money leads with the real books');
   await expectText(page, '$315.00', 'Money lists the invoice with server cents');

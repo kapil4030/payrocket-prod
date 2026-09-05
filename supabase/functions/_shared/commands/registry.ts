@@ -20,12 +20,14 @@ import { requireRole } from './context.ts';
 import { getMe } from './me.ts';
 import { createUser, setUserRate } from './users.ts';
 import { applyPlan, planWeekCommand } from './schedule.ts';
+import { seedExamples } from './seed.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Handler = (ctx: CommandCtx, input: any) => Promise<unknown>;
 
 export const COMMANDS: Record<string, Handler> = {
   'me.get': (ctx) => getMe(ctx),
+  'tenant.seedExamples': (ctx) => seedExamples(ctx),
   'user.create': (ctx, i) => createUser(ctx, i),
 
   'customer.create': (ctx, i) => createCustomer(ctx, i),

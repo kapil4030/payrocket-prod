@@ -31,6 +31,14 @@ export interface BusinessPulse {
     /** finished but never invoiced — money sitting on the table */
     uninvoicedCount: number;
     uninvoicedCents: number;
+    /** line-item value of jobs on the calendar over the next 28 days — the forward book */
+    bookedNext28dCents: number;
+  };
+  automation: {
+    /** everything logged to the activity trail in the last 30 days */
+    actions30d: number;
+    /** share of those the agent did itself (actor_role = 'system'); null when nothing happened */
+    agentSharePct30d: number | null;
   };
   payments: {
     collected30dCents: number;
@@ -55,7 +63,7 @@ export async function computeBusinessPulse(db: Q, tenantId: string, nowIso: stri
        (select count(*) from (select customer_id from job where tenant_id = $1 group by customer_id having count(*) >= 2) t)::int as repeaters`,
   );
 
-  const jobs = await one<{ booked30d: number; completed30d: number; next7d: number; uninv_n: number; uninv_cents: string | number }>(
+  const jobs = await one<{ booked30d: number; completed30d: number; next7d: number; uninv_n: number; uninv_cents: string | number; booked_ahead_cents: string | number }>(
     `select
        (select count(*) from activity_log where tenant_id = $1 and action = 'job_created' and created_at > $2::timestamptz - interval '30 days')::int as "booked30d",
        (select count(*) from activity_log where tenant_id = $1 and action = 'job_completed' and created_at > $2::timestamptz - interval '30 days')::int as "completed30d",
@@ -66,7 +74,18 @@ export async function computeBusinessPulse(db: Q, tenantId: string, nowIso: stri
        (select coalesce(sum((li ->> 'qty')::int * (li ->> 'unit_cents')::int), 0)
           from job j, jsonb_array_elements(j.line_items) li
           where j.tenant_id = $1 and j.status = 'completed'
-          and not exists (select 1 from invoice i where i.tenant_id = $1 and i.job_id = j.id and i.status <> 'void')) as uninv_cents`,
+          and not exists (select 1 from invoice i where i.tenant_id = $1 and i.job_id = j.id and i.status <> 'void')) as uninv_cents,
+       (select coalesce(sum((li ->> 'qty')::int * (li ->> 'unit_cents')::int), 0)
+          from job j, jsonb_array_elements(j.line_items) li
+          where j.tenant_id = $1 and j.status in ('scheduled', 'en_route', 'in_progress')
+          and j.date >= ($2::timestamptz)::date and j.date < ($2::timestamptz)::date + 28) as booked_ahead_cents`,
+  );
+
+  const auto = await one<{ actions: number; agent_actions: number }>(
+    `select
+       (select count(*) from activity_log where tenant_id = $1 and created_at > $2::timestamptz - interval '30 days')::int as actions,
+       (select count(*) from activity_log where tenant_id = $1 and actor_role = 'system'
+          and created_at > $2::timestamptz - interval '30 days')::int as agent_actions`,
   );
 
   const pay = await one<{ collected: string | number; outstanding: string | number; overdue_n: number; overdue_cents: string | number; failed30d: number }>(
@@ -96,6 +115,11 @@ export async function computeBusinessPulse(db: Q, tenantId: string, nowIso: stri
       scheduledNext7d: jobs.next7d,
       uninvoicedCount: jobs.uninv_n,
       uninvoicedCents: Number(jobs.uninv_cents),
+      bookedNext28dCents: Number(jobs.booked_ahead_cents),
+    },
+    automation: {
+      actions30d: auto.actions,
+      agentSharePct30d: auto.actions === 0 ? null : Math.round((auto.agent_actions / auto.actions) * 100),
     },
     payments: {
       collected30dCents: Number(pay.collected),

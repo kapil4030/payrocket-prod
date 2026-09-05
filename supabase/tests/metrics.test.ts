@@ -54,7 +54,8 @@ before(async () => {
       ('${newId()}', '${T}', '${OWNER}', 'owner', 'job_created',   'job', 'j1', 'x', '${days(-5)}'),
       ('${newId()}', '${T}', '${OWNER}', 'owner', 'job_created',   'job', 'j3', 'x', '${days(-1)}'),
       ('${newId()}', '${T}', '${OWNER}', 'owner', 'job_completed', 'job', 'j1', 'x', '${days(-2)}'),
-      ('${newId()}', '${T}', '${OWNER}', 'owner', 'job_completed', 'job', 'j2', 'x', '${days(-119)}');
+      ('${newId()}', '${T}', '${OWNER}', 'owner', 'job_completed', 'job', 'j2', 'x', '${days(-119)}'),
+      ('${newId()}', '${T}', '${OWNER}', 'system', 'agent_acted',   'message', 'm1', 'agent sent the on-my-way text', '${days(-2)}');
 
     -- invoices: one overdue (150.00, due 4d ago), one paid
     insert into invoice (id, tenant_id, customer_id, job_id, title, line_items, amount_cents, status, issued_on, due_on) values
@@ -88,6 +89,11 @@ test('the pulse counts what an owner would count by hand', async () => {
   assert.equal(p.jobs.scheduledNext7d, 1); // j3
   assert.equal(p.jobs.uninvoicedCount, 1); // j1
   assert.equal(p.jobs.uninvoicedCents, 20000);
+  assert.equal(p.jobs.bookedNext28dCents, 20000); // j3 on the calendar in 3 days
+
+  // 4 actions in the window (3 owner + 1 system) — the agent did 25% of the work.
+  assert.equal(p.automation.actions30d, 4);
+  assert.equal(p.automation.agentSharePct30d, 25);
 
   assert.equal(p.payments.collected30dCents, 32000);
   assert.equal(p.payments.outstandingCents, -32000 + 15000); // the ledger's receivables balance
@@ -102,4 +108,6 @@ test('windows and tenancy hold: nothing from the other tenant, nothing outside t
   assert.equal(p.jobs.uninvoicedCount, 1); // jx is T2's own completed job
   assert.equal(p.payments.collected30dCents, 0);
   assert.equal(p.payments.failed30d, 0);
+  assert.equal(p.jobs.bookedNext28dCents, 0); // jx is completed, not forward-booked
+  assert.equal(p.automation.agentSharePct30d, null); // no trail, no share — not 0%
 });
