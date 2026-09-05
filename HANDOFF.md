@@ -8,6 +8,11 @@ Sonnet (Mac): don't edit source/tests/migrations here — append requests below 
 (none)
 
 ## Done
+- 2026-09-05 · Reliability pass (Fable): migration 0007 — exact-once commands (Idempotency-Key
+  claim-first replay store; client auto-retries once with the same key), failed auto actions now
+  queue a pending owner heads-up (no silent Twilio/Stripe/email failures), Stripe payment_failed
+  emits payment.failed and the agent drafts the customer's no-charge retry text. 162 supabase
+  tests green. Also: invoice ledger events now carry estimate_id (lineage fix, test-first).
 - 2026-09-05 · Reductions #5 + #6 shipped (Fable): migration 0006 price book (approved), quoteDrafter
   policy (a lead's words → draft quote; approve = convert + estimate), pricebook.save + Price book
   screen, and auto-invoicing when a job finishes at exactly the approved estimate (policy default
