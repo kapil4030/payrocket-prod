@@ -11,7 +11,7 @@ import { toDomainEvent } from '../functions/_shared/domain-events.ts';
 import type { OutboxRow } from '../functions/_shared/domain-events.ts';
 import type { Q } from '../functions/_shared/commands/context.ts';
 
-const FILES = ['migrations/0001_init.sql', 'migrations/0002_operations_spine.sql', 'migrations/0003_auth_and_views.sql', 'migrations/0004_postgrest_reads.sql', 'migrations/0005_messaging_and_routing.sql', 'migrations/0006_price_book.sql', 'seed.sql'];
+const FILES = ['migrations/0001_init.sql', 'migrations/0002_operations_spine.sql', 'migrations/0003_auth_and_views.sql', 'migrations/0004_postgrest_reads.sql', 'migrations/0005_messaging_and_routing.sql', 'migrations/0006_price_book.sql', 'migrations/0007_reliability.sql', 'seed.sql'];
 
 let db: PGlite;
 before(async () => {

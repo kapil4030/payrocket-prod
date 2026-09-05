@@ -17,7 +17,7 @@ import { handleWebLead } from '../functions/_shared/lead-intake.ts';
 import { toDomainEvent } from '../functions/_shared/domain-events.ts';
 import type { OutboxRow } from '../functions/_shared/domain-events.ts';
 
-const M = ['0001_init.sql', '0002_operations_spine.sql', '0003_auth_and_views.sql', '0004_postgrest_reads.sql', '0005_messaging_and_routing.sql', '0006_price_book.sql']
+const M = ['0001_init.sql', '0002_operations_spine.sql', '0003_auth_and_views.sql', '0004_postgrest_reads.sql', '0005_messaging_and_routing.sql', '0006_price_book.sql', '0007_reliability.sql']
   .map((f) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
 
 const T = newId();
