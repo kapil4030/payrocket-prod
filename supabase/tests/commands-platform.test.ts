@@ -19,7 +19,7 @@ import { COMMAND_NAMES } from '../functions/_shared/commands/contracts.ts';
 import { updateSettings } from '../functions/_shared/commands/settings.ts';
 import { assignCrew, clockIn, clockOut, createCrew, deactivateCrew, updateCrew } from '../functions/_shared/commands/jobs.ts';
 
-const M = ['0001_init.sql', '0002_operations_spine.sql', '0003_auth_and_views.sql', '0005_messaging_and_routing.sql', '0006_price_book.sql', '0007_reliability.sql']
+const M = ['0001_init.sql', '0002_operations_spine.sql', '0003_auth_and_views.sql', '0005_messaging_and_routing.sql', '0006_price_book.sql', '0007_reliability.sql', '0008_customer_voice_and_costing.sql']
   .map((f) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
 
 const T = newId();
