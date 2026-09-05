@@ -20,8 +20,8 @@ brand swappable in one block). 169 automated checks; browser smoke 18/18.
 2. `supabase link --project-ref <ref>` then `supabase db push` — applies
    0001–0007. (Do NOT run seed.sql in prod.)
 3. Set function secrets: `supabase secrets set SUPABASE_DB_URL=... SUPABASE_JWT_SECRET=...
-   FIELD_OS_RAILS=mock` (Twilio vars come later).
-4. Deploy functions: `supabase functions deploy commands agent-worker detectors share inbound-sms inbound-voice inbound-email lead-intake`
+   FIELD_OS_RAILS=mock FIELD_OS_OPS_SECRET=<random>` (Twilio vars come later).
+4. Deploy functions: `supabase functions deploy commands agent-worker detectors share inbound-sms inbound-voice inbound-email lead-intake ops`
    (`ledger-post` too; `stripe-webhook` stays undeployed — money is parked).
 5. Schedule the workers (SQL editor, pg_cron):
    `select cron.schedule('agent-worker', '* * * * *', $$select net.http_post('<url>/functions/v1/agent-worker', '{}'::jsonb)$$);`
@@ -73,6 +73,21 @@ DNS plan (any registrar; Cloudflare recommended for the proxy + free TLS):
    fill its env placeholders with the prod URL/key first).
 3. TestFlight internal testing immediately; store review when ready.
    The web app at `app.<domain>` is the zero-review fallback from day one.
+
+## 4b · Observability (once hosted)
+
+- Point an uptime checker (UptimeRobot/BetterStack free tier) at
+  `GET /functions/v1/ops` with the `FIELD_OS_OPS_SECRET` bearer header. It
+  returns 200 ok / 503 degraded with named problems (stuck outbox drain,
+  failed-automation burst), so one check covers "down" AND "sick".
+- Supabase dashboard gives function logs/invocations and DB metrics for free.
+- **[K]** Sentry project (or Supabase log drains) for stack traces; DSN goes
+  in function secrets + the app config.
+- **[K]** Product analytics account — recommendation: PostHog (free tier,
+  autocapture, session replay, RN + web); Mixpanel works through the same
+  adapter if preferred. Until then, activity_log/domain_event_outbox already
+  record every product event first-party (docs/12 §4 metrics derive from
+  them with zero vendor).
 
 ## 5 · Before the first real customer
 
