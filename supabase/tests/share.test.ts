@@ -13,7 +13,7 @@ import { CommandError } from '../functions/_shared/commands/context.ts';
 import { createShareLink, decideShare, loadShare, renderSharePage } from '../functions/_shared/share.ts';
 import { signJwt } from '../functions/_shared/jwt.ts';
 
-const M = ['0001_init.sql', '0002_operations_spine.sql', '0003_auth_and_views.sql', '0004_postgrest_reads.sql', '0005_messaging_and_routing.sql']
+const M = ['0001_init.sql', '0002_operations_spine.sql', '0003_auth_and_views.sql', '0004_postgrest_reads.sql', '0005_messaging_and_routing.sql', '0006_price_book.sql']
   .map((f) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
 
 const T = newId();
