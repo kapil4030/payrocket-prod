@@ -54,6 +54,9 @@ const state = {
   invoice: [
     { id: 'inv-1', customer_id: 'cust-1', job_id: 'job-1', title: 'Igniter swap', status: 'draft', amount_cents: 31500, issued_on: null, due_on: null, line_items: [{ description: 'Igniter', qty: 1, unit_cents: 6500 }, { description: 'Labor', qty: 2, unit_cents: 12500 }] },
   ],
+  price_book_item: [
+    { id: 'pb-1', name: 'Water heater replacement (50 gal)', description: '', trade: 'plumbing', unit: 'each', unit_price_cents: 185000, active: true },
+  ],
   proposal: [
     { id: 'prop-1', trust: 'draft', status: 'pending', rationale: 'Job "Igniter swap" is complete with $315.00 of logged work and no invoice.', action: { kind: 'draft_invoice', jobId: 'job-1', amount: 315 }, created_at: '2026-09-02T02:00:00Z' },
   ],
@@ -102,6 +105,13 @@ const commands = {
     inv.issued_on = '2026-09-02';
     inv.due_on = '2026-09-16';
     return inv;
+  },
+  'pricebook.save': (i) => {
+    const existing = i.id && state.price_book_item.find((x) => x.id === i.id);
+    if (existing) return Object.assign(existing, { name: i.name, trade: i.trade ?? '', unit: i.unit ?? 'each', unit_price_cents: i.unitCents, active: i.active ?? true });
+    const row = { id: nid('pb'), name: i.name, description: i.description ?? '', trade: i.trade ?? '', unit: i.unit ?? 'each', unit_price_cents: i.unitCents, active: i.active ?? true };
+    state.price_book_item.push(row);
+    return row;
   },
   'proposal.approve': (i) => {
     const p = state.proposal.find((x) => x.id === i.proposalId);
@@ -306,6 +316,16 @@ async function run() {
   await expectText(page, 'Decision trail', 'approved proposal lands in the decision trail');
   await expectText(page, 'Assistant trust', 'the trust dial is on screen');
   await expectText(page, 'The dial only tightens', 'rule 7 is stated to the owner');
+
+  // 5b · Price book: the quote drafter's raw material is owner-editable.
+  await page.getByRole('button', { name: 'Price book' }).click();
+  await expectText(page, 'Water heater replacement (50 gal)', 'the priced work list renders');
+  await page.getByRole('button', { name: 'Add priced work' }).click();
+  await page.getByPlaceholder('Water heater replacement (50 gal)').fill('Drain cleaning');
+  await page.getByPlaceholder('1850').fill('245');
+  await page.getByRole('button', { name: 'Save to the book' }).click();
+  await expectText(page, 'Drain cleaning', 'saving adds the item to the book');
+  await page.goBack();
 
   // 6 · The technician's app: My Day, and no sales/money surfaces.
   const techCtx = await browser.newContext({ viewport: { width: 480, height: 900 } });

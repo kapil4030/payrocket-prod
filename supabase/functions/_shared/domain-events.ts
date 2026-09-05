@@ -30,9 +30,19 @@ export async function toDomainEvent(db: Q, tenantId: string, row: OutboxRow): Pr
 
   switch (row.type) {
     case 'lead.created': {
+      // Emit-time payload: leadId, source, trade, name. Enriched with the
+      // lead's own words (the quote drafter's raw material) at drain time.
       const leadId = str(p.leadId);
       if (!leadId) return null;
-      return { type: 'lead.created', at, leadId, source: str(p.source) ?? 'other', trade: str(p.trade) ?? '', name: str(p.name) ?? 'Unknown' };
+      const { rows } = await db.query<{ message: string; phone: string | null }>(
+        `select message, phone from lead where tenant_id = $1 and id = $2`,
+        [tenantId, leadId],
+      );
+      return {
+        type: 'lead.created', at, leadId,
+        source: str(p.source) ?? 'other', trade: str(p.trade) ?? '', name: str(p.name) ?? 'Unknown',
+        message: rows[0]?.message ?? '', phone: rows[0]?.phone ?? null,
+      };
     }
 
     case 'estimate.approved': {

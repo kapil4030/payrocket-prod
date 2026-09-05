@@ -48,10 +48,22 @@ async function drainOne(tx: Tx, row: OutboxRow, rails: Messaging): Promise<numbe
   const jobId = 'jobId' in event && typeof event.jobId === 'string' ? event.jobId : null;
   const suggestion = jobId ? await suggestTechnicianFor(asQ(tx), tenantId, jobId) : null;
 
+  // Same pre-resolve trick for the price book: policies want a sync lookup,
+  // so for lead events fetch the tenant's active items (trade-matched or
+  // any-trade) up front and hand them in closed over.
+  const book = event.type === 'lead.created'
+    ? ((await tx`
+        select id, name, unit, unit_price_cents, trade from price_book_item
+        where tenant_id = ${tenantId} and active and (trade = '' or trade = ${event.trade})
+        order by name`) as unknown as { id: string; name: string; unit: string; unit_price_cents: string | number; trade: string }[])
+        .map((r) => ({ id: r.id, name: r.name, unit: r.unit, unitCents: Number(r.unit_price_cents), trade: r.trade }))
+    : null;
+
   const ctx: PolicyContext = {
     now: new Date().toISOString(),
     trustOverrides: (tenant?.trust_overrides ?? {}) as PolicyContext['trustOverrides'],
     suggestTechnician: suggestion ? () => suggestion : undefined,
+    priceBook: book && book.length > 0 ? () => book : undefined,
     // Board/message lookups wire in as those services land; policies that
     // need them degrade to no proposal.
   };

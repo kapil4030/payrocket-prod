@@ -132,6 +132,39 @@ export const leadCreated: Policy = (e, ctx) => {
   }, 'auto', 'A new inbound request is time-critical and the notification is reversible — sent automatically.', ctx);
 };
 
+/** A new lead whose own words name price-book work → the quote drafts
+ * itself (docs/12 reduction #5: quote in <60s). Matching is deliberately
+ * transparent, not clever: an active item matches when at least two
+ * significant words of its name appear in the lead's message (one, for a
+ * single-word name). DRAFT trust — approving converts the lead to a customer
+ * and creates the draft quote in one transaction; a person always reviews
+ * the lines before anything is sent. No match → no proposal; a human quotes
+ * it like today. */
+export const quoteDrafter: Policy = (e, ctx) => {
+  if (e.type !== 'lead.created') return null;
+  const book = ctx.priceBook?.(e.trade) ?? [];
+  if (book.length === 0 || !e.message.trim()) return null;
+  const msg = e.message.toLowerCase();
+  const matches = book.filter((it) => {
+    const words = it.name.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
+    if (words.length === 0) return false;
+    const hits = words.filter((w) => msg.includes(w)).length;
+    return hits >= Math.min(2, words.length);
+  });
+  if (matches.length === 0) return null;
+  const top = matches.slice(0, 5);
+  const lineItems = top.map((m) => ({ description: m.name, qty: 1, unitCents: m.unitCents }));
+  const total = lineItems.reduce((s, li) => s + li.qty * li.unitCents, 0);
+  return propose(e, {
+    kind: 'draft_estimate',
+    leadId: e.leadId,
+    title: `${top[0].name} — ${e.name}`,
+    trade: e.trade || top[0].trade || 'general',
+    lineItems,
+  }, 'draft',
+    `${e.name}'s request matches the price book: ${top.map((m) => `${m.name} (${money(m.unitCents / 100)})`).join(', ')}. Approving converts the lead and creates this ${money(total / 100)} draft quote — review the lines, then send.`, ctx);
+};
+
 /** A customer approved a quote → the job exists; get it on the calendar while
  * the yes is hot. With a scheduling suggestion available it proposes the
  * assignment as a DRAFT (bigger than a routine calendar move); otherwise it
@@ -166,6 +199,7 @@ export const shareLinkTexter: Policy = (e, ctx) => {
 
 export const DEFAULT_POLICIES: Policy[] = [invoiceOnCompletion, autoAssign, reminderEscalation, inboundTriage, cashflowExplainer, atRiskUpdate,
   leadCreated,
+  quoteDrafter,
   estimateApproved,
   shareLinkTexter,
 ];

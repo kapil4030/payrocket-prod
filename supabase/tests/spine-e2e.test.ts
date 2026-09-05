@@ -110,7 +110,7 @@ test('the whole spine: text message → sent invoice, books balanced, agent info
 
   // ---- And the agent has something to say about each spine event.
   const proposals = decide(
-    { type: 'lead.created', at: NOW, leadId: lead.id, source: 'text', trade: 'HVAC', name: 'Derek Nguyen' },
+    { type: 'lead.created', at: NOW, leadId: lead.id, source: 'text', trade: 'HVAC', name: 'Derek Nguyen', message: 'AC is blowing warm air', phone: '+12065550123' },
     { now: NOW },
   );
   assert.equal(proposals[0].action.kind, 'notify_owner');

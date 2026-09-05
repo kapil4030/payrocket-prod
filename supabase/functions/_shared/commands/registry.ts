@@ -12,6 +12,7 @@ import { advanceJobStatus, assignCrew, assignTechnician, clockIn, clockOut, crea
 import { tightenTrust, updateSettings } from './settings.ts';
 import { createInvoice, createInvoiceFromJob, sendInvoice, voidInvoice } from './invoices.ts';
 import { approveProposal, dismissProposal } from './proposals.ts';
+import { savePriceBookItem } from './pricebook.ts';
 import { getMe } from './me.ts';
 import { createUser } from './users.ts';
 import { applyPlan, planWeekCommand } from './schedule.ts';
@@ -35,6 +36,8 @@ export const COMMANDS: Record<string, Handler> = {
   'estimate.send': (ctx, i) => sendEstimate(ctx, i?.estimateId),
   'estimate.approve': (ctx, i) => approveEstimate(ctx, i?.estimateId),
   'estimate.decline': (ctx, i) => declineEstimate(ctx, i?.estimateId),
+
+  'pricebook.save': (ctx, i) => savePriceBookItem(ctx, i),
 
   'crew.create': (ctx, i) => createCrew(ctx, i),
   'crew.update': (ctx, i) => updateCrew(ctx, i?.crewId, i?.patch ?? {}),

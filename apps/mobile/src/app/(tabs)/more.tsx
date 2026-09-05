@@ -36,6 +36,7 @@ const RANK = { auto: 0, draft: 1, human: 2 } as const;
 const DIAL_KINDS: { kind: string; label: string }[] = [
   { kind: 'assign_job', label: 'Putting a tech on a job' },
   { kind: 'draft_invoice', label: 'Drafting invoices' },
+  { kind: 'draft_estimate', label: 'Drafting quotes from new leads' },
   { kind: 'send_share_link', label: 'Texting customers their links' },
   { kind: 'send_reminder', label: 'Payment reminders' },
   { kind: 'reply_customer', label: 'Replying to customers' },
@@ -47,6 +48,7 @@ function describeAction(a: ProposalListRow['action']): string {
     case 'notify_owner': return String(a.title ?? 'Heads-up for the owner');
     case 'assign_job': return `Assign ${String(a.technicianName ?? 'a tech')} to a job`;
     case 'draft_invoice': return 'Draft the invoice for a finished job';
+    case 'draft_estimate': return `Draft a quote: ${String(a.title ?? 'from a new lead')}`;
     case 'send_share_link': return `Text the ${String(a.shareKind ?? 'document')} link to the customer`;
     case 'send_reminder': return `Send a payment reminder (${String(a.channel ?? 'email')})`;
     case 'reply_customer': return 'Reply to a customer message';
@@ -200,6 +202,7 @@ export default function MoreScreen() {
           <SectionLabel>Team</SectionLabel>
           <Card>
             <Button label="People & crews" variant="secondary" onPress={() => router.push('/team')} />
+            <Button label="Price book" variant="secondary" onPress={() => router.push('/pricebook')} />
             <Button label="Activity trail" variant="ghost" onPress={() => router.push('/activity')} />
           </Card>
         </>

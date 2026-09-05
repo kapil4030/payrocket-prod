@@ -6,7 +6,7 @@ import type { PolicyContext } from '../src/index.ts';
 const NOW = '2026-08-27T10:00:00';
 const ctx = (extra: Partial<PolicyContext> = {}): PolicyContext => ({ now: NOW, ...extra });
 
-test('job.completed without an invoice → draft invoice (never auto)', () => {
+test('job.completed without an invoice → draft invoice', () => {
   const ps = decide({ type: 'job.completed', at: NOW, jobId: 'j1', customerId: 'c1', technicianId: 't1', hasInvoice: false, amount: 340, title: 'Blower motor repair' }, ctx());
   assert.equal(ps.length, 1);
   assert.equal(ps[0].action.kind, 'draft_invoice');
@@ -108,4 +108,38 @@ test('a minted share link with a phone on file is texted automatically; without 
   // Invoice wording differs from quote wording.
   const [inv] = decide({ ...ev, shareKind: 'invoice' as const, title: 'Final invoice' }, ctx());
   if (inv.action.kind === 'send_share_link') assert.match(inv.action.text, /invoice "Final invoice"/);
+});
+
+const BOOK = [
+  { id: 'pb1', name: 'Water heater replacement (50 gal)', unit: 'each', unitCents: 185000, trade: 'plumbing' },
+  { id: 'pb2', name: 'Drain cleaning', unit: 'each', unitCents: 24500, trade: 'plumbing' },
+  { id: 'pb3', name: 'AC tune-up', unit: 'each', unitCents: 12900, trade: 'HVAC' },
+];
+
+test("quoteDrafter: a lead's own words assemble a draft quote from the price book", () => {
+  const ps = decide(
+    { type: 'lead.created', at: NOW, leadId: 'l1', source: 'text', trade: 'plumbing', name: 'Dana Fox', phone: '+15550100',
+      message: 'our water heater is leaking, probably needs replacement — also the shower drain is slow, maybe a cleaning?' },
+    ctx({ priceBook: () => BOOK.filter((b) => b.trade === 'plumbing') }),
+  );
+  const draft = ps.find((p) => p.action.kind === 'draft_estimate');
+  assert.ok(draft, 'expected a draft_estimate proposal');
+  assert.equal(draft.trust, 'draft');
+  if (draft.action.kind !== 'draft_estimate') throw new Error('unreachable');
+  assert.equal(draft.action.leadId, 'l1');
+  assert.equal(draft.action.lineItems.length, 2);
+  assert.equal(draft.action.lineItems.reduce((s, li) => s + li.qty * li.unitCents, 0), 209500);
+  assert.match(draft.rationale, /Water heater replacement/);
+  // The owner still hears about the lead itself — drafting adds, never replaces.
+  assert.ok(ps.some((p) => p.action.kind === 'notify_owner'));
+});
+
+test('quoteDrafter: no wordmatch, empty book, or empty message → no proposal (a human quotes it)', () => {
+  const lead = { type: 'lead.created' as const, at: NOW, leadId: 'l2', source: 'email' as const, trade: 'plumbing', name: 'Sam', phone: null };
+  const noMatch = decide({ ...lead, message: 'my fence blew over in the storm' }, ctx({ priceBook: () => BOOK }));
+  assert.ok(!noMatch.some((p) => p.action.kind === 'draft_estimate'));
+  const noBook = decide({ ...lead, message: 'water heater replacement please' }, ctx());
+  assert.ok(!noBook.some((p) => p.action.kind === 'draft_estimate'));
+  const noWords = decide({ ...lead, message: '' }, ctx({ priceBook: () => BOOK }));
+  assert.ok(!noWords.some((p) => p.action.kind === 'draft_estimate'));
 });

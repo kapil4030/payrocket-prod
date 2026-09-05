@@ -10,6 +10,7 @@ import type { AgentAction } from '@field-os/agent';
 import type { CommandCtx } from './context.ts';
 import { CommandError, logActivity, requireRole } from './context.ts';
 import { assignTechnician } from './jobs.ts';
+import { convertLead } from './leads.ts';
 import { createInvoiceFromJob } from './invoices.ts';
 import { createShareLink } from '../share.ts';
 
@@ -30,8 +31,9 @@ export function entityOf(action: AgentAction): { type: string; id: string } {
   switch (action.kind) {
     case 'assign_job':
     case 'draft_invoice':
-    case 'draft_estimate':
       return { type: 'job', id: action.jobId };
+    case 'draft_estimate':
+      return { type: 'lead', id: action.leadId };
     case 'send_reminder':
       return { type: 'invoice', id: action.invoiceId };
     case 'send_share_link':
@@ -99,8 +101,15 @@ export async function executeAction(ctx: CommandCtx, action: AgentAction): Promi
       else await rails.sendSms(to, body);
       return { summary: `Reminder sent by ${action.channel} to ${to} (${rails.mode})` };
     }
+    // Approving the drafted quote converts the lead and creates the draft
+    // estimate in this same transaction (leads.ts) — one tap, one commit.
+    case 'draft_estimate': {
+      const res = await convertLead(ctx, action.leadId, {
+        estimate: { title: action.title, trade: action.trade, lineItems: action.lineItems },
+      });
+      return { summary: `Lead converted; quote drafted: ${action.title} (${res.estimateId ?? 'no estimate'})` };
+    }
     case 'reply_customer':
-    case 'draft_estimate':
       throw new CommandError('unsupported_action', `no rail for ${action.kind} yet`);
     default:
       throw new CommandError('unsupported_action', 'unknown action kind');

@@ -21,17 +21,20 @@ export type DomainEvent =
   | { type: 'message.received'; at: string; threadId: string; customerId: string; text: string }
   | { type: 'cashflow.negative'; at: string; weekOf: string; projected: number; drivers: string[] }
   | { type: 'job.at_risk'; at: string; jobId: string; customerId: string; minutesLate: number }
-  | { type: 'lead.created'; at: string; leadId: string; source: string; trade: string; name: string }
+  | { type: 'lead.created'; at: string; leadId: string; source: string; trade: string; name: string; message: string; phone: string | null }
   | { type: 'estimate.approved'; at: string; estimateId: string; jobId: string; customerId: string; totalCents: number }
   | { type: 'share.created'; at: string; shareKind: 'estimate' | 'invoice'; entityId: string; code: string; title: string; totalCents: number; businessName: string; customerName: string; phone: string | null };
 
 export type TrustLevel = 'auto' | 'draft' | 'human';
 
+/** One active price-book row, as the quote drafter sees it. */
+export interface PriceBookHit { id: string; name: string; unit: string; unitCents: number; trade: string }
+
 /** What the agent proposes to do. Each kind maps to one app action the UI can execute. */
 export type AgentAction =
   | { kind: 'assign_job'; jobId: string; technicianId: string; technicianName?: string; reason: string }
   | { kind: 'draft_invoice'; jobId: string; amount: number }
-  | { kind: 'draft_estimate'; jobId: string; customerId: string }
+  | { kind: 'draft_estimate'; leadId: string; title: string; trade: string; lineItems: { description: string; qty: number; unitCents: number }[] }
   | { kind: 'send_reminder'; invoiceId: string; channel: 'sms' | 'email' | 'call'; text: string }
   | { kind: 'send_share_link'; shareKind: 'estimate' | 'invoice'; id: string; code: string; phone: string; text: string }
   | { kind: 'reply_customer'; threadId: string; text: string }
@@ -57,6 +60,8 @@ export interface PolicyContext {
   trustOverrides?: Partial<Record<AgentAction['kind'], TrustLevel>>;
   /** ranked technician suggestion for a job, if the scheduler has one */
   suggestTechnician?: (jobId: string) => { technicianId: string; technicianName?: string; reason: string } | null;
+  /** the tenant's active price book for a trade ('' matches any) — quote drafting raw material */
+  priceBook?: (trade: string) => PriceBookHit[];
   /** the next two real openings for a customer's reschedule, if the board can offer any */
   nextOpenings?: (customerId: string) => string[];
   /** is this customer flagged (complaint, dispute, VIP)? */

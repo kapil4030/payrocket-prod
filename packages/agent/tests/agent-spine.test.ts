@@ -7,7 +7,7 @@ const NOW = '2026-09-01T10:00:00';
 const ctx = (extra: Partial<PolicyContext> = {}): PolicyContext => ({ now: NOW, ...extra });
 
 test('lead.created → owner notified automatically, with a rationale', () => {
-  const ps = decide({ type: 'lead.created', at: NOW, leadId: 'l1', source: 'text', trade: 'HVAC', name: 'Derek Nguyen' }, ctx());
+  const ps = decide({ type: 'lead.created', at: NOW, leadId: 'l1', source: 'text', trade: 'HVAC', name: 'Derek Nguyen', message: '', phone: null }, ctx());
   assert.equal(ps.length, 1);
   assert.equal(ps[0].action.kind, 'notify_owner');
   assert.equal(ps[0].trust, 'auto');
@@ -34,7 +34,7 @@ test('estimate.approved with no candidate → a person decides', () => {
 
 test("the owner's dial can only tighten the new policies, never loosen them", () => {
   const tightened = decide(
-    { type: 'lead.created', at: NOW, leadId: 'l1', source: 'email', trade: '', name: 'X' },
+    { type: 'lead.created', at: NOW, leadId: 'l1', source: 'email', trade: '', name: 'X', message: '', phone: null },
     ctx({ trustOverrides: { notify_owner: 'human' } }),
   );
   assert.equal(tightened[0].trust, 'human'); // auto → human is allowed
