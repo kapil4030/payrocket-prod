@@ -7,6 +7,7 @@ import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useCommand, useSelect } from '@/lib/data';
+import { notify } from '@/lib/notice';
 import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 import { Badge, Button, Card, Empty, ErrorNote, SectionLabel } from '@/lib/ui';
@@ -48,6 +49,7 @@ export default function TeamScreen() {
     if (ok) {
       setPerson({ name: '', phone: '', role: 'technician' });
       setAdding(false);
+      notify(`${ok.name} is on the team and schedulable now — tap Invite on their row when they're ready to sign in.`);
     }
   }
 
@@ -65,6 +67,7 @@ export default function TeamScreen() {
       setMemberIds([]);
       setLeadId('');
       setBuilding(false);
+      notify(`${ok.name} created — the scheduler will keep this crew together.`);
     }
   }
 

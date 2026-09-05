@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useCommand, useSelect } from '@/lib/data';
+import { notify } from '@/lib/notice';
 import { fmtCents } from '@/lib/money';
 import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
@@ -25,6 +26,9 @@ interface InvRow {
 export default function InvoiceDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const invoices = useSelect<InvRow>('invoice', `id=eq.${id}`);
+  const customers = useSelect<{ id: string; name: string; phone: string }>(
+    'customer', `id=eq.${invoices.rows[0]?.customer_id ?? 'none'}&select=id,name,phone`,
+  );
   const cmd = useCommand();
   const router = useRouter();
   const session = useSession();
@@ -32,10 +36,28 @@ export default function InvoiceDetailScreen() {
   const canManage = session.actor?.role !== 'technician';
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [shareErr, setShareErr] = useState<string | null>(null);
+  const [confirmVoid, setConfirmVoid] = useState(false);
 
   const inv = invoices.rows[0];
+  const customer = customers.rows[0];
   if (invoices.loading && !inv) return <Loading label="Loading invoice…" />;
   if (!inv) return <Empty message={invoices.error ?? 'Invoice not found.'} />;
+
+  async function sendInvoice() {
+    const ok = await cmd.run('invoice.send', { invoiceId: inv.id });
+    if (!ok) return;
+    const first = customer?.name.split(' ')[0] ?? 'the customer';
+    notify(customer?.phone
+      ? `On the books — we texted ${first} their invoice link.`
+      : `On the books — ${first} has no phone on file; grab the link below to deliver it.`);
+  }
+
+  async function voidInvoice() {
+    if (!confirmVoid) { setConfirmVoid(true); return; }
+    const ok = await cmd.run('invoice.void', { invoiceId: inv.id });
+    setConfirmVoid(false);
+    if (ok) notify('Voided — the ledger reversed it; the original stays on the trail.');
+  }
 
   const tone = inv.status === 'paid' ? 'success' : inv.status === 'sent' ? 'warning' : inv.status === 'overdue' || inv.status === 'void' ? 'danger' : 'info';
 
@@ -72,10 +94,18 @@ export default function InvoiceDetailScreen() {
           <SectionLabel>Actions</SectionLabel>
           <Card>
             {inv.status === 'draft' && (
-              <Button label={cmd.busy ? 'Working…' : 'Send the invoice'} onPress={() => void cmd.run('invoice.send', { invoiceId: inv.id })} disabled={cmd.busy} />
+              <Button label={cmd.busy ? 'Working…' : 'Send the invoice'} onPress={() => void sendInvoice()} disabled={cmd.busy} />
             )}
             {(inv.status === 'draft' || inv.status === 'sent' || inv.status === 'overdue') && (
-              <Button label={cmd.busy ? 'Working…' : 'Void'} variant="danger" onPress={() => void cmd.run('invoice.void', { invoiceId: inv.id })} disabled={cmd.busy} />
+              <>
+                <Button
+                  label={cmd.busy ? 'Working…' : confirmVoid ? 'Tap again to void — this cannot be undone' : 'Void'}
+                  variant="danger"
+                  onPress={() => void voidInvoice()}
+                  disabled={cmd.busy}
+                />
+                {confirmVoid && <Button label="Keep the invoice" variant="ghost" onPress={() => setConfirmVoid(false)} />}
+              </>
             )}
             {(inv.status === 'sent' || inv.status === 'overdue') && (
               <Button
@@ -90,7 +120,9 @@ export default function InvoiceDetailScreen() {
             {shareErr ? <Text style={[styles.meta, { color: Colors.danger }]}>{shareErr}</Text> : null}
             {shareUrl && (
               <View style={{ marginTop: Spacing.sm }}>
-                <Text style={styles.meta}>Text this to the customer — they can see the invoice any time:</Text>
+                <Text style={styles.meta}>
+                  {customer?.phone ? 'Already texted when you sent it — here it is again if you need it:' : 'Text this to the customer — they can see the invoice any time:'}
+                </Text>
                 <Text selectable style={styles.shareUrl}>{shareUrl}</Text>
               </View>
             )}
@@ -98,6 +130,7 @@ export default function InvoiceDetailScreen() {
               <Text style={styles.meta}>Sent — on the books as receivable. Payment collection returns in a later phase.</Text>
             )}
             {inv.job_id && <Button label="Open the job" variant="ghost" onPress={() => router.push(`/job/${inv.job_id}`)} />}
+            <Button label={customer ? `Open ${customer.name.split(' ')[0]}'s page` : 'Open customer'} variant="ghost" onPress={() => router.push(`/customer/${inv.customer_id}`)} />
           </Card>
         </>
       )}

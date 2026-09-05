@@ -13,6 +13,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { useCommand, useSelect } from '@/lib/data';
+import { notify } from '@/lib/notice';
 import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Spacing } from '@/lib/theme';
 import { Badge, Button, Card, Empty, ErrorNote, SectionLabel } from '@/lib/ui';
@@ -69,7 +70,9 @@ export default function MoreScreen() {
   const overrides = dial.rows[0]?.trust_overrides ?? {};
 
   async function tighten(kind: string, level: 'auto' | 'draft' | 'human') {
-    await cmd.run('settings.trust', { overrides: { [kind]: level } });
+    const label = DIAL_KINDS.find((d) => d.kind === kind)?.label ?? kind;
+    const ok = await cmd.run('settings.trust', { overrides: { [kind]: level } });
+    if (ok) notify(`${label}: now ${level === 'human' ? 'always asks you first' : level === 'draft' ? 'drafts for your approval' : 'automatic'} — and it can only get stricter.`);
   }
 
   async function signOut() {
@@ -97,10 +100,10 @@ export default function MoreScreen() {
                 <Text style={styles.rationale}>{p.rationale}</Text>
                 <Button
                   label={cmd.busy ? 'Working…' : 'Approve'}
-                  onPress={() => void cmd.run('proposal.approve', { proposalId: p.id })}
+                  onPress={() => void cmd.run('proposal.approve', { proposalId: p.id }).then((ok) => ok && notify('Done — the action ran and is on the activity trail.'))}
                   disabled={cmd.busy}
                 />
-                <Button label="Dismiss" variant="ghost" onPress={() => void cmd.run('proposal.dismiss', { proposalId: p.id })} disabled={cmd.busy} />
+                <Button label="Dismiss" variant="ghost" onPress={() => void cmd.run('proposal.dismiss', { proposalId: p.id }).then((ok) => ok && notify('Dismissed — nothing was done, and your no is on record.'))} disabled={cmd.busy} />
               </Card>
             ))
           )}

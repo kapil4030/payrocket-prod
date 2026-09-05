@@ -4,13 +4,14 @@
  * assignees clock in/out on their own visit, dispatch assigns a tech and
  * reschedules. Every action is a command; every reader refetches after.
  */
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { ChecklistItem } from '@field-os/client';
 
 import { useCommand, useSelect } from '@/lib/data';
+import { notify } from '@/lib/notice';
 import { fmtCents } from '@/lib/money';
 import { useSession } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
@@ -33,6 +34,7 @@ export default function JobDetailScreen() {
   const details = useSelect<JobDetailsRow>('job', `id=eq.${id}&select=id,notes,checklist,line_items`);
   const techs = useSelect<TechRow>('app_user', 'select=id,name,role&role=eq.technician&order=name');
   const cmd = useCommand();
+  const router = useRouter();
   const session = useSession();
   const me = session.actor;
   const [newDate, setNewDate] = useState('');
@@ -84,7 +86,11 @@ export default function JobDetailScreen() {
         {nextLabel && (
           <Button
             label={cmd.busy ? 'Working…' : nextLabel}
-            onPress={() => void cmd.run('job.advance', { jobId: job.id })}
+            onPress={() => void cmd.run('job.advance', { jobId: job.id }).then((out) => {
+              if (!out) return;
+              if (out.status === 'completed') notify('Job closed. The assistant is drafting the invoice — it will wait for approval under More → AI Assistant.');
+              else notify(`Status updated: ${STATUS_LABEL[out.status as BoardRow['status']] ?? out.status}.`);
+            })}
             disabled={cmd.busy}
           />
         )}
@@ -94,10 +100,15 @@ export default function JobDetailScreen() {
         {job.status === 'completed' && (
           <Button
             label={cmd.busy ? 'Working…' : 'Draft the invoice'}
-            onPress={() => void cmd.run('invoice.createFromJob', { jobId: job.id })}
+            onPress={() => void cmd.run('invoice.createFromJob', { jobId: job.id }).then((inv) => {
+              if (!inv) return;
+              notify('Invoice drafted from the logged work — review and send it.');
+              router.push(`/invoice/${inv.id}`);
+            })}
             disabled={cmd.busy}
           />
         )}
+        <Button label="Open customer" variant="ghost" onPress={() => router.push(`/customer/${job.customer_id}`)} />
       </Card>
 
       {det && det.line_items.length > 0 && (
@@ -209,7 +220,8 @@ export default function JobDetailScreen() {
                 key={t.id}
                 label={t.name}
                 variant="ghost"
-                onPress={() => void cmd.run('job.assignTechnician', { jobId: job.id, technicianId: t.id, slot: job.date ? { date: job.date } : undefined })}
+                onPress={() => void cmd.run('job.assignTechnician', { jobId: job.id, technicianId: t.id, slot: job.date ? { date: job.date } : undefined })
+                  .then((ok) => ok && notify(`${t.name} is on this job${job.status === 'unscheduled' ? ' — it’s on the board now' : ''}.`))}
                 disabled={cmd.busy}
               />
             ))}
@@ -226,7 +238,10 @@ export default function JobDetailScreen() {
               label={cmd.busy ? 'Working…' : 'Move to this date'}
               variant="secondary"
               onPress={() => {
-                if (/^\d{4}-\d{2}-\d{2}$/.test(newDate)) void cmd.run('job.reschedule', { jobId: job.id, slot: { date: newDate } });
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate)) return;
+                void cmd.run('job.reschedule', { jobId: job.id, slot: { date: newDate } }).then((ok) => {
+                  if (ok) { notify(`Moved to ${newDate}.`); setNewDate(''); }
+                });
               }}
               disabled={cmd.busy || !/^\d{4}-\d{2}-\d{2}$/.test(newDate)}
             />

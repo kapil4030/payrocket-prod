@@ -2,6 +2,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React from 'react';
 
+import { NoticeHost } from '@/lib/notice';
 import { SessionProvider } from '@/lib/session-context';
 import { Colors } from '@/lib/theme';
 
@@ -26,6 +27,7 @@ export default function RootLayout() {
         <Stack.Screen name="team" options={{ title: 'Team & crews' }} />
         <Stack.Screen name="activity" options={{ title: 'Activity' }} />
       </Stack>
+      <NoticeHost />
     </SessionProvider>
   );
 }

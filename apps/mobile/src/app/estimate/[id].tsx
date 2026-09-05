@@ -7,6 +7,7 @@ import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { LineItemIn } from '@field-os/client';
 
 import { useCommand, useSelect } from '@/lib/data';
+import { notify } from '@/lib/notice';
 import { fmtCents, parseCents } from '@/lib/money';
 import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
@@ -27,6 +28,9 @@ interface EstRow {
 export default function EstimateDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const estimates = useSelect<EstRow>('estimate', `id=eq.${id}`);
+  const customers = useSelect<{ id: string; name: string; phone: string }>(
+    'customer', `id=eq.${estimates.rows[0]?.customer_id ?? 'none'}&select=id,name,phone`,
+  );
   const cmd = useCommand();
   const router = useRouter();
   const session = useSession();
@@ -39,8 +43,18 @@ export default function EstimateDetailScreen() {
   const [editItems, setEditItems] = useState<{ description: string; qty: string; price: string }[]>([]);
 
   const e = estimates.rows[0];
+  const customer = customers.rows[0];
   if (estimates.loading && !e) return <Loading label="Loading quote…" />;
   if (!e) return <Empty message={estimates.error ?? 'Quote not found.'} />;
+
+  async function sendQuote() {
+    const ok = await cmd.run('estimate.send', { estimateId: e.id });
+    if (!ok) return;
+    const first = customer?.name.split(' ')[0] ?? 'the customer';
+    notify(customer?.phone
+      ? `Sent — we texted ${first} their link to approve from their phone.`
+      : `Sent — ${first} has no phone on file, so grab the link below and deliver it yourself.`);
+  }
 
   function startEditing() {
     setEditTitle(e.title);
@@ -64,7 +78,7 @@ export default function EstimateDetailScreen() {
     const lineItems = editedLineItems();
     if (!editTitle.trim() || !lineItems) return;
     const ok = await cmd.run('estimate.update', { estimateId: e.id, patch: { title: editTitle.trim(), lineItems } });
-    if (ok) setEditing(false);
+    if (ok) { setEditing(false); notify('Quote updated.'); }
   }
 
   async function approve() {
@@ -107,7 +121,7 @@ export default function EstimateDetailScreen() {
           <Card>
             {e.status === 'draft' && !editing && (
               <>
-                <Button label={cmd.busy ? 'Working…' : 'Send to customer'} onPress={() => void cmd.run('estimate.send', { estimateId: e.id })} disabled={cmd.busy} />
+                <Button label={cmd.busy ? 'Working…' : 'Send to customer'} onPress={() => void sendQuote()} disabled={cmd.busy} />
                 <Button label="Edit the quote" variant="ghost" onPress={startEditing} />
               </>
             )}
@@ -137,13 +151,15 @@ export default function EstimateDetailScreen() {
                   }}
                 />
                 <Button label={cmd.busy ? 'Working…' : 'Customer said YES — approve'} onPress={approve} disabled={cmd.busy} />
-                <Button label="Customer declined" variant="ghost" onPress={() => void cmd.run('estimate.decline', { estimateId: e.id })} disabled={cmd.busy} />
+                <Button label="Customer declined" variant="ghost" onPress={() => void cmd.run('estimate.decline', { estimateId: e.id }).then((ok) => ok && notify('Marked declined — no job was created.'))} disabled={cmd.busy} />
               </>
             )}
             {shareErr ? <Text style={[styles.meta, { color: Colors.danger }]}>{shareErr}</Text> : null}
             {shareUrl && (
               <View style={styles.shareBox}>
-                <Text style={styles.meta}>Text this to the customer — they can approve right from their phone (valid 30 days):</Text>
+                <Text style={styles.meta}>
+                  {customer?.phone ? 'Already texted when you sent the quote — here it is again if you want to share it another way (valid 30 days):' : 'Text this to the customer — they can approve right from their phone (valid 30 days):'}
+                </Text>
                 <Text selectable style={styles.shareUrl}>{shareUrl}</Text>
               </View>
             )}
@@ -151,8 +167,12 @@ export default function EstimateDetailScreen() {
               <Button label="Open the job" variant="secondary" onPress={() => router.push(`/job/${e.job_id}`)} />
             )}
             {(e.status === 'declined' || e.status === 'expired') && (
-              <Text style={styles.meta}>This quote is closed. Create a fresh one from the customer's page if the work is back on.</Text>
+              <>
+                <Text style={styles.meta}>This quote is closed. If the work is back on, start a fresh quote from the customer's page.</Text>
+                <Button label="Open the customer" variant="secondary" onPress={() => router.push(`/customer/${e.customer_id}`)} />
+              </>
             )}
+            <Button label={customer ? `Open ${customer.name.split(' ')[0]}'s page` : 'Open customer'} variant="ghost" onPress={() => router.push(`/customer/${e.customer_id}`)} />
           </Card>
         </>
       )}

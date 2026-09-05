@@ -7,6 +7,7 @@ import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { CustomerRow, EstimateRow, InvoiceRow, LineItemIn } from '@field-os/client';
 
 import { useCommand, useSelect } from '@/lib/data';
+import { notify } from '@/lib/notice';
 import { fmtCents, parseCents } from '@/lib/money';
 import { useSession } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
@@ -57,7 +58,7 @@ export default function CustomerDetailScreen() {
         propertyNotes: edit.propertyNotes.trim(),
       },
     });
-    if (ok) setEditing(false);
+    if (ok) { setEditing(false); notify('Details saved.'); }
   }
 
   function toLineItems(): LineItemIn[] | null {
@@ -81,6 +82,7 @@ export default function CustomerDetailScreen() {
       setTitle('');
       setTrade('');
       setItems([{ description: '', qty: '1', price: '' }]);
+      notify('Draft quote created — review it, then send it to the customer.');
       router.push(`/estimate/${est.id}`);
     }
   }

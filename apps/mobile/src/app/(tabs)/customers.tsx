@@ -6,6 +6,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, Vie
 import type { CustomerRow } from '@field-os/client';
 
 import { useCommand, useSelect } from '@/lib/data';
+import { notify } from '@/lib/notice';
 import { useSession } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 import { Button, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
@@ -30,6 +31,8 @@ export default function CustomersScreen() {
     if (ok) {
       setForm({ name: '', phone: '', address: '' });
       setAdding(false);
+      notify(`${ok.name} added — this is their page; quote them from here.`);
+      router.push(`/customer/${ok.id}`);
     }
   }
 

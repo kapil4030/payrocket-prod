@@ -5,12 +5,14 @@
  * prototype's Leads screen (design source of truth), minus mock data.
  */
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { LeadRow } from '@field-os/client';
 
 import { useCommand, useSelect } from '@/lib/data';
+import { notify } from '@/lib/notice';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 import { Badge, Button, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
 
@@ -23,6 +25,7 @@ type Row = LeadRow & { created_at: string };
 export default function LeadsScreen() {
   const leads = useSelect<Row>('lead', 'select=*&order=created_at.desc&limit=200');
   const cmd = useCommand();
+  const router = useRouter();
   const [showCapture, setShowCapture] = useState(false);
   const [form, setForm] = useState({ name: '', phone: '', trade: '', message: '' });
 
@@ -38,6 +41,15 @@ export default function LeadsScreen() {
     if (ok) {
       setForm({ name: '', phone: '', trade: '', message: '' });
       setShowCapture(false);
+      notify(`Lead saved — ${ok.name} is under New below.`);
+    }
+  }
+
+  async function convert(lead: Row) {
+    const out = await cmd.run('lead.convert', { leadId: lead.id });
+    if (out) {
+      notify(`${lead.name} is a customer now — quote them from here.`);
+      router.push(`/customer/${out.customerId}`);
     }
   }
 
@@ -90,10 +102,15 @@ export default function LeadsScreen() {
             <Text style={styles.contact}>{[lead.phone, lead.email].filter(Boolean).join(' · ')}</Text>
             <Button
               label={cmd.busy ? 'Working…' : 'Convert to customer'}
-              onPress={() => void cmd.run('lead.convert', { leadId: lead.id })}
+              onPress={() => void convert(lead)}
               disabled={cmd.busy}
             />
-            <Button label="Archive" variant="ghost" onPress={() => void cmd.run('lead.archive', { leadId: lead.id })} disabled={cmd.busy} />
+            <Button
+              label="Archive"
+              variant="ghost"
+              onPress={() => void cmd.run('lead.archive', { leadId: lead.id }).then((ok) => ok && notify(`Archived — ${lead.name} moved to Handled below.`))}
+              disabled={cmd.busy}
+            />
           </Card>
         ))
       )}

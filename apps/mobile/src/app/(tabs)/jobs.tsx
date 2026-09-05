@@ -10,6 +10,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 import type { PlanWeekResult } from '@field-os/client';
 
 import { useCommand, useSelect } from '@/lib/data';
+import { notify } from '@/lib/notice';
 import { useSession } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 import { Badge, Button, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
@@ -100,7 +101,10 @@ export default function JobsScreen() {
   async function applyPlan() {
     if (!plan || plan.moves.length === 0) return;
     const out = await cmd.run('schedule.applyPlan', { moves: plan.moves.map((m) => ({ jobId: m.jobId, toDate: m.toDate })) });
-    if (out) setPlan(null);
+    if (out) {
+      setPlan(null);
+      notify(`Plan applied — ${out.applied} job${out.applied === 1 ? '' : 's'} moved${out.skipped.length ? `, ${out.skipped.length} skipped (changed since planning)` : ''}. The board below is the new week.`);
+    }
   }
 
   return (

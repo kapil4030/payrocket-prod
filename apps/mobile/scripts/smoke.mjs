@@ -261,7 +261,10 @@ async function run() {
   await page.getByRole('button', { name: 'Save lead' }).click();
   await expectText(page, 'Walk-in Wanda', 'captured lead round-trips through the mock backend');
   await page.getByRole('button', { name: 'Convert to customer' }).first().click();
-  await expectText(page, 'Converted to a customer', 'convert moves the lead to Handled');
+  await expectText(page, 'is a customer now', 'convert SAYS what happened (no silent success)');
+  await expectText(page, 'Quotes · 0', "convert lands on the new customer's page — context, not a dead end");
+  await page.goBack();
+  await expectText(page, 'Converted to a customer', 'back on Leads, the lead sits under Handled');
 
   // 3 · Jobs: board + the week planner + advance.
   await page.getByRole('tab', { name: 'Jobs' }).click().catch(() => page.getByText('Jobs', { exact: true }).first().click());
@@ -269,10 +272,12 @@ async function run() {
   await page.getByRole('button', { name: '✨ Plan my week' }).click();
   await expectText(page, '1 move, about 40 min less driving', 'plan preview explains its win');
   await page.getByRole('button', { name: 'Apply the plan' }).click();
+  await expectText(page, 'Plan applied — 1 job moved', 'applying the plan announces the outcome');
   await expectText(page, 'Tomorrow · 1', 'applied plan moved the job to tomorrow');
   await page.getByLabel('Open job Igniter swap').click();
   await expectText(page, 'Head out (en route)', 'job detail shows the next status action');
   await page.getByRole('button', { name: 'Head out (en route)' }).click();
+  await expectText(page, 'Status updated: En route', 'advance announces the new status');
   await expectText(page, 'Arrived — start work', 'advance moved the machine (scheduled → en_route)');
   await expectText(page, 'Scope of work', 'job detail shows the scope of work');
   await page.getByLabel('New checklist step').fill('Test heat cycle');
@@ -286,7 +291,12 @@ async function run() {
   await expectText(page, '$315.00', 'Money lists the invoice with server cents');
   await page.getByLabel('Open invoice Igniter swap').click();
   await page.getByRole('button', { name: 'Send the invoice' }).click();
+  await expectText(page, 'we texted James', 'send says the link was texted to the customer');
   await expectText(page, 'on the books as receivable', 'send flips draft → sent');
+  await page.getByRole('button', { name: 'Void', exact: true }).click();
+  await expectText(page, 'Tap again to void', 'void asks before destroying (no one-tap disasters)');
+  await page.getByRole('button', { name: 'Keep the invoice' }).click();
+  await expectText(page, 'on the books as receivable', 'keeping the invoice backs out of the void');
 
   // 5 · Assistant: rationale visible, approve works.
   await page.goBack();
