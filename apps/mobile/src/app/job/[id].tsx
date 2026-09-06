@@ -28,7 +28,7 @@ const NEXT_ACTION: Partial<Record<BoardRow['status'], string>> = {
 };
 
 interface TechRow { id: string; name: string; role: string }
-interface JobDetailsRow { id: string; notes: string; checklist: ChecklistItem[]; line_items: { description: string; qty: number; unit_cents: number }[] }
+interface JobDetailsRow { id: string; notes: string; checklist: ChecklistItem[]; line_items: { description: string; qty: number; unit_cents: number; approval?: 'pending' | 'approved' | 'declined' }[] }
 
 export default function JobDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -43,6 +43,13 @@ export default function JobDetailScreen() {
   const [newItem, setNewItem] = useState('');
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState('');
+  // Mid-job change order: added work that needs the customer's OK first.
+  const [changeDesc, setChangeDesc] = useState('');
+  const [changeAmt, setChangeAmt] = useState('');
+  const [changeMsg, setChangeMsg] = useState('');
+  // Non-part spend logged against the job (permits, dump fees, supply runs).
+  const [expDesc, setExpDesc] = useState('');
+  const [expAmt, setExpAmt] = useState('');
   const store = useSessionStore();
   // Job costing (owner/dispatcher): price − clocked labor − expenses,
   // computed in the ledger package server-side. Refreshes with the job.
@@ -82,6 +89,31 @@ export default function JobDetailScreen() {
   async function saveNotes() {
     const ok = await cmd.run('job.updateDetails', { jobId: job.id, patch: { notes: notesDraft } });
     if (ok) setEditingNotes(false);
+  }
+
+  async function proposeAddedWork() {
+    const cents = Math.round(Number(changeAmt.replace(/[^0-9.]/g, '')) * 100);
+    if (!changeDesc.trim() || !Number.isFinite(cents) || cents <= 0) return;
+    const ok = await cmd.run('job.proposeChange', { jobId: job.id, description: changeDesc.trim(), qty: 1, unitCents: cents });
+    if (!ok) return;
+    // Mint the customer's OK link; the agent texts it (auto, dial-governed).
+    try {
+      await store.client().shareLink('job_change', job.id);
+      setChangeMsg("Sent — they'll get a text with an Approve button. It only bills if they OK it.");
+    } catch {
+      setChangeMsg('Added as pending — could not mint the link; try again from a better connection.');
+    }
+    setChangeDesc(''); setChangeAmt('');
+    details.refresh();
+  }
+
+  async function logJobExpense() {
+    const cents = Math.round(Number(expAmt.replace(/[^0-9.]/g, '')) * 100);
+    if (!expDesc.trim() || !Number.isFinite(cents) || cents <= 0) return;
+    const ok = await cmd.run('expense.log', { jobId: job.id, amountCents: cents, description: expDesc.trim() });
+    if (!ok) return;
+    setExpDesc(''); setExpAmt('');
+    store.client().command('job.costing', { jobId: job.id }).then(setCosting).catch(() => {});
   }
 
   return (
@@ -130,10 +162,69 @@ export default function JobDetailScreen() {
           <Card>
             {det.line_items.map((li, i) => (
               <View key={i} style={styles.scopeRow}>
-                <Text style={styles.scopeDesc}>{li.description}{li.qty > 1 ? `  ×${li.qty}` : ''}</Text>
+                <Text style={styles.scopeDesc}>
+                  {li.description}{li.qty > 1 ? `  ×${li.qty}` : ''}
+                  {li.approval === 'pending' ? <Text style={styles.scopePending}>  · awaiting customer OK</Text> : null}
+                  {li.approval === 'declined' ? <Text style={styles.scopeDeclined}>  · declined — not billed</Text> : null}
+                </Text>
                 {seesPrices && <Text style={styles.scopeAmt}>{fmtCents(li.unit_cents)}{li.qty > 1 ? ' ea' : ''}</Text>}
               </View>
             ))}
+          </Card>
+        </>
+      )}
+
+      {canWork && job.status !== 'invoiced' && job.status !== 'paid' && (
+        <>
+          <SectionLabel>Added work (customer OK first)</SectionLabel>
+          <Card>
+            {changeMsg ? <Text style={styles.changeMsg}>{changeMsg}</Text> : null}
+            <Text style={styles.helper}>Found something mid-job? Describe it and the customer gets a text with an Approve button — it only reaches the invoice if they say yes.</Text>
+            <View style={styles.addRow}>
+              <TextInput
+                style={[styles.input, { flex: 1, marginTop: 0 }]}
+                placeholder="e.g. Expansion valve replacement"
+                placeholderTextColor={Colors.gray}
+                value={changeDesc}
+                onChangeText={setChangeDesc}
+                accessibilityLabel="Added work description"
+              />
+              <TextInput
+                style={[styles.input, styles.amtInput]}
+                placeholder="$"
+                placeholderTextColor={Colors.gray}
+                value={changeAmt}
+                onChangeText={setChangeAmt}
+                keyboardType="decimal-pad"
+                accessibilityLabel="Added work price"
+              />
+            </View>
+            <Button label={cmd.busy ? 'Working…' : 'Ask the customer to OK it'} variant="secondary" onPress={() => void proposeAddedWork()} disabled={cmd.busy || !changeDesc.trim() || !changeAmt.trim()} />
+          </Card>
+
+          <SectionLabel>Expenses on this job</SectionLabel>
+          <Card>
+            <Text style={styles.helper}>Permits, dump fees, supply runs — logged straight to the books so "what this job made" stays honest.</Text>
+            <View style={styles.addRow}>
+              <TextInput
+                style={[styles.input, { flex: 1, marginTop: 0 }]}
+                placeholder="e.g. Dump fee"
+                placeholderTextColor={Colors.gray}
+                value={expDesc}
+                onChangeText={setExpDesc}
+                accessibilityLabel="Expense description"
+              />
+              <TextInput
+                style={[styles.input, styles.amtInput]}
+                placeholder="$"
+                placeholderTextColor={Colors.gray}
+                value={expAmt}
+                onChangeText={setExpAmt}
+                keyboardType="decimal-pad"
+                accessibilityLabel="Expense amount"
+              />
+            </View>
+            <Button label={cmd.busy ? 'Working…' : 'Log expense'} variant="secondary" onPress={() => void logJobExpense()} disabled={cmd.busy || !expDesc.trim() || !expAmt.trim()} />
           </Card>
         </>
       )}
@@ -293,6 +384,11 @@ export default function JobDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  scopePending: { color: Colors.warning, fontSize: FontSizes.xs, fontWeight: '700' },
+  scopeDeclined: { color: Colors.gray, fontSize: FontSizes.xs, fontWeight: '700' },
+  helper: { fontSize: FontSizes.xs, color: Colors.slate, marginBottom: Spacing.sm, lineHeight: 17 },
+  changeMsg: { fontSize: FontSizes.xs, color: Colors.success, fontWeight: '700', marginBottom: Spacing.sm },
+  amtInput: { width: 84, marginTop: 0 },
   costRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 5 },
   costLabel: { fontSize: FontSizes.sm, color: Colors.slate },
   costAmt: { fontSize: FontSizes.sm, color: Colors.ink, fontVariant: ['tabular-nums'] },

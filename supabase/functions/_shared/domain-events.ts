@@ -153,11 +153,18 @@ export async function toDomainEvent(db: Q, tenantId: string, row: OutboxRow): Pr
       const kind = str(p.kind);
       const id = str(p.id);
       const code = str(p.code);
-      if ((kind !== 'estimate' && kind !== 'invoice') || !id || !code) return null;
+      if ((kind !== 'estimate' && kind !== 'invoice' && kind !== 'job_change') || !id || !code) return null;
       const q = kind === 'estimate'
         ? `select e.title, e.total_cents as cents, c.name as customer_name, c.phone, t.name as business_name
            from estimate e join customer c on c.tenant_id = e.tenant_id and c.id = e.customer_id
            join tenant t on t.id = e.tenant_id where e.tenant_id = $1 and e.id = $2`
+        : kind === 'job_change'
+        ? `select j.title,
+                  coalesce((select sum((li ->> 'qty')::int * (li ->> 'unit_cents')::int)
+                            from jsonb_array_elements(j.line_items) li where li ->> 'approval' = 'pending'), 0) as cents,
+                  c.name as customer_name, c.phone, t.name as business_name
+           from job j join customer c on c.tenant_id = j.tenant_id and c.id = j.customer_id
+           join tenant t on t.id = j.tenant_id where j.tenant_id = $1 and j.id = $2`
         : `select i.title, i.amount_cents as cents, c.name as customer_name, c.phone, t.name as business_name
            from invoice i join customer c on c.tenant_id = i.tenant_id and c.id = i.customer_id
            join tenant t on t.id = i.tenant_id where i.tenant_id = $1 and i.id = $2`;
@@ -169,6 +176,33 @@ export async function toDomainEvent(db: Q, tenantId: string, row: OutboxRow): Pr
         title: r.title, totalCents: Number(r.cents), businessName: r.business_name,
         customerName: r.customer_name, phone: r.phone || null,
       };
+    }
+
+    case 'job.change_proposed': {
+      const jobId = str(p.jobId);
+      const description = str(p.description);
+      if (!jobId || !description) return null;
+      const { rows } = await db.query<{ title: string; customer_name: string }>(
+        `select j.title, c.name as customer_name from job j
+         join customer c on c.tenant_id = j.tenant_id and c.id = j.customer_id
+         where j.tenant_id = $1 and j.id = $2`,
+        [tenantId, jobId],
+      );
+      if (rows.length === 0) return null;
+      return { type: 'job.change_proposed', at, jobId, title: rows[0].title, customerName: rows[0].customer_name, description, qty: num(p.qty) ?? 1, unitCents: num(p.unitCents) ?? 0 };
+    }
+
+    case 'job.change_decided': {
+      const jobId = str(p.jobId);
+      if (!jobId) return null;
+      const { rows } = await db.query<{ title: string; customer_name: string }>(
+        `select j.title, c.name as customer_name from job j
+         join customer c on c.tenant_id = j.tenant_id and c.id = j.customer_id
+         where j.tenant_id = $1 and j.id = $2`,
+        [tenantId, jobId],
+      );
+      if (rows.length === 0) return null;
+      return { type: 'job.change_decided', at, jobId, title: rows[0].title, customerName: rows[0].customer_name, approved: p.approved === true, amountCents: num(p.amountCents) ?? 0 };
     }
 
     default:

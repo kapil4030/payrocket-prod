@@ -149,7 +149,30 @@ const commands = {
     return { notes: j.notes, checklist: j.checklist };
   },
   'settings.update': (i) => ({ tenant_id: 't1', commission_split: 'hours', any_member_can_close: false, review_link: i.reviewLink ?? '' }),
-  'job.costing': (i) => ({ jobId: i.jobId, priceCents: 31500, laborCostCents: 10400, expenseCents: 0, profitCents: 21100, marginPct: 67, laborMinutes: 120, unratedTechs: [] }),
+  'job.costing': (i) => ({ jobId: i.jobId, priceCents: 31500, laborCostCents: 10400, expenseCents: state.expenseCents ?? 0, profitCents: 21100 - (state.expenseCents ?? 0), marginPct: 67, laborMinutes: 120, unratedTechs: [] }),
+  'expense.log': (i) => {
+    state.expenseCents = (state.expenseCents ?? 0) + i.amountCents;
+    return { eventId: nid('le'), jobId: i.jobId, amountCents: i.amountCents, description: i.description };
+  },
+  'job.proposeChange': (i) => {
+    const j = state.job.find((x) => x.id === i.jobId);
+    j.line_items = [...j.line_items, { description: i.description, qty: i.qty, unit_cents: i.unitCents, approval: 'pending' }];
+    return { jobId: i.jobId, description: i.description, qty: i.qty, unitCents: i.unitCents, pendingCount: 1 };
+  },
+  'job.decideChange': (i) => ({ jobId: i.jobId, approved: i.approved, amountCents: 8000, decidedCount: 1 }),
+  'share.link': (i) => ({ code: 'tok-' + i.kind, kind: i.kind, id: i.id, expiresAt: '2026-10-06T00:00:00Z' }),
+  'estimate.draftFromWords': (i) => {
+    // Same near-all-words rule as the server: nearly every significant word
+    // of an item's name must appear in the message.
+    const msg = i.words.toLowerCase();
+    const top = state.price_book_item.filter((it) => {
+      const words = it.name.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
+      if (words.length === 0) return false;
+      const hits = words.filter((w) => msg.includes(w)).length;
+      return hits >= Math.min(words.length, Math.max(2, words.length - 1));
+    }).slice(0, 5);
+    return { lineItems: top.map((m) => ({ description: m.name, qty: 1, unitCents: m.unit_price_cents })), matchedNames: top.map((m) => m.name) };
+  },
   'user.setRate': (i) => ({ id: i.userId, role: 'technician', name: 'Marcus Reed', phone: '+15550002', email: null, hourly_rate_cents: i.hourlyRateCents }),
   'ledger.exportJournal': () => ({ filename: 'payrocket-journal.csv', csv: 'JournalNo,JournalDate,Memo,Account,Debit,Credit\n', events: 2 }),
   'settings.trust': (i) => {
@@ -284,6 +307,16 @@ async function run() {
   await page.getByRole('button', { name: 'Convert to customer' }).first().click();
   await expectText(page, 'is a customer now', 'convert SAYS what happened (no silent success)');
   await expectText(page, 'Quotes · 0', "convert lands on the new customer's page — context, not a dead end");
+  await page.getByRole('button', { name: '+ New quote' }).click();
+  await page.getByLabel('Describe the job').fill('the water heater needs a full replacement, 50 gal');
+  await page.getByRole('button', { name: 'Draft the lines' }).click();
+  await expectText(page, 'Drafted 1 line from your words', 'driveway estimating: words become price-book lines');
+  {
+    // Drafted lines live in TextInput VALUES, not page text — read them directly.
+    const values = await page.evaluate(() => Array.from(document.querySelectorAll('input')).map((el) => el.value).join(' | '));
+    if (/Water heater replacement/.test(values) && /1850\.00/.test(values)) pass('driveway estimating: the drafted line carries the book price');
+    else fail(`driveway estimating: the drafted line carries the book price — inputs: ${values.slice(0, 140)}`);
+  }
   await page.goBack();
   await expectText(page, 'Converted to a customer', 'back on Leads, the lead sits under Handled');
 
@@ -304,6 +337,17 @@ async function run() {
   await page.getByLabel('New checklist step').fill('Test heat cycle');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expectText(page, 'Test heat cycle', 'checklist step round-trips through the command');
+
+  // 3b · Mid-job change order + expense (migration 0009).
+  await page.getByLabel('Added work description').fill('Expansion valve');
+  await page.getByLabel('Added work price').fill('80');
+  await page.getByRole('button', { name: 'Ask the customer to OK it' }).click();
+  await expectText(page, "they'll get a text with an Approve button", 'change order: proposing announces the customer text');
+  await expectText(page, 'awaiting customer OK', 'change order: the scope marks the pending line');
+  await page.getByLabel('Expense description').fill('Dump fee');
+  await page.getByLabel('Expense amount').fill('45');
+  await page.getByRole('button', { name: 'Log expense' }).click();
+  await expectText(page, '$45.00', 'expense: the costing card subtracts the logged expense');
 
   // 4 · Money: send the draft invoice.
   await page.goBack();

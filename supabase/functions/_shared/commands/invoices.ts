@@ -73,7 +73,11 @@ export async function createInvoiceFromJob(ctx: CommandCtx, jobId: string): Prom
   if (jobs.length === 0) throw new CommandError('not_found', 'no such job in this tenant');
   const job = jobs[0];
   if (job.status !== 'completed') throw new CommandError('not_completed', 'finish the job before invoicing it');
-  const items = (job.line_items as { description: string; qty: number; unit_cents: number }[]) ?? [];
+  const all = (job.line_items as { description: string; qty: number; unit_cents: number; approval?: string }[]) ?? [];
+  // Change orders: pending or declined added work is NEVER billable — only
+  // what the customer OK'd (or ordinary lines with no approval field) bills.
+  const items = all.filter((li) => li.approval !== 'pending' && li.approval !== 'declined')
+    .map(({ approval: _a, ...li }) => li);
   if (items.length === 0) throw new CommandError('no_line_items', 'add a line item to invoice this job');
   const amountCents = items.reduce((s, li) => s + li.qty * li.unit_cents, 0);
 

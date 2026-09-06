@@ -160,3 +160,39 @@ test('quoteDrafter: no wordmatch, empty book, or empty message → no proposal (
   const noWords = decide({ ...lead, message: '' }, ctx({ priceBook: () => BOOK }));
   assert.ok(!noWords.some((p) => p.action.kind === 'draft_estimate'));
 });
+
+test('change orders: proposal and decision both notify the owner immediately (auto)', () => {
+  const proposed = decide({
+    type: 'job.change_proposed' as const, at: NOW, jobId: 'j-1', title: 'AC replacement',
+    customerName: 'Linda Harper', description: 'Expansion valve', qty: 1, unitCents: 8000,
+  }, ctx());
+  assert.equal(proposed.length, 1);
+  assert.equal(proposed[0].trust, 'auto');
+  assert.equal(proposed[0].action.kind, 'notify_owner');
+  if (proposed[0].action.kind === 'notify_owner') {
+    assert.match(proposed[0].action.body, /Expansion valve.*\$80\.00.*Linda Harper/s);
+    assert.match(proposed[0].action.body, /only bills if they approve/);
+  }
+  assert.ok(proposed[0].rationale.length > 0);
+
+  const yes = decide({
+    type: 'job.change_decided' as const, at: NOW, jobId: 'j-1', title: 'AC replacement',
+    customerName: 'Linda Harper', approved: true, amountCents: 8000,
+  }, ctx())[0];
+  assert.equal(yes.action.kind, 'notify_owner');
+  if (yes.action.kind === 'notify_owner') assert.match(yes.action.body, /grew by \$80\.00/);
+  const no = decide({
+    type: 'job.change_decided' as const, at: NOW, jobId: 'j-1', title: 'AC replacement',
+    customerName: 'Linda Harper', approved: false, amountCents: 8000,
+  }, ctx())[0];
+  if (no.action.kind === 'notify_owner') assert.match(no.action.body, /NOT be billed/);
+});
+
+test('a job_change share link with a phone on file texts the OK request', () => {
+  const [p] = decide({
+    type: 'share.created' as const, at: NOW, shareKind: 'job_change' as const, entityId: 'j-1', code: 'tok9',
+    title: 'AC replacement', totalCents: 8000, businessName: 'Bansal HVAC', customerName: 'Linda Harper', phone: '+15122201145',
+  }, ctx());
+  assert.equal(p.action.kind, 'send_share_link');
+  if (p.action.kind === 'send_share_link') assert.match(p.action.text, /quick OK needed.*added work \(\$80\.00\).*\{link\}/s);
+});

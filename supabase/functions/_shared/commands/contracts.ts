@@ -17,7 +17,9 @@ import type { AssignCrewInput, ChecklistItem, CrewRow, JobRow, UpdateJobDetailsI
 import type { SettingsRow, TightenTrustInput, TrustDialRow, UpdateSettingsInput } from './settings.ts';
 import type { InvoiceRow } from './invoices.ts';
 import type { ProposalRow } from './proposals.ts';
-import type { PriceBookItemRow, SavePriceBookItemInput } from './pricebook.ts';
+import type { DraftFromWordsInput, DraftFromWordsResult, PriceBookItemRow, SavePriceBookItemInput } from './pricebook.ts';
+import type { LogExpenseInput, LogExpenseResult } from './expenses.ts';
+import type { DecideChangeResult, ProposeChangeInput, ProposeChangeResult } from './changes.ts';
 import type { BusinessPulse } from '../metrics.ts';
 import type { JobCostingResult } from './costing.ts';
 import type { ExportJournalInput, ExportJournalResult } from './export.ts';
@@ -53,6 +55,9 @@ export type {
   BusinessPulse,
   JobCostingResult, ExportJournalInput, ExportJournalResult,
   SeedExamplesResult,
+  DraftFromWordsInput, DraftFromWordsResult,
+  LogExpenseInput, LogExpenseResult,
+  ProposeChangeInput, ProposeChangeResult, DecideChangeResult,
 };
 
 /** A calendar slot as the job commands take it. */
@@ -86,6 +91,10 @@ export interface CommandContracts {
   'estimate.decline': { input: { estimateId: string }; result: EstimateRow };
 
   'pricebook.save': { input: SavePriceBookItemInput; result: PriceBookItemRow };
+  'estimate.draftFromWords': { input: DraftFromWordsInput; result: DraftFromWordsResult };
+  'expense.log': { input: LogExpenseInput; result: LogExpenseResult };
+  'job.proposeChange': { input: ProposeChangeInput; result: ProposeChangeResult };
+  'job.decideChange': { input: { jobId: string; approved: boolean }; result: DecideChangeResult };
 
   'metrics.pulse': { input: Record<string, never>; result: BusinessPulse };
 
@@ -128,7 +137,7 @@ export const COMMAND_NAMES = [
   'customer.create', 'customer.update',
   'lead.create', 'lead.convert', 'lead.archive',
   'estimate.create', 'estimate.update', 'estimate.send', 'estimate.approve', 'estimate.decline',
-  'pricebook.save',
+  'pricebook.save', 'estimate.draftFromWords', 'expense.log', 'job.proposeChange', 'job.decideChange',
   'metrics.pulse',
   'job.costing', 'user.setRate', 'ledger.exportJournal',
   'crew.create', 'crew.update', 'crew.deactivate', 'settings.update', 'settings.trust', 'job.updateDetails',

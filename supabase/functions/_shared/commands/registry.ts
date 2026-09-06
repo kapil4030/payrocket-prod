@@ -12,7 +12,9 @@ import { advanceJobStatus, assignCrew, assignTechnician, clockIn, clockOut, crea
 import { tightenTrust, updateSettings } from './settings.ts';
 import { createInvoice, createInvoiceFromJob, sendInvoice, voidInvoice } from './invoices.ts';
 import { approveProposal, dismissProposal } from './proposals.ts';
-import { savePriceBookItem } from './pricebook.ts';
+import { draftFromWords, savePriceBookItem } from './pricebook.ts';
+import { logExpense } from './expenses.ts';
+import { decideJobChange, proposeChange } from './changes.ts';
 import { computeBusinessPulse } from '../metrics.ts';
 import { jobCosting } from './costing.ts';
 import { exportJournal } from './export.ts';
@@ -44,6 +46,10 @@ export const COMMANDS: Record<string, Handler> = {
   'estimate.decline': (ctx, i) => declineEstimate(ctx, i?.estimateId),
 
   'pricebook.save': (ctx, i) => savePriceBookItem(ctx, i),
+  'estimate.draftFromWords': (ctx, i) => draftFromWords(ctx, i),
+  'expense.log': (ctx, i) => logExpense(ctx, i),
+  'job.proposeChange': (ctx, i) => proposeChange(ctx, i),
+  'job.decideChange': (ctx, i) => decideJobChange(ctx, i?.jobId, i?.approved === true),
 
   'metrics.pulse': (ctx) => {
     requireRole(ctx, ['owner', 'dispatcher']);

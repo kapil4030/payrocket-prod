@@ -36,6 +36,9 @@ export default function CustomerDetailScreen() {
   const [title, setTitle] = useState('');
   const [trade, setTrade] = useState('');
   const [items, setItems] = useState<DraftItem[]>([{ description: '', qty: '1', price: '' }]);
+  // Driveway estimating: plain words → price-book lines (estimate.draftFromWords).
+  const [describe, setDescribe] = useState('');
+  const [draftMsg, setDraftMsg] = useState('');
   const [editing, setEditing] = useState(false);
   const [edit, setEdit] = useState({ phone: '', email: '', address: '', propertyNotes: '' });
 
@@ -71,6 +74,20 @@ export default function CustomerDetailScreen() {
       out.push({ description: it.description.trim(), qty, unitCents });
     }
     return out.length > 0 ? out : null;
+  }
+
+  // The tech says or types what they found; the server matches the price
+  // book (same matcher the lead quote-drafter uses) and fills the lines.
+  async function draftLines() {
+    if (!describe.trim()) return;
+    const out = await cmd.run('estimate.draftFromWords', { words: describe.trim(), trade: trade.trim() });
+    if (!out) return;
+    if (out.lineItems.length === 0) {
+      setDraftMsg('No price-book match yet — add the service under Price book, or write the lines below.');
+      return;
+    }
+    setItems(out.lineItems.map((li) => ({ description: li.description, qty: String(li.qty), price: (li.unitCents / 100).toFixed(2) })));
+    setDraftMsg(`Drafted ${out.lineItems.length} line${out.lineItems.length === 1 ? '' : 's'} from your words — check them, tweak, send.`);
   }
 
   async function createQuote() {
@@ -119,6 +136,17 @@ export default function CustomerDetailScreen() {
         <Card>
           <TextInput style={styles.input} placeholder="Title (e.g. Water heater replacement)" placeholderTextColor={Colors.gray} value={title} onChangeText={setTitle} accessibilityLabel="Quote title" />
           <TextInput style={styles.input} placeholder="Trade (HVAC, Plumbing…)" placeholderTextColor={Colors.gray} value={trade} onChangeText={setTrade} accessibilityLabel="Quote trade" />
+          <TextInput
+            style={[styles.input, styles.describe]}
+            placeholder="Describe the job in your own words — e.g. 'water heater is shot, needs a flush and a drain snake'"
+            placeholderTextColor={Colors.gray}
+            value={describe}
+            onChangeText={setDescribe}
+            multiline
+            accessibilityLabel="Describe the job"
+          />
+          <Button label={cmd.busy ? 'Working…' : 'Draft the lines'} variant="ghost" onPress={() => void draftLines()} disabled={cmd.busy || !describe.trim()} />
+          {draftMsg ? <Text style={styles.draftMsg}>{draftMsg}</Text> : null}
           {items.map((it, i) => (
             <View key={i} style={styles.itemRow}>
               <TextInput style={[styles.input, { flex: 2, marginBottom: 0 }]} placeholder="Line item" placeholderTextColor={Colors.gray} value={it.description} onChangeText={(t) => setItems((arr) => arr.map((x, j) => (j === i ? { ...x, description: t } : x)))} accessibilityLabel={`Item ${i + 1} description`} />
@@ -169,6 +197,8 @@ export default function CustomerDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  describe: { minHeight: 56, textAlignVertical: 'top' },
+  draftMsg: { fontSize: FontSizes.xs, color: Colors.slate, fontWeight: '700', marginBottom: Spacing.sm },
   screen: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
   name: { fontSize: FontSizes.xl, fontWeight: '900', color: Colors.ink },
   meta: { fontSize: FontSizes.xs, color: Colors.slate, marginTop: 2 },

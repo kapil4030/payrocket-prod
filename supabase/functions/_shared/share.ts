@@ -11,11 +11,12 @@ import type { Q } from './commands/context.ts';
 import type { CommandCtx } from './commands/context.ts';
 import { CommandError, emitOutbox, logActivity } from './commands/context.ts';
 import { approveEstimate, declineEstimate, requestEstimateChanges } from './commands/estimates.ts';
+import { decideJobChange } from './commands/changes.ts';
 import { signJwt, verifyJwt } from './jwt.ts';
 
 export const SHARE_DAYS = 30;
 
-export type ShareKind = 'estimate' | 'invoice';
+export type ShareKind = 'estimate' | 'invoice' | 'job_change';
 
 export interface ShareLink {
   code: string;
@@ -37,7 +38,7 @@ export async function createShareLink(
   id: string,
   nowMs = Date.now(),
 ): Promise<ShareLink> {
-  const table = kind === 'estimate' ? 'estimate' : 'invoice';
+  const table = kind === 'estimate' ? 'estimate' : kind === 'job_change' ? 'job' : 'invoice';
   const { rows } = await db.query<{ id: string }>(
     `select id from ${table} where tenant_id = $1 and id = $2`,
     [actor.tenantId, id],
@@ -61,7 +62,7 @@ async function verifyShare(secret: string, code: string, nowMs: number): Promise
   } catch {
     throw new CommandError('invalid_link', 'this link is not valid or has expired');
   }
-  if (claims.kind !== 'share' || typeof claims.tid !== 'string' || (claims.st !== 'estimate' && claims.st !== 'invoice')) {
+  if (claims.kind !== 'share' || typeof claims.tid !== 'string' || (claims.st !== 'estimate' && claims.st !== 'invoice' && claims.st !== 'job_change')) {
     throw new CommandError('invalid_link', 'this link is not valid');
   }
   return { sub: claims.sub, tid: claims.tid, st: claims.st };
@@ -101,6 +102,25 @@ export async function loadShare(db: Q, secret: string, code: string, nowMs = Dat
       decidable: r.status === 'sent',
     };
   }
+  if (c.st === 'job_change') {
+    const { rows } = await db.query<{ title: string; status: string; line_items: (ShareView['lineItems'][number] & { approval?: string })[]; customer_name: string; business_name: string }>(
+      `select j.title, j.status::text as status, j.line_items, c.name as customer_name, t.name as business_name
+       from job j join customer c on c.tenant_id = j.tenant_id and c.id = j.customer_id
+       join tenant t on t.id = j.tenant_id
+       where j.tenant_id = $1 and j.id = $2`,
+      [c.tid, c.sub],
+    );
+    if (rows.length === 0) throw new CommandError('not_found', 'this job no longer exists');
+    const r = rows[0];
+    // The customer sees ONLY the added work waiting on them — not the whole job.
+    const pending = (r.line_items ?? []).filter((li) => (li as { approval?: string }).approval === 'pending');
+    return {
+      kind: 'job_change', id: c.sub, tenantId: c.tid, businessName: r.business_name, customerName: r.customer_name,
+      title: r.title, status: pending.length > 0 ? 'pending' : 'decided',
+      totalCents: pending.reduce((s, li) => s + li.qty * li.unit_cents, 0), lineItems: pending, dueOn: null,
+      decidable: pending.length > 0,
+    };
+  }
   const { rows } = await db.query<{ title: string; status: string; amount_cents: string | number; line_items: ShareView['lineItems']; due_on: string | Date | null; customer_name: string; business_name: string }>(
     `select i.title, i.status, i.amount_cents, i.line_items, i.due_on, c.name as customer_name, t.name as business_name
      from invoice i join customer c on c.tenant_id = i.tenant_id and c.id = i.customer_id
@@ -128,7 +148,7 @@ export async function decideShare(
   now: () => string = () => new Date().toISOString(),
 ): Promise<{ approved: boolean; jobId?: string }> {
   const c = await verifyShare(secret, code, Date.now());
-  if (c.st !== 'estimate') throw new CommandError('invalid_link', 'only quotes can be decided from a link');
+  if (c.st !== 'estimate' && c.st !== 'job_change') throw new CommandError('invalid_link', 'this link cannot be decided');
 
   const { rows: owners } = await db.query<{ id: string }>(
     `select id from app_user where tenant_id = $1 order by (role = 'owner') desc, created_at limit 1`,
@@ -136,6 +156,12 @@ export async function decideShare(
   );
   if (owners.length === 0) throw new CommandError('not_found', 'this company has no staff');
   const ctx: CommandCtx = { db, tenantId: c.tid, actorId: owners[0].id, actorRole: 'owner', now };
+
+  if (c.st === 'job_change') {
+    if (decision === 'changes') throw new CommandError('invalid_decision', 'call or text the shop to adjust added work');
+    await decideJobChange(ctx, c.sub, decision === 'approve');
+    return { approved: decision === 'approve' };
+  }
 
   if (decision === 'approve') {
     const out = await approveEstimate(ctx, c.sub);
@@ -158,7 +184,10 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '
  * beyond the two form posts. Pure string in, string out: unit-testable. */
 export function renderSharePage(v: ShareView, opts: { message?: string } = {}): string {
   const isQuote = v.kind === 'estimate';
-  const statusLine = isQuote
+  const isChange = v.kind === 'job_change';
+  const statusLine = isChange
+    ? { pending: 'Added work needs your OK', decided: 'All decided — thank you!' }[v.status] ?? v.status
+    : isQuote
     ? { sent: 'Waiting for your answer', changes_requested: 'Updating it for you — a new version is on the way', approved: 'Approved — thank you!', declined: 'Declined', draft: 'Being prepared', expired: 'This quote has expired' }[v.status] ?? v.status
     : { sent: v.dueOn ? `Due ${v.dueOn}` : 'Sent', paid: 'Paid — thank you!', overdue: v.dueOn ? `Past due (was due ${v.dueOn})` : 'Past due', draft: 'Being prepared', void: 'Cancelled' }[v.status] ?? v.status;
 
@@ -166,7 +195,14 @@ export function renderSharePage(v: ShareView, opts: { message?: string } = {}): 
     `<tr><td>${esc(li.description)}${li.qty > 1 ? ` &times;${li.qty}` : ''}</td><td class="amt">${money(li.unit_cents)}${li.qty > 1 ? ' ea' : ''}</td></tr>`,
   ).join('');
 
-  const actions = v.decidable
+  const actions = isChange && v.decidable
+    ? `<p style="font-size:14px;color:#5C6B7A;margin:14px 0 0">While working on "${esc(v.title)}", the crew found added work that needs your OK before it's billed.</p>
+       <form method="post" class="actions">
+         <button name="decision" value="approve" class="approve">Approve the added work &middot; ${money(v.totalCents)}</button>
+         <button name="decision" value="decline" class="decline">Don't do it — skip this work</button>
+       </form>
+       <p class="fine">Only what you approve reaches the invoice. Questions? Call or text ${esc(v.businessName)}.</p>`
+    : v.decidable
     ? `<form method="post" class="actions">
          <button name="decision" value="approve" class="approve">Approve this quote</button>
          <button name="decision" value="decline" class="decline">No thanks</button>

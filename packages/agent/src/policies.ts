@@ -1,4 +1,4 @@
-import type { AgentAction, DomainEvent, Policy, PolicyContext, Proposal, TrustLevel } from './types.ts';
+import type { AgentAction, DomainEvent, Policy, PolicyContext, Proposal, TrustLevel, PriceBookHit } from './types.ts';
 
 let seq = 0;
 const pid = () => `prop-${Date.now().toString(36)}-${(++seq).toString(36)}`;
@@ -163,18 +163,28 @@ export const leadCreated: Policy = (e, ctx) => {
  * and creates the draft quote in one transaction; a person always reviews
  * the lines before anything is sent. No match → no proposal; a human quotes
  * it like today. */
-export const quoteDrafter: Policy = (e, ctx) => {
-  if (e.type !== 'lead.created') return null;
-  const book = ctx.priceBook?.(e.trade) ?? [];
-  if (book.length === 0 || !e.message.trim()) return null;
-  const msg = e.message.toLowerCase();
-  const matches = book.filter((it) => {
+/** The near-all-words price-book matcher (shared by quoteDrafter and the
+ * driveway-estimating command): an item matches when nearly every significant
+ * word (>3 chars) of its name appears in the message — 'water heater flush'
+ * needs 2 of its 3 words, so a 50-gal request never drags in the tankless
+ * install. Pure; capped at 5 matches by callers. */
+export function matchPriceBook(message: string, book: PriceBookHit[]): PriceBookHit[] {
+  const msg = message.toLowerCase();
+  if (!msg.trim()) return [];
+  return book.filter((it) => {
     const words = it.name.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
     if (words.length === 0) return false;
     const hits = words.filter((w) => msg.includes(w)).length;
     const needed = Math.min(words.length, Math.max(2, words.length - 1));
     return hits >= needed;
   });
+}
+
+export const quoteDrafter: Policy = (e, ctx) => {
+  if (e.type !== 'lead.created') return null;
+  const book = ctx.priceBook?.(e.trade) ?? [];
+  if (book.length === 0 || !e.message.trim()) return null;
+  const matches = matchPriceBook(e.message, book);
   if (matches.length === 0) return null;
   const top = matches.slice(0, 5);
   const lineItems = top.map((m) => ({ description: m.name, qty: 1, unitCents: m.unitCents }));
@@ -231,6 +241,29 @@ export const changesRequested: Policy = (e, ctx) => {
   }, 'auto', "A customer answering a quote is the hottest moment in the funnel — the ask is relayed verbatim, and what to change stays the owner's call.", ctx);
 };
 
+/** A tech proposed added work mid-job — the owner should know scope moved
+ * even before the customer answers. Informational, so AUTO. */
+export const changeProposed: Policy = (e, ctx) => {
+  if (e.type !== 'job.change_proposed') return null;
+  return propose(e, {
+    kind: 'notify_owner',
+    title: `Added work proposed on "${e.title}"`,
+    body: `${e.description}${e.qty > 1 ? ` ×${e.qty}` : ''} (${money((e.qty * e.unitCents) / 100)}) — ${e.customerName} was asked to OK it. It only bills if they approve.`,
+  }, 'auto', 'Mid-job scope changes move money; the owner hears about every one the moment it is proposed, not at invoice time.', ctx);
+};
+
+/** The customer answered a change order — relay the yes/no immediately. */
+export const changeDecided: Policy = (e, ctx) => {
+  if (e.type !== 'job.change_decided') return null;
+  return propose(e, {
+    kind: 'notify_owner',
+    title: e.approved ? `${e.customerName} approved the added work` : `${e.customerName} declined the added work`,
+    body: e.approved
+      ? `"${e.title}" grew by ${money(e.amountCents / 100)} — it will appear on the invoice.`
+      : `The added work on "${e.title}" will NOT be billed. The original scope stands.`,
+  }, 'auto', "A customer's answer on money is never held back — the crew on site needs it to keep working or stop.", ctx);
+};
+
 /** Staff minted a customer link → text it to the customer. AUTO because the
  * human decision already happened: tapping "Send quote"/"Send invoice" IS the
  * approval; the agent only saves the copy/paste into a texting app (docs/12,
@@ -243,9 +276,11 @@ export const shareLinkTexter: Policy = (e, ctx) => {
   const first = e.customerName.split(' ')[0] || 'there';
   const text = e.shareKind === 'estimate'
     ? `Hi ${first} — your quote "${e.title}" (${money(e.totalCents / 100)}) from ${e.businessName} is ready. View and approve here: {link}`
+    : e.shareKind === 'job_change'
+    ? `Hi ${first} — quick OK needed on "${e.title}": the crew found added work (${money(e.totalCents / 100)}). Review and approve here: {link}`
     : `Hi ${first} — your invoice "${e.title}" (${money(e.totalCents / 100)}) from ${e.businessName}: {link}. Thank you!`;
   return propose(e, { kind: 'send_share_link', shareKind: e.shareKind, id: e.entityId, code: e.code, phone: e.phone, text }, 'auto',
-    `Texted automatically — staff created this ${e.shareKind === 'estimate' ? 'quote' : 'invoice'} link on purpose; delivering it is the last step of that same action.`, ctx);
+    `Texted automatically — staff created this ${e.shareKind === 'estimate' ? 'quote' : e.shareKind === 'job_change' ? 'change-order' : 'invoice'} link on purpose; delivering it is the last step of that same action.`, ctx);
 };
 
 export const DEFAULT_POLICIES: Policy[] = [invoiceOnCompletion, autoAssign, reminderEscalation, inboundTriage, cashflowExplainer, atRiskUpdate,
@@ -253,6 +288,8 @@ export const DEFAULT_POLICIES: Policy[] = [invoiceOnCompletion, autoAssign, remi
   leadCreated,
   quoteDrafter,
   changesRequested,
+  changeProposed,
+  changeDecided,
   reviewAsk,
   estimateApproved,
   shareLinkTexter,

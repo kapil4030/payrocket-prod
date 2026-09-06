@@ -25,7 +25,9 @@ export type DomainEvent =
   | { type: 'lead.created'; at: string; leadId: string; source: string; trade: string; name: string; message: string; phone: string | null }
   | { type: 'estimate.approved'; at: string; estimateId: string; jobId: string; customerId: string; totalCents: number }
   | { type: 'estimate.changes_requested'; at: string; estimateId: string; title: string; customerName: string; note: string }
-  | { type: 'share.created'; at: string; shareKind: 'estimate' | 'invoice'; entityId: string; code: string; title: string; totalCents: number; businessName: string; customerName: string; phone: string | null };
+  | { type: 'job.change_proposed'; at: string; jobId: string; title: string; customerName: string; description: string; qty: number; unitCents: number }
+  | { type: 'job.change_decided'; at: string; jobId: string; title: string; customerName: string; approved: boolean; amountCents: number }
+  | { type: 'share.created'; at: string; shareKind: 'estimate' | 'invoice' | 'job_change'; entityId: string; code: string; title: string; totalCents: number; businessName: string; customerName: string; phone: string | null };
 
 export type TrustLevel = 'auto' | 'draft' | 'human';
 
@@ -38,7 +40,7 @@ export type AgentAction =
   | { kind: 'draft_invoice'; jobId: string; amount: number }
   | { kind: 'draft_estimate'; leadId: string; title: string; trade: string; lineItems: { description: string; qty: number; unitCents: number }[] }
   | { kind: 'send_reminder'; invoiceId: string; channel: 'sms' | 'email' | 'call'; text: string }
-  | { kind: 'send_share_link'; shareKind: 'estimate' | 'invoice'; id: string; code: string; phone: string; text: string }
+  | { kind: 'send_share_link'; shareKind: 'estimate' | 'invoice' | 'job_change'; id: string; code: string; phone: string; text: string }
   | { kind: 'send_review_ask'; invoiceId: string; phone: string; text: string }
   | { kind: 'reply_customer'; threadId: string; text: string }
   | { kind: 'notify_owner'; title: string; body: string }
