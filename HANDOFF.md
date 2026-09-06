@@ -8,6 +8,14 @@ Sonnet (Mac): don't edit source/tests/migrations here — append requests below 
 (none)
 
 ## Done
+- 2026-09-06 · Next-10 batch #2, prod side (Fable): migration 0009 (enum-only, approved) —
+  expense.log (balanced ledger event on the job; costing + QBO export pick it up free, Expenses
+  card on the job screen), mid-job change orders (job.proposeChange → pending line in
+  line_items → job_change share link texts the customer an Approve button → only OK'd work
+  bills; owner notified both ways, auto), and driveway estimating (matchPriceBook shared
+  matcher + estimate.draftFromWords + "Describe the job" on the quote composer). Landing
+  mirror refreshed (driveway moment now LIVE). Suites: supabase 180, agent 17, ledger 15,
+  smoke 45.
 - 2026-09-05 · Next-10 batch, prod side (Fable): Business Pulse grew the forward book
   (bookedNext28dCents — line-item value on the calendar, next 28 days) and an automation share
   (agentSharePct30d — % of activity-trail actions with actor_role 'system'; null when no trail),

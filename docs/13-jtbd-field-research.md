@@ -50,14 +50,19 @@ tech per day is derivation, not new data). Phone-GPS mileage waits for the nativ
 
 ## Build order (extends the Jobber-gap list)
 
-1. **Change orders** (J3 — days): job → "Add work" → customer text-approve → invoice linked.
-2. **Driveway estimating v1** (J2 — the flagship): voice-memo + photo upload on the estimate
-   composer → transcribe/parse → price-book-matched draft. Needs a transcription/vision model
-   behind the one-swap-point pattern; mock first, real key later ([K]).
-3. **Expenses + receipt parse** (J4): expense entry on the job (feeds costing/ledger), then the
-   photo parse on top.
-4. **Mileage from addresses** (J4): per-tech daily mileage derived from routed jobs; GPS later.
-5. **Deposits** — gated on the rails decision, elevated by J1.
+1. **Change orders** (J3) — ✅ SHIPPED, both stacks (Sep 5–6): prototype "Customer OK first" +
+   portal approval; prod `job.proposeChange` → job_change share link → text-approve → only
+   OK'd work ever bills (migration 0009).
+2. **Driveway estimating v1** (J2) — ✅ SHIPPED v1, both stacks: spoken/typed words →
+   price-book-matched draft lines (`estimate.draftFromWords`; shared near-all-words matcher).
+   v2 = photo/video/voice-memo parsing behind the one-swap-point pattern; needs a model key ([K]).
+3. **Expenses + receipt parse** (J4) — ✅ expenses SHIPPED, both stacks (prototype receipt photos
+   attach; prod `expense.log` writes the ledger, job costing and the QBO export pick it up).
+   Receipt-photo PARSING still open (needs [K]).
+4. **Mileage from addresses** (J4) — ✅ SHIPPED v1 (prototype): per-tech-day miles + weekly
+   per-tech rollup, derived from routed jobs. Prod + phone-GPS later.
+5. **Deposits** — the ask now chains into every big-quote send (prototype); MONEY still gated on
+   the rails decision, elevated by J1.
 
 ## Where the words go
 
