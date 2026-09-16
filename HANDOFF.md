@@ -8,6 +8,37 @@ Sonnet (Mac): don't edit source/tests/migrations here — append requests below 
 (none)
 
 ## Done
+- 2026-09-07 (2) . Marketing agentic-copy refresh (Sonnet, copy-only): landing copy still
+  described only the reactive draft/flag behavior, not the newest agentic features Opus shipped
+  (once-a-day morning brief, one-tap approve-all with a confidence readout, Fill tomorrow, and
+  sharper Insights for slow-payers/maintenance-plan customers/tech overtime). Grounded the copy in
+  the actual src/ implementations (OwnerDashboard.tsx, useRecommendations.ts, businessInsights.ts,
+  insights.ts -- read only, no src/ edits) before writing. Added a second lede paragraph under
+  #agentic: "Every morning it hands you one card -- jobs today, crew booked, cash at risk, and
+  the single best next move. Clear the whole draft queue with one tap, and a weekly readout shows
+  exactly how much ran on its own." and 4 new .auto-chip pills: Fill tomorrow's board, and the
+  three Insight flags (slow-paying customers, maintenance-plan customers, tech overtime). Applied
+  to Current Build/index.html and mirrored here in landing/index.html. Verified via a scoped
+  Playwright screenshot of the #agentic section -- clean render, chip row wraps, demo-card grid
+  untouched.
+- 2026-09-07 . Marketing hero name fix (Sonnet, copy-only): Kapil's real name ("Good
+  morning, Kapil" + "KB" avatar) was baked into the phone-mockup screenshot via the demo
+  Owner seed data. Genericized to "Jordan Ellison" / "JE" / "Ellison HVAC & Plumbing" in
+  field-os's mockData.ts (commit 6277577) and composited the corrected greeting/initials onto
+  the existing hero screenshot pixel-for-pixel (rest of the image untouched -- the live app's
+  dashboard has changed layout since this screenshot was taken, so a full re-screenshot would've
+  changed far more than the name). Applied to Current Build/index.html and mirrored here
+  (all 3 places that reuse this screenshot: hero, Product section, persona tabs).
+- 2026-09-07 . Marketing site font fix (Sonnet, copy-only): dropped Fraunces (the swashy
+  serif Kapil flagged -- curvy j/f, off-brand next to Housecall Pro's clean sans look) from
+  every heading, stat number, price number, and the logo wordmark; unified on IBM Plex Sans
+  with bolder weights (600->700) and tighter tracking so headlines still carry visual weight
+  without the serif. Applied to Current Build/index.html and mirrored here (headline text was
+  already in sync from the Sep 6 hero change -- only the font needed the same patch).
+- 2026-09-06 · Hero tagline refresh (Sonnet, copy-only): landing hero H1 now "The effortless
+  way to run jobs, get paid, and grow." (was "Run the job. Get paid same day. Grow with
+  financing built in.") — Kapil's direction, benchmarked against Housecall Pro's hero pattern.
+  Applied to Current Build/index.html and mirrored here; please commit upstream.
 - 2026-09-06 · Next-10 batch #2, prod side (Fable): migration 0009 (enum-only, approved) —
   expense.log (balanced ledger event on the job; costing + QBO export pick it up free, Expenses
   card on the job screen), mid-job change orders (job.proposeChange → pending line in
