@@ -8,6 +8,13 @@ Sonnet (Mac): don't edit source/tests/migrations here — append requests below 
 (none)
 
 ## Done
+- 2026-09-21 (Opus, docs) . **CLOSED same day** — Opus's admin-panel review additions folded into
+  canonical `docs/14-admin-ops-panel.md`: AML/BSA program, per-tenant fee config, 1099-K (money
+  ops); AI cost & margin governance (agent oversight); number/sender provisioning (comms); SLA
+  tracking (support); maker/checker extended to high-risk config + DSAR/PCI (platform config);
+  internal alerting/on-call (ops/health); new §12 Developer & partner; build order recast as
+  v1 private-beta / v2 paying-tenants / v3 scale+compliance with an explicit buy-vs-build stance.
+  field-os `docs/17` stays a pointer (Opus already reduced it).
 - 2026-09-07 (2) . Marketing agentic-copy refresh (Sonnet, copy-only): landing copy still
   described only the reactive draft/flag behavior, not the newest agentic features Opus shipped
   (once-a-day morning brief, one-tap approve-all with a confidence readout, Fill tomorrow, and

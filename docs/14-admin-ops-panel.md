@@ -2,9 +2,9 @@
 
 *Feature map, Sep 21, 2026 (Kapil's ask: manage tenants, subscriptions, templates, analytics,
 payment queues, communication, role configuration — plus website builder templates, quote/invoice
-templates by trade, and the customization model). This is ops.payrocket.ai: a separate app on the
-prod spine, staffed by us, never visible inside the tenant product. Nothing here is scheduled yet;
-build order at the bottom.*
+templates by trade, and the customization model). Opus's compliance/ops review folded in same day.
+This is ops.payrocket.ai: a separate app on the prod spine, staffed by us, never visible inside
+the tenant product. Nothing here is scheduled yet; build order and buy-vs-build at the bottom.*
 
 ## The customization model (decide this first — every template feature hangs off it)
 
@@ -50,12 +50,19 @@ re-render as it looked in March.
 - Disputes/chargebacks: evidence-deadline queue, per-tenant dispute rate.
 - BNPL/financing ops: application funnel by provider, approvals, stuck applications.
 - Reconciliation: ledger-vs-Stripe drift dashboard (the 12 invariants as a live surface, not just tests).
+- **AML/BSA program**: OFAC/sanctions screening, SAR/CTR workflow, structured transaction
+  monitoring — a program, not ad-hoc flags (much of it bought/embedded from the rails; see below).
+- **Per-tenant fee/pricing config**: the surface that *sets* take-rate/markup — the revenue
+  view only reads it.
+- Tax reporting: **1099-K** generation by GPV thresholds.
 - Capital (later): offer runs, outstanding advances, repayment health.
 
 ### 4 · Agent oversight
 - Fleet metrics: actions/day by kind, auto vs. asked, dismissal rates (high dismissal = broken policy).
 - Kill switch per action kind — global or per tenant; anomaly alerts (reminder-blast patterns).
 - Sampled action review queue: real proposals + rationales, graded for quality.
+- **AI cost & margin governance**: per-tenant model-spend limits and cost-per-tenant monitoring —
+  agentic volume is a COGS line, not free.
 
 ### 5 · Document template studio (quotes, invoices, receipts, after-visit summaries, contracts)
 - Library of system templates per document type, **versioned**, with per-trade variants
@@ -80,10 +87,12 @@ re-render as it looked in March.
 - Message template library (reminders, on-my-way, review asks) — same versioning model.
 - Broadcasts to tenants: release notes, incident banners, targeted nudges by segment.
 - Compliance: opt-out handling, 10DLC registration status per tenant.
+- **Number/sender provisioning**: Twilio number lifecycle, sender identities, SPF/DKIM per tenant.
 
 ### 8 · Support
 - Escalation view linked to tenant detail; per-tenant error surface (webhook failures, sync errors)
   so support sees causes without engineering.
+- **SLA/response tracking** on every queue (first-response, resolution, aging).
 
 ### 9 · Product analytics
 - Activation funnel (signup → first job → first invoice → first payment), feature adoption,
@@ -91,22 +100,44 @@ re-render as it looked in March.
 
 ### 10 · Platform configuration & internal access
 - Internal RBAC: support / money-ops / risk / engineering / read-only; money actions dual-controlled
-  (maker/checker).
+  (maker/checker) — and maker/checker extends to **high-risk config**: plan changes, global flag
+  flips, template publishes.
 - Feature flags & cohort rollouts; environment banners.
 - **Immutable audit log** of every admin action — who, which tenant, when, free-text reason required
   on sensitive ops.
+- **Data privacy & PCI**: DSAR export/delete for tenant *and* end-customer data; PCI-scope tracking.
 
 ### 11 · Ops & health
 - Webhook delivery dashboard, outbox/queue depth, job failures, rails status (Stripe/Wisetack)
   with per-tenant blast radius.
+- **Internal alerting/on-call**: paging on queue depth, reconciliation drift, rails incidents.
+
+### 12 · Developer & partner
+- Per-tenant API keys & webhooks: delivery log, retry, signing secrets.
+- Sandbox/test-mode per tenant.
+- Partner/marketplace console: live integrations, revenue share.
+
+## Buy vs. build
+
+Buy/embed what the rails and vendors already run at scale: disputes, payouts, KYB,
+deliverability, 10DLC, transaction monitoring (Stripe / BaaS / Twilio dashboards and APIs
+surfaced *through* our panel, not rebuilt). Build what is the moat: tenant lifecycle +
+entitlements, impersonate + audit, subscription control, the two template studios, and the
+agent-oversight console — no vendor has those.
 
 ## Build order
 
+**v1 — private beta (before design partners touch money):**
 1. Internal RBAC + immutable audit log (foundation — first regardless of how thin v1 is).
 2. Tenant directory + detail + impersonation (support is day-one).
-3. Payments + risk queues (needed the day real money moves).
-4. Document template studio with the three-layer model (quotes/invoices are the product's face;
+3. Document template studio with the three-layer model (quotes/invoices are the product's face;
    the customization model must exist before design partners start editing).
+
+**v2 — paying tenants:**
+4. Payments + risk queues (needed the day real money moves); per-tenant fee config.
 5. Subscriptions & dunning.
-6. Agent oversight + product analytics.
-7. Website theme gallery + domains; communication broadcasts trail.
+6. Agent oversight (incl. cost governance) + product analytics.
+
+**v3 — scale & compliance:**
+7. Website theme gallery + domains; communication broadcasts + sender provisioning.
+8. AML/BSA program, 1099-K, DSAR/PCI, SLA tracking, alerting/on-call, developer & partner surface.
