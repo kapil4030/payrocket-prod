@@ -33,6 +33,10 @@ export default function TabsLayout() {
         options={{ title: 'Leads', href: isTech ? null : undefined, tabBarIcon: ({ color, size }) => <Ionicons name="flash" color={color} size={size} /> }}
       />
       <Tabs.Screen
+        name="agent"
+        options={{ title: 'Agent', href: isTech ? null : undefined, tabBarIcon: ({ color, size }) => <Ionicons name="hardware-chip" color={color} size={size} /> }}
+      />
+      <Tabs.Screen
         name="jobs"
         options={{ title: 'Jobs', tabBarIcon: ({ color, size }) => <Ionicons name="hammer" color={color} size={size} /> }}
       />

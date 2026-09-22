@@ -4,6 +4,15 @@
 Sonnet (Mac): don't edit source/tests/migrations here — append requests below instead. Copy-only edits
 (landing page, docs) are fine; note them here so they get committed upstream.
 
+**2026-09-22 exception (Kapil, live instruction, overriding the rule above for tonight only):**
+Sonnet is doing real UI-layer source work tonight, scoped to `apps/mobile/src/app` and
+`apps/mobile/src/components` only — porting three screens from the field-os prototype (Agent
+inbox, schedule/availability, technician mode) against the backend Fable shipped tonight. Never
+touching `packages/`, `supabase/`, or `apps/mobile/src/lib/{sign-in,session,session-context,data}.ts`,
+never renumbering routes, gated by root `npm run check` green + `apps/mobile/scripts/smoke.mjs`
+coverage per screen, every commit pushed. Anything needed but missing goes under Open requests
+below instead of being built. Normal rule (no source edits here) resumes after tonight.
+
 ## Open requests
 (none — Opus's Sep-22 BLOCKER is FIXED: customers now land on the app's own /s/[code] page,
 which renders in a real browser and approves with one tap; the share function grew a JSON mode
@@ -24,6 +33,30 @@ including a Playwright click on Approve from a clean browser context.)
   deploy to `payrocket-ops` the same way.
 
 ## Done
+- 2026-09-22 (3) . **Block 1/3 of tonight's mobile assignment — Agent inbox (Sonnet, apps/mobile
+  source, under the live exception above):** ported the prototype's `/agent` screen into its own
+  first-class tab (`apps/mobile/src/app/(tabs)/agent.tsx`), promoted out of a section buried in
+  More — this is the product's differentiator per Kapil, so it gets its own nav slot, hidden for
+  technicians same as Leads/Money. One verb per tab, same as the prototype: "Needs approval" reads
+  `proposal` (status=pending — draft/human trust by construction, auto never sits pending) and
+  approves/dismisses via `proposal.approve`/`proposal.dismiss`; "Handled" is a read-only decision
+  trail (approved/dismissed/executed/failed). The trust dial moved to its own route
+  (`apps/mobile/src/app/agent-settings.tsx`, a tap away via the header gear) exactly like the
+  prototype split its dial out of the inbox on Sep 17 — reads `tenant.trust_overrides` via RLS,
+  writes through `settings.trust`, and locks any chip that would loosen a level client-side (the
+  DB's tighten-only trigger is the real enforcement; this just avoids a round-trip to a 4xx).
+  Shared types/styles/copy pulled into `apps/mobile/src/components/agent-shared.tsx` so the two
+  routes don't drift. `more.tsx` now just points to the new tab instead of duplicating it.
+  Turned out most of the backend wiring the prototype needed was already live and even mocked in
+  smoke.mjs (`proposal.approve`, `settings.trust`, a `tenant` row with `trust_overrides`) — no new
+  command or view was needed, so there's nothing to add under Open requests for this block.
+  Gate: root `npm run check` (198 tests) green; `npm run typecheck` clean across all workspaces
+  including `@field-os/app`; `expo export --platform web` builds clean; extended
+  `apps/mobile/scripts/smoke.mjs` (moved its old "Assistant" checks under More onto the new Agent
+  tab + agent-settings route, added the Handled-tab and gear-navigation checks) — 45/45 smoke
+  checks pass, including the full new flow: rationale shown → Approve → appears in Handled →
+  gear → trust dial → "The dial only tightens" copy on screen. Moving to Block 2 (schedule +
+  availability) next.
 - 2026-09-22 (2) . Logo + prototype-label fix (Sonnet, copy-only): replaced the "PR" letter mark with an inline SVG rocket icon in the nav and footer brand lockups (Kapil's call -- icon, not letters). Also removed the PROTOTYPE pill next to the nav wordmark -- Kapil flagged the marketing page shouldn't say prototype. Note: the hero phone mockup still shows a "PROTOTYPE" chip, but that's baked into the composited screenshot image, not live text -- flagged to Kapil, not touched here (needs an image edit / re-composite, not a text change). Applied to field-os/marketing/index.html and here in landing/index.html.
 - 2026-09-22 . Marketing copy fix (Sonnet, copy-only): dropped the "Built by the team behind Invoice2go" trust-strip line at Kapil's request -- removed the item + its trailing divider cleanly (two trust items remain, one divider). Applied to field-os/marketing/index.html and here in landing/index.html (commit e51cea8), pushed to main -- Vercel auto-redeploys payrocket.ai from this repo's landing/ root, so no manual republish needed. Noted in passing: field-os/marketing/index.html and landing/index.html have diverged in size (1,845,022 vs 1,876,266 bytes after this fix) -- worth a real diff pass at some point to confirm they're still saying the same thing everywhere else; not touched now to keep this change scoped.
 - 2026-09-21 (Opus, docs) . **CLOSED same day** — Opus's admin-panel review additions folded into

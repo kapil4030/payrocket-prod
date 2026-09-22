@@ -21,6 +21,7 @@ export default function RootLayout() {
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="job/[id]" options={{ title: 'Job' }} />
+        <Stack.Screen name="agent-settings" options={{ title: 'Trust settings' }} />
         <Stack.Screen name="customer/[id]" options={{ title: 'Customer' }} />
         <Stack.Screen name="estimate/[id]" options={{ title: 'Quote' }} />
         <Stack.Screen name="invoice/[id]" options={{ title: 'Invoice' }} />

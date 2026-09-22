@@ -369,16 +369,22 @@ async function run() {
   await page.getByRole('button', { name: 'Keep the invoice' }).click();
   await expectText(page, 'on the books as receivable', 'keeping the invoice backs out of the void');
 
-  // 5 · Assistant: rationale visible, approve works.
+  // 5 · Agent inbox: its own tab (Sep 22, ported from the prototype) — one
+  // verb per tab (Needs approval approves/dismisses, Handled is read-only),
+  // trust dial lives on its own route reached via the gear icon.
   await page.goBack();
-  await page.getByText('More', { exact: true }).first().click();
-  await expectText(page, 'no invoice', 'proposal rationale is shown');
+  await page.getByText('Agent', { exact: true }).first().click();
+  await expectText(page, 'no invoice', 'proposal rationale is shown on the Agent tab');
   await page.getByRole('button', { name: 'Approve' }).first().click();
-  await expectText(page, 'Decision trail', 'approved proposal lands in the decision trail');
-  await expectText(page, 'Assistant trust', 'the trust dial is on screen');
+  await page.getByText('Handled', { exact: true }).first().click();
+  await expectText(page, 'Draft the invoice', 'approved proposal lands in the Handled tab');
+  await page.getByLabel('Trust settings').click();
+  await expectText(page, 'Assistant trust', 'the trust dial is on its own route');
   await expectText(page, 'The dial only tightens', 'rule 7 is stated to the owner');
+  await page.goBack();
 
   // 5b · Price book: the quote drafter's raw material is owner-editable.
+  await page.getByText('More', { exact: true }).first().click();
   await page.getByRole('button', { name: 'Price book' }).click();
   await expectText(page, 'Water heater replacement (50 gal)', 'the priced work list renders');
   await page.getByRole('button', { name: 'Add priced work' }).click();
