@@ -103,11 +103,14 @@ for (const step of ['en_route', 'in_progress', 'completed']) {
 }
 
 // ---- 5. the agent auto-invoices (outbox → agent-worker)
-await fetch(`${SUPA}/functions/v1/agent-worker`, { method: 'POST' });
-await new Promise((s) => setTimeout(s, 3000));
-let invoices = await rest('invoice?select=id,status,amount_cents&order=created_at.desc&limit=3');
-let inv = Array.isArray(invoices) ? invoices[0] : null;
-ok('agent auto-invoiced the completed job', !!inv, JSON.stringify(invoices).slice(0, 160));
+// the pg_cron tick runs the agent every minute (guarded by FIELD_OS_CRON_SECRET)
+let inv = null;
+for (let i = 0; i < 16 && !inv; i++) {
+  await new Promise((s) => setTimeout(s, 5000));
+  const invoices = await rest('invoice?select=id,status,amount_cents&order=created_at.desc&limit=3');
+  inv = Array.isArray(invoices) && invoices.length ? invoices[0] : null;
+}
+ok('agent auto-invoiced the completed job (via the real cron tick)', !!inv);
 if (inv) {
   r = await cmd('invoice.send', { invoiceId: inv.id });
   ok('invoice.send', r.status === 200, JSON.stringify(r.body).slice(0, 140));

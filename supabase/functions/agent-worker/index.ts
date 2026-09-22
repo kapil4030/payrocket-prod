@@ -113,7 +113,16 @@ async function drainOne(tx: Tx, row: OutboxRow, rails: Messaging): Promise<numbe
   return written;
 }
 
+// Only the pg_cron tick (or an operator with the secret) may trigger a run:
+// this surface drafts invoices and sends messages, not a public button.
+const CRON_SECRET = Deno.env.get('FIELD_OS_CRON_SECRET') ?? '';
+function cronAuthorized(req: Request): boolean {
+  if (!CRON_SECRET) return true; // unset = open (local/dev); hosted sets it
+  return (req.headers.get('x-cron-secret') ?? '') === CRON_SECRET;
+}
+
 Deno.serve(async (req: Request): Promise<Response> => {
+  if (!cronAuthorized(req)) return new Response('forbidden', { status: 403 });
   if (req.method !== 'POST' && req.method !== 'GET') return json({ error: 'GET or POST' }, 405);
 
   const rails = messagingFromEnv((k) => Deno.env.get(k));
