@@ -20,15 +20,32 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (!secret) return oops('This link is temporarily unavailable', 500);
   const code = new URL(req.url).pathname.split('/').filter(Boolean).pop() ?? '';
 
+  const wantsJson = (req.headers.get('accept') ?? '').includes('application/json');
+  const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'accept, content-type', 'access-control-allow-methods': 'GET, POST, OPTIONS' } as const;
+  const asJson = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...CORS } });
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+
   try {
     if (req.method === 'GET') {
       const view = await sql.begin(async (tx) => loadShare(asQ(tx), secret, code));
+      // Supabase's shared domain forces text/plain + a sandbox CSP onto HTML
+      // responses, so browsers can never render these pages from *.supabase.co
+      // (Opus, Sep 22 review). The app's own /s/[code] screen is the customer
+      // page now; it reads this JSON. HTML remains for a future custom domain.
+      if (wantsJson) return asJson({ ok: true, view });
       return html(renderSharePage(view));
     }
     if (req.method === 'POST') {
-      const form = await req.formData().catch(() => null);
-      const decision = form?.get('decision');
-      const note = typeof form?.get('note') === 'string' ? String(form.get('note')) : '';
+      let decision: unknown; let note = '';
+      if ((req.headers.get('content-type') ?? '').includes('application/json')) {
+        const body = await req.json().catch(() => ({}));
+        decision = body?.decision; note = typeof body?.note === 'string' ? body.note : '';
+      } else {
+        const form = await req.formData().catch(() => null);
+        decision = form?.get('decision');
+        note = typeof form?.get('note') === 'string' ? String(form.get('note')) : '';
+      }
       if (decision !== 'approve' && decision !== 'decline' && decision !== 'changes') return oops('That action is not available', 422);
       const { view, message } = await sql.begin(async (tx) => {
         const q = asQ(tx);
@@ -42,6 +59,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
               : 'No problem — the business has been told.',
         };
       });
+      if (wantsJson) return asJson({ ok: true, view, message });
       return html(renderSharePage(view, { message }));
     }
     return oops('Method not allowed', 405);

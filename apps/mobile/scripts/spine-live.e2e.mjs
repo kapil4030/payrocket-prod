@@ -71,17 +71,20 @@ ok('estimate.send (mock SMS)', r.status === 200, JSON.stringify(r.body).slice(0,
 
 r = await cmd('share.link', { kind: 'estimate', id: estimateId });
 ok('share.link mints a customer link', r.status === 200 && !!r.body?.result?.code, JSON.stringify(r.body).slice(0, 120));
-const shareUrl = r.body?.result?.code ? `${SUPA}/functions/v1/share/${r.body.result.code}` : '';
+const shareUrl = r.body?.result?.code ? `${BASE}/s/${r.body.result.code}` : '';
 
-// ---- 3. the CUSTOMER approves from the public page (no auth)
-let shareHtml = shareUrl ? await (await fetch(shareUrl)).text() : '';
-ok('public share page renders the quote', /Replace condenser fan motor/.test(shareHtml), shareHtml.slice(0, 120));
-if (shareUrl) {
-  const fd = new URLSearchParams({ decision: 'approve' });
-  const dr = await fetch(shareUrl, { method: 'POST', body: fd });
-  const dh = await dr.text();
-  ok('customer approval accepted', dr.ok && /approved|Thank you/i.test(dh));
-}
+// ---- 3. the CUSTOMER approves on the app's own /s page, in a REAL browser
+// (the function's raw HTML is unusable: Supabase's shared domain forces
+// text/plain + a sandbox CSP — this is the regression Opus caught)
+const cust = await (await browser.newContext()).newPage();
+await cust.goto(shareUrl, { waitUntil: 'networkidle' });
+await cust.waitForTimeout(2500);
+ok('customer page renders the quote in a browser', await cust.getByText(/Replace condenser fan motor/).first().isVisible().catch(() => false));
+ok('customer page shows the total', await cust.getByText('$670.00').first().isVisible().catch(() => false));
+await cust.getByText(/^Approve —/).click({ timeout: 10000 }).catch(() => {});
+await cust.waitForTimeout(3000);
+ok('customer approval accepted', await cust.getByText(/Thank you|approved/i).first().isVisible().catch(() => false));
+await cust.close();
 
 // job exists now (created by approval)
 const rest = async (q) => (await fetch(`${SUPA}/rest/v1/${q}`, { headers: { apikey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? anonFromEnv(), authorization: `Bearer ${tok}` } })).json();

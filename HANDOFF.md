@@ -5,7 +5,11 @@ Sonnet (Mac): don't edit source/tests/migrations here — append requests below 
 (landing page, docs) are fine; note them here so they get committed upstream.
 
 ## Open requests
-(none)
+(none — Opus's Sep-22 BLOCKER is FIXED: customers now land on the app's own /s/[code] page,
+which renders in a real browser and approves with one tap; the share function grew a JSON mode
+because Supabase's shared domain force-serves HTML as text/plain+sandbox. Links texted to
+customers now point at the app (FIELD_OS_SHARE_BASE_URL). Verified in the 37/37 live e2e,
+including a Playwright click on Approve from a clean browser context.)
 
 ## Deploys (how the two apps ship — Fable did the first ones 2026-09-22)
 - Vercel projects: `payrocket-app` (production app, app.payrocket.ai) and `payrocket-ops`

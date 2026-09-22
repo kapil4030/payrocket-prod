@@ -93,7 +93,7 @@ export default function SignInScreen() {
             <TextInput
               value={biz.businessName}
               onChangeText={(t) => setBiz((b) => ({ ...b, businessName: t }))}
-              placeholder="Bansal HVAC & Plumbing"
+              placeholder="Ellison HVAC & Plumbing"
               placeholderTextColor={Colors.gray}
               style={styles.input}
               accessibilityLabel="Business name"

@@ -75,7 +75,8 @@ export function twilioMessaging(
  * LOUDLY via mode, never half-configured sends. */
 export function messagingFromEnv(env: (k: string) => string | undefined, fetchImpl: typeof fetch = fetch): Messaging {
   const mode = env('FIELD_OS_RAILS') ?? 'mock';
-  const shareBaseUrl = `${(env('SUPABASE_URL') ?? 'http://127.0.0.1:54321').replace(/\/+$/, '')}/functions/v1/share/`;
+  const shareBaseUrl = env('FIELD_OS_SHARE_BASE_URL')
+    ?? `${(env('SUPABASE_URL') ?? 'http://127.0.0.1:54321').replace(/\/+$/, '')}/functions/v1/share/`;
   const shareSecret = env('FIELD_OS_JWT_SECRET') ?? env('SUPABASE_JWT_SECRET') ?? '';
   const base = { mode, shareBaseUrl, shareSecret };
   const sid = env('TWILIO_ACCOUNT_SID'), token = env('TWILIO_AUTH_TOKEN'), from = env('TWILIO_FROM_NUMBER');

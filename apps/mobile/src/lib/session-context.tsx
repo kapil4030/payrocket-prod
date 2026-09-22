@@ -2,7 +2,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from 'react';
 
-import { SUPABASE_ANON_KEY, SUPABASE_URL } from './config';
+import { SHARE_BASE_URL, SUPABASE_ANON_KEY, SUPABASE_URL } from './config';
 import { SessionStore } from './session';
 import type { SessionState } from './session';
 
@@ -10,7 +10,7 @@ const Ctx = createContext<SessionStore | null>(null);
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const store = useMemo(
-    () => new SessionStore({ url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY, fetch: (...a) => fetch(...a), storage: AsyncStorage }),
+    () => new SessionStore({ url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY, shareBase: SHARE_BASE_URL, fetch: (...a) => fetch(...a), storage: AsyncStorage }),
     [],
   );
   useEffect(() => {

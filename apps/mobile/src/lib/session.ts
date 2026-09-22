@@ -27,6 +27,8 @@ export interface SessionState {
 }
 
 export interface SessionDeps {
+  /** Customer share-link base (the app's /s/ page). */
+  shareBase?: string;
   url: string;
   anonKey: string;
   fetch: typeof fetch;
@@ -61,7 +63,7 @@ export class SessionStore {
 
   /** A FieldOSClient for the current token (cheap to construct; no caching to go stale). */
   client(): FieldOSClient {
-    return new FieldOSClient({ url: this.deps.url, token: this.state.token, anonKey: this.deps.anonKey, fetch: this.deps.fetch });
+    return new FieldOSClient({ url: this.deps.url, token: this.state.token, anonKey: this.deps.anonKey, fetch: this.deps.fetch, shareBase: this.deps.shareBase });
   }
 
   /** Restore a persisted session at boot; refresh it if expired. */

@@ -65,6 +65,8 @@ export interface FieldOSClientOptions {
   token: string;
   /** Project anon key — PostgREST requires it as `apikey` alongside the JWT. */
   anonKey?: string;
+  /** Base URL for customer share links (the app's own /s/ page). */
+  shareBase?: string;
   /** Injected for tests; defaults to global fetch. */
   fetch?: typeof fetch;
 }
@@ -75,12 +77,14 @@ export class FieldOSClient {
   private readonly base: string;
   private readonly token: string;
   private readonly anonKey: string;
+  private readonly shareBase?: string;
   private readonly doFetch: Fetch;
 
   constructor(opts: FieldOSClientOptions) {
     this.base = opts.url.replace(/\/+$/, '');
     this.token = opts.token;
     this.anonKey = opts.anonKey ?? '';
+    this.shareBase = opts.shareBase;
     this.doFetch = opts.fetch ?? fetch;
   }
 
@@ -141,10 +145,13 @@ export class FieldOSClient {
     return this.command('user.acceptInvite' as never, { code } as never) as Promise<AcceptResult>;
   }
 
-  /** Mint the customer-facing link for a quote or invoice. */
+  /** Mint the customer-facing link for a quote or invoice. The page customers
+   * open is the app's own /s/[code] screen (Supabase's shared domain refuses
+   * to render HTML); shareBase overrides where links point. */
   async shareLink(kind: ShareKind, id: string): Promise<ShareLink & { url: string }> {
     const out = (await this.command('share.link' as never, { kind, id } as never)) as ShareLink;
-    return { ...out, url: `${this.base}/functions/v1/share/${out.code}` };
+    const base = this.shareBase ?? `${this.base}/functions/v1/share/`;
+    return { ...out, url: `${base}${out.code}` };
   }
 
   // ------------------------------------------------------------- reads

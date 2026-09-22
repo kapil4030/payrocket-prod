@@ -1,0 +1,177 @@
+// The CUSTOMER's page — /s/[code], opened from a text. No sign-in, no session:
+// a homeowner taps the link and sees their quote, invoice, or added-work ask,
+// and (for a decidable one) answers with one tap. Data comes from the share
+// Edge Function's JSON mode; the code in the URL IS the authorization (signed,
+// expiring). This screen exists because Supabase's shared domain refuses to
+// render the function's own HTML (text/plain + sandbox CSP — Opus, Sep 22).
+import { useLocalSearchParams } from 'expo-router';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { SUPABASE_URL } from '@/lib/config';
+import { fmtCents } from '@/lib/money';
+import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
+import { Badge, Button, Card } from '@/lib/ui';
+
+interface ShareView {
+  kind: 'estimate' | 'invoice' | 'job_change';
+  businessName: string;
+  customerName: string;
+  title: string;
+  status: string;
+  totalCents: number;
+  lineItems: { description: string; qty: number; unit_cents: number }[];
+  dueOn: string | null;
+  decidable: boolean;
+}
+
+const KIND_LABEL = { estimate: 'Quote', invoice: 'Invoice', job_change: 'Added work' } as const;
+
+export default function CustomerSharePage() {
+  const { code } = useLocalSearchParams<{ code: string }>();
+  const [view, setView] = useState<ShareView | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [note, setNote] = useState('');
+
+  const url = `${SUPABASE_URL}/functions/v1/share/${code ?? ''}`;
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch(url, { headers: { accept: 'application/json' } });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body?.view) throw new Error('This link is not valid or has expired. Ask the business to send a fresh one.');
+      setView(body.view as ShareView);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load this link.');
+    }
+  }, [url]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function decide(decision: 'approve' | 'decline' | 'changes') {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({ decision, note: note.trim() }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body?.view) throw new Error('That did not go through — try again.');
+      setView(body.view as ShareView);
+      setMessage(typeof body.message === 'string' ? body.message : null);
+      setAsking(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'That did not go through — try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (error) {
+    return (
+      <View style={[styles.screen, styles.center]}>
+        <Text style={styles.oopsTitle}>Hmm.</Text>
+        <Text style={styles.oopsBody}>{error}</Text>
+      </View>
+    );
+  }
+  if (!view) {
+    return (
+      <View style={[styles.screen, styles.center]}>
+        <ActivityIndicator color={Colors.accent} />
+      </View>
+    );
+  }
+
+  const tone = view.status === 'approved' || view.status === 'paid' ? 'success'
+    : view.status === 'declined' ? 'danger' : 'info';
+
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.body}>
+      <Text style={styles.brand}>{view.businessName}</Text>
+      <Card>
+        <View style={styles.head}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.kind}>{KIND_LABEL[view.kind]} for {view.customerName.split(' ')[0]}</Text>
+            <Text style={styles.title}>{view.title}</Text>
+          </View>
+          <Badge label={view.status} tone={tone} />
+        </View>
+
+        {view.lineItems.map((li, i) => (
+          <View key={i} style={styles.itemRow}>
+            <Text style={styles.itemDesc}>{li.description}{li.qty > 1 ? `  ×${li.qty}` : ''}</Text>
+            <Text style={styles.itemAmt}>{fmtCents(li.unit_cents)}{li.qty > 1 ? ' ea' : ''}</Text>
+          </View>
+        ))}
+        <View style={styles.totalRow}>
+          <Text style={styles.totalLabel}>Total</Text>
+          <Text style={styles.totalAmt}>{fmtCents(view.totalCents)}</Text>
+        </View>
+        {view.dueOn ? <Text style={styles.due}>Due {view.dueOn}</Text> : null}
+      </Card>
+
+      {message ? <Text style={styles.message}>{message}</Text> : null}
+
+      {view.decidable && !message && (
+        <Card>
+          {!asking ? (
+            <>
+              <Button label={busy ? 'Sending…' : `Approve — ${fmtCents(view.totalCents)}`} onPress={() => void decide('approve')} disabled={busy} />
+              {view.kind !== 'job_change' && (
+                <Button label="Ask for changes" variant="secondary" onPress={() => setAsking(true)} disabled={busy} />
+              )}
+              <Button label="Decline" variant="ghost" onPress={() => void decide('decline')} disabled={busy} />
+            </>
+          ) : (
+            <>
+              <Text style={styles.noteLabel}>What should they change?</Text>
+              <TextInput
+                value={note}
+                onChangeText={setNote}
+                placeholder="e.g. can we do the cheaper unit?"
+                placeholderTextColor={Colors.gray}
+                style={styles.noteInput}
+                multiline
+                accessibilityLabel="Requested changes"
+              />
+              <Button label={busy ? 'Sending…' : 'Send it back'} onPress={() => void decide('changes')} disabled={busy || !note.trim()} />
+              <Button label="Never mind" variant="ghost" onPress={() => setAsking(false)} />
+            </>
+          )}
+        </Card>
+      )}
+
+      <Text style={styles.footer}>Sent with Payrocket</Text>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: Colors.paper },
+  body: { padding: Spacing.lg, paddingTop: Spacing.xl, maxWidth: 560, width: '100%', alignSelf: 'center' },
+  center: { alignItems: 'center', justifyContent: 'center', padding: Spacing.xl },
+  brand: { fontSize: FontSizes.lg, fontWeight: '700', color: Colors.navy, marginBottom: Spacing.md },
+  head: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, marginBottom: Spacing.md },
+  kind: { fontSize: FontSizes.sm, color: Colors.slate },
+  title: { fontSize: FontSizes.lg, fontWeight: '600', color: Colors.ink, marginTop: 2 },
+  itemRow: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.md, paddingVertical: Spacing.xs },
+  itemDesc: { flex: 1, color: Colors.ink },
+  itemAmt: { color: Colors.slate },
+  totalRow: { flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: Colors.line, marginTop: Spacing.sm, paddingTop: Spacing.sm },
+  totalLabel: { fontWeight: '600', color: Colors.ink },
+  totalAmt: { fontWeight: '700', color: Colors.navy, fontSize: FontSizes.base },
+  due: { color: Colors.slate, marginTop: Spacing.xs, fontSize: FontSizes.sm },
+  message: { color: Colors.success, fontWeight: '600', marginVertical: Spacing.md, textAlign: 'center' },
+  noteLabel: { color: Colors.ink, fontWeight: '600', marginBottom: Spacing.xs },
+  noteInput: { borderWidth: 1, borderColor: Colors.line, borderRadius: Radius.md, backgroundColor: Colors.white, color: Colors.ink, padding: Spacing.sm, minHeight: 72, marginBottom: Spacing.sm },
+  oopsTitle: { fontSize: FontSizes.xl, fontWeight: '700', color: Colors.navy, marginBottom: Spacing.sm },
+  oopsBody: { color: Colors.slate, textAlign: 'center' },
+  footer: { color: Colors.gray, fontSize: FontSizes.sm, textAlign: 'center', marginTop: Spacing.xl },
+});
