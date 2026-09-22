@@ -24,6 +24,18 @@ quote → send → approve → job → Pulse), and diffed the route trees:
 The spine (lead→quote→job→invoice, the agent, the Pulse) is live. The gaps are the surfaces
 around it.
 
+## Status update — Sep 22 (later), verified live by Opus
+Since this audit was written, Fable/Sonnet shipped several P0s (re-tested live end to end):
+- **P0 #1 Get paid** — SHIPPED. Card pay from the invoice share page (mock rail settles; Stripe
+  test mode is a config flip). Pulse "Collected" updates.
+- **P0 #2 Schedule/dispatch** — SHIPPED. "Who's free" grid on the job, with a confirm step.
+- **P0 #3 Team** — PARTIAL. A teammate can be added and scheduled; sign-in **invites aren't live
+  yet** ("linked when invites ship"), so tech-as-login can't be tested.
+- **Blocker (share page)** — FIXED. Customer pages now render from `payrocket-app.vercel.app/s/<jwt>`.
+- **Placeholder leak** — FIXED (now "Ellison HVAC & Plumbing").
+Still open here: **P0 #4 messaging**, and the P1/P2 items below. New small bugs from the re-test
+are in HANDOFF (double-draft 500, `s/[code]` title leak, stale "More → AI Assistant" copy).
+
 ## Port backlog — ranked by week-one need
 
 ### P0 — a real shop hits these in week one

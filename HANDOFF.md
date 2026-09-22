@@ -230,3 +230,47 @@ passes on the public surface. No prod source touched. Severity-ordered.
 - **Fix:** signup Business-name placeholder "Bansal HVAC & Plumbing" leaks Kapil's real surname —
   genericize (e.g. "Summit Air & Heat").
 - Minor: the owner's post-send toast "we texted Dana their link" — see the Twilio honesty caveat.
+
+## 2026-09-22 (Opus) — readiness RE-TEST after Fable/Sonnet's fixes (review only)
+Re-walked the live app end-to-end (mobile) after the last hour's commits. Verifying the
+prior review's items + the new work.
+
+### VERIFIED FIXED / WORKING LIVE
+- **Blocker (customer share page) is FIXED.** Owner now gets a `payrocket-app.vercel.app/s/<jwt>`
+  link (app domain, renders); opening it fresh shows the real quote with Approve/Ask-for-changes/
+  Decline. The `/s/[code]` app page + JSON share function + content-type guard test all live.
+- **Placeholder leak FIXED** — signup Business-name placeholder is "Ellison HVAC & Plumbing" live.
+- **Card pay from the share page WORKS** (gap P0 #1) — invoice share page shows "Pay $X by card"
+  + "or pay by check/cash with your tech"; mock rail settled → status "paid" → Pulse "Collected"
+  updated to $3,800. No real card form (mock). 
+- **Schedule/dispatch grid WORKS** (gap P0 #2) — "who's free" grid (person × time), a11y labels
+  ("Tomas — 9:00 AM open"), a confirm step, then the job goes Scheduled.
+- **Tech day-flow WORKS** — Head out (en route) → Arrived (in progress) → Close the job →
+  assistant auto-drafts the invoice.
+- **Full money week is green end to end:** signup → customer → quote → send → approve → job →
+  schedule → complete → invoice → send → pay by card → Pulse Collected. Ledger-derived numbers,
+  no fabrication.
+- Assistant promoted to its own **Agent** tab (was buried in More). Good.
+
+### NEW BUGS
+- **[Medium] Double-draft invoice → raw 500.** After a job closes and the invoice exists, the job
+  screen still shows "Draft the invoice"; tapping it calls `POST commands/invoice.createFromJob`
+  → **500** and shows "Retry". Make it idempotent (return the existing invoice) or hide/relabel the
+  button to "View invoice" once one exists. Violates "no dead ends / never a raw error."
+- **[Low] Customer page title leak:** the `/s/[code]` share + pay pages show the literal route
+  name "s/[code]" as the top-bar title (should be the business name, or "Your quote"/"Your
+  invoice"). Customer-facing polish — apps/mobile `s/[code].tsx` header. (Sonnet lane.)
+- **[Low] Stale copy:** job-close toast says "wait for approval under More → AI Assistant", but
+  the assistant is now its own **Agent** tab. Update the pointer. (Sonnet lane.)
+
+### STILL OPEN — signup abuse (Fable auth lane), concrete spec
+Signup (`tenant.signup`) takes email+password with no email verification, no rate limit, no
+captcha (confirmed: nothing in supabase/functions or migrations). A script can create unlimited
+tenants, each of which can fire agent proposals and (once Twilio/email are live) real outbound.
+Recommend before public launch: (1) Supabase Auth email confirmation on signup (block tenant
+provisioning until confirmed, or provision but gate outbound); (2) per-IP + per-email signup
+rate limit at the edge (e.g. 5/hour/IP → 429); (3) a captcha/turnstile on the signup form.
+Cheapest first cut: turn on Supabase email confirmation + an edge rate-limit on the signup path.
+
+### Not yet tested this pass (next): assistant inbox approve/dismiss depth, and a deeper
+### payrocket-ops admin pass (money-ops queues, maker/checker, impersonation, audit).
