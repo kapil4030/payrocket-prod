@@ -205,6 +205,20 @@ export async function toDomainEvent(db: Q, tenantId: string, row: OutboxRow): Pr
       return { type: 'job.change_decided', at, jobId, title: rows[0].title, customerName: rows[0].customer_name, approved: p.approved === true, amountCents: num(p.amountCents) ?? 0 };
     }
 
+    case 'message.received': {
+      // Emit-time payload: messageId, customerId. Enriched with the message
+      // body (the triage regexes' input) at drain time.
+      const messageId = str(p.messageId);
+      const customerId = str(p.customerId);
+      if (!messageId || !customerId) return null;
+      const { rows } = await db.query<{ body: string }>(
+        `select body from message where tenant_id = $1 and id = $2`,
+        [tenantId, messageId],
+      );
+      if (rows.length === 0) return null;
+      return { type: 'message.received', at, threadId: customerId, customerId, text: rows[0].body };
+    }
+
     default:
       return null; // no policy speaks this event yet; publish without proposals
   }

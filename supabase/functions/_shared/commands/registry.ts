@@ -24,6 +24,7 @@ import { getMe } from './me.ts';
 import { createUser, setUserRate } from './users.ts';
 import { applyPlan, planWeekCommand } from './schedule.ts';
 import { seedExamples } from './seed.ts';
+import { listMessages, markThreadRead, sendMessage } from './messages.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Handler = (ctx: CommandCtx, input: any) => Promise<unknown>;
@@ -36,6 +37,10 @@ export const COMMANDS: Record<string, Handler> = {
   'customer.create': (ctx, i) => createCustomer(ctx, i),
   'customer.update': (ctx, i) => updateCustomer(ctx, i?.customerId, i?.patch ?? {}),
   'customer.portalLink': (ctx, i) => customerPortalLink(ctx, i?.customerId),
+
+  'message.send': (ctx, i) => sendMessage(ctx, i ?? {}),
+  'message.list': (ctx, i) => listMessages(ctx, i ?? {}),
+  'message.markRead': (ctx, i) => markThreadRead(ctx, i ?? {}),
 
   'lead.create': (ctx, i) => createLead(ctx, i),
   'lead.convert': (ctx, i) => convertLead(ctx, i?.leadId, i ?? {}),

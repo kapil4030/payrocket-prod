@@ -31,6 +31,7 @@ import type { AcceptResult, InviteResult } from '../invites.ts';
 import type { ShareKind, ShareLink } from '../share.ts';
 import type { ApplyPlanInput, ApplyPlanResult, PlanWeekInput, PlanWeekResult, PlannedMove } from './schedule.ts';
 import type { SeedExamplesResult } from './seed.ts';
+import type { MessageRow, ThreadKey } from './messages.ts';
 
 export type {
   LineItemIn,
@@ -60,6 +61,7 @@ export type {
   DraftFromWordsInput, DraftFromWordsResult,
   LogExpenseInput, LogExpenseResult,
   ProposeChangeInput, ProposeChangeResult, DecideChangeResult,
+  MessageRow, ThreadKey,
 };
 
 /** A calendar slot as the job commands take it. */
@@ -82,6 +84,10 @@ export interface CommandContracts {
   'customer.create': { input: CreateCustomerInput; result: CustomerRow };
   'customer.update': { input: { customerId: string; patch: UpdateCustomerInput }; result: CustomerRow };
   'customer.portalLink': { input: { customerId: string }; result: { code: string; url: string | null; expiresAt: string } };
+
+  'message.send': { input: ThreadKey & { body: string }; result: MessageRow };
+  'message.list': { input: ThreadKey & { limit?: number }; result: MessageRow[] };
+  'message.markRead': { input: ThreadKey; result: { marked: number } };
 
   'lead.create': { input: CreateLeadInput; result: LeadRow };
   'lead.convert': { input: { leadId: string } & ConvertLeadInput; result: ConvertLeadResult };
@@ -141,6 +147,7 @@ export type CommandName = keyof CommandContracts;
 export const COMMAND_NAMES = [
   'me.get', 'user.create', 'tenant.seedExamples',
   'customer.create', 'customer.update', 'customer.portalLink',
+  'message.send', 'message.list', 'message.markRead',
   'lead.create', 'lead.convert', 'lead.archive',
   'estimate.create', 'estimate.update', 'estimate.send', 'estimate.approve', 'estimate.decline',
   'pricebook.save', 'estimate.draftFromWords', 'expense.log', 'job.proposeChange', 'job.decideChange',

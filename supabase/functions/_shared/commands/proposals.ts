@@ -117,8 +117,26 @@ export async function executeAction(ctx: CommandCtx, action: AgentAction): Promi
       });
       return { summary: `Lead converted; quote drafted: ${action.title} (${res.estimateId ?? 'no estimate'})` };
     }
-    case 'reply_customer':
-      throw new CommandError('unsupported_action', `no rail for ${action.kind} yet`);
+    // The agent answers a customer thread: write the outbound row, then SMS
+    // it (threadId IS the customerId — messages.ts). sender_id '' = the
+    // assistant; the proposal row carries the human-readable why.
+    case 'reply_customer': {
+      const rails = ctx.rails;
+      if (!rails) throw new CommandError('unsupported_action', 'no messaging rails configured');
+      const { rows } = await ctx.db.query<{ phone: string }>(
+        `select phone from customer where tenant_id = $1 and id = $2`,
+        [ctx.tenantId, action.threadId],
+      );
+      if (rows.length === 0) throw new CommandError('not_found', 'no such customer thread');
+      if (!rows[0].phone) throw new CommandError('no_contact', 'customer has no phone on file');
+      await ctx.db.query(
+        `insert into message (tenant_id, id, customer_id, direction, channel, sender_id, body)
+         values ($1, $2, $3, 'out', 'sms', '', $4)`,
+        [ctx.tenantId, newId(), action.threadId, action.text],
+      );
+      await rails.sendSms(rows[0].phone, action.text);
+      return { summary: `Replied to the customer (${rails.mode}): ${action.text.slice(0, 80)}` };
+    }
     default:
       throw new CommandError('unsupported_action', 'unknown action kind');
   }

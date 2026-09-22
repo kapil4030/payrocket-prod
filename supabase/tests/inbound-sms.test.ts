@@ -1,7 +1,8 @@
-/** Inbound SMS on the real schema: a text becomes a lead through the real
- * command (activity + outbox → the agent notifies the owner); a follow-up
- * text joins the open lead; known customers keep their name; the Twilio
- * signature scheme accepts genuine and refuses tampered. */
+/** Inbound SMS on the real schema: a stranger's text becomes a lead through
+ * the real command (activity + outbox → the agent notifies the owner); a
+ * follow-up text joins the open lead; a KNOWN customer's text lands in their
+ * message thread (0011) and the agent triages it; the Twilio signature
+ * scheme accepts genuine and refuses tampered. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -15,7 +16,9 @@ import { handleInboundSms, resolveInboundTenant, twilioSignature, verifyTwilioSi
 import { toDomainEvent } from '../functions/_shared/domain-events.ts';
 import type { OutboxRow } from '../functions/_shared/domain-events.ts';
 
-const M = ['0001_init.sql', '0002_operations_spine.sql', '0003_auth_and_views.sql', '0004_postgrest_reads.sql', '0005_messaging_and_routing.sql', '0006_price_book.sql', '0007_reliability.sql', '0008_customer_voice_and_costing.sql']
+import { readdirSync } from 'node:fs';
+const M = readdirSync(new URL('../migrations', import.meta.url))
+  .filter((f) => f.endsWith('.sql')).sort()
   .map((f) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
 
 const T = newId();
@@ -69,12 +72,37 @@ test('a second text from the same number joins the open lead — one card, whole
   assert.equal(count[0].n, 1, 'no duplicate lead');
 });
 
-test('a known customer texting in keeps their name in the inbox', async () => {
+test('a known customer texting in lands in their thread, and the agent triages it', async () => {
   const out = await db.transaction(async (tx) =>
-    handleInboundSms(tx as unknown as Q, T, { from: '+15122201145', body: 'Upstairs AC acting up again.' }),
+    handleInboundSms(tx as unknown as Q, T, { from: '+15122201145', body: 'How much do I owe you?' }),
   );
-  const { rows } = await db.query<{ name: string }>(`select name from lead where id = '${out.leadId}'`);
-  assert.equal(rows[0].name, 'Linda Harper');
+  assert.ok(out.messageId, 'thread row, not a lead');
+  assert.equal(out.leadId, undefined);
+
+  const { rows } = await db.query<{ customer_id: string; direction: string; channel: string; body: string }>(
+    `select customer_id, direction, channel, body from message where id = '${out.messageId}'`,
+  );
+  assert.equal(rows[0].customer_id, 'cust-linda');
+  assert.equal(rows[0].direction, 'in');
+  assert.equal(rows[0].channel, 'sms');
+
+  // The outbox event enriches into the triage policy's input.
+  const { rows: obx } = await db.query<OutboxRow>(
+    `select id, tenant_id, type, payload, created_at from domain_event_outbox where tenant_id = '${T}' and type = 'message.received'`,
+  );
+  assert.equal(obx.length, 1);
+  const ev = await toDomainEvent(q, T, obx[0]);
+  assert.ok(ev && ev.type === 'message.received');
+  assert.equal(ev.customerId, 'cust-linda');
+  assert.match(ev.text, /owe/);
+  const [p] = decide(ev, { now: new Date().toISOString() });
+  assert.ok(p, 'triage produced a proposal');
+
+  // No lead was created for a known customer.
+  const { rows: leads } = await db.query<{ n: number }>(
+    `select count(*)::int as n from lead where tenant_id = '${T}' and phone = '+15122201145'`,
+  );
+  assert.equal(leads[0].n, 0);
 });
 
 test('tenant routing: pinned env wins; a single tenant resolves; two tenants without a pin refuse', async () => {

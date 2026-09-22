@@ -10,6 +10,7 @@
 import type { CommandCtx, Q } from './commands/context.ts';
 import { CommandError } from './commands/context.ts';
 import { createLead } from './commands/leads.ts';
+import { recordInboundCustomerMessage } from './commands/messages.ts';
 
 // ---------------------------------------------------------------- signature
 
@@ -67,16 +68,22 @@ const prettyPhone = (p: string): string => {
 };
 
 export interface InboundResult {
-  leadId: string;
+  /** Set when the text became (or extended) a lead — the sender was unknown. */
+  leadId?: string;
+  /** Set when the sender is a KNOWN customer: the text landed in their message thread (0011). */
+  messageId?: string;
   /** true when the text joined an already-open lead instead of creating a duplicate. */
   appended: boolean;
 }
 
 /**
- * The text becomes (or extends) a lead. A second text from the same number
- * while their request is still open appends to it — one caller, one card in
- * the inbox. New numbers go through the REAL lead.create command (activity
- * row + lead.created outbox → the agent notifies the owner).
+ * A KNOWN customer's text lands in their two-way message thread — the
+ * `message.received` outbox event puts the agent's inboundTriage policy on it
+ * (auto-answer lookups, draft replies, page on emergencies). Anyone else
+ * becomes (or extends) a lead: a second text from the same number while their
+ * request is still open appends to it — one caller, one card in the inbox.
+ * New numbers go through the REAL lead.create command (activity row +
+ * lead.created outbox → the agent notifies the owner).
  */
 export async function handleInboundSms(
   db: Q,
@@ -87,6 +94,25 @@ export async function handleInboundSms(
   const from = msg.from.trim();
   const body = msg.body.trim();
   if (!from) throw new CommandError('invalid_sms', 'no sender number');
+
+  const systemActor = async (): Promise<CommandCtx> => {
+    const { rows: actors } = await db.query<{ id: string; role: 'owner' | 'dispatcher' | 'technician' }>(
+      `select id, role from app_user where tenant_id = $1 and role <> 'customer' order by (role = 'owner') desc, created_at limit 1`,
+      [tenantId],
+    );
+    if (actors.length === 0) throw new CommandError('not_found', 'this company has no staff to receive messages');
+    return { db, tenantId, actorId: actors[0].id, actorRole: actors[0].role, now };
+  };
+
+  // Known customer? Their text is a REPLY, not a lead.
+  const { rows: known } = await db.query<{ id: string }>(
+    `select id from customer where tenant_id = $1 and regexp_replace(phone, '\\D', '', 'g') = regexp_replace($2, '\\D', '', 'g') limit 1`,
+    [tenantId, from],
+  );
+  if (known.length > 0) {
+    const row = await recordInboundCustomerMessage(await systemActor(), known[0].id, body);
+    return { messageId: row.id, appended: false };
+  }
 
   const { rows: open } = await db.query<{ id: string; message: string }>(
     `select id, message from lead where tenant_id = $1 and phone = $2 and status in ('new', 'contacted')
@@ -101,22 +127,8 @@ export async function handleInboundSms(
     return { leadId: open[0].id, appended: true };
   }
 
-  // The system actor (worker convention): attributable, FK-safe.
-  const { rows: actors } = await db.query<{ id: string; role: 'owner' | 'dispatcher' | 'technician' }>(
-    `select id, role from app_user where tenant_id = $1 and role <> 'customer' order by (role = 'owner') desc, created_at limit 1`,
-    [tenantId],
-  );
-  if (actors.length === 0) throw new CommandError('not_found', 'this company has no staff to receive leads');
-  const ctx: CommandCtx = { db, tenantId, actorId: actors[0].id, actorRole: actors[0].role, now };
-
-  // Known customer texting in? Their name beats a bare number in the inbox.
-  const { rows: known } = await db.query<{ name: string }>(
-    `select name from customer where tenant_id = $1 and regexp_replace(phone, '\\D', '', 'g') = regexp_replace($2, '\\D', '', 'g') limit 1`,
-    [tenantId, from],
-  );
-  const name = known[0]?.name ?? `Text from ${prettyPhone(from)}`;
-
-  const lead = await createLead(ctx, { source: 'text', name, phone: from, message: body || '(no message)' });
+  const ctx = await systemActor();
+  const lead = await createLead(ctx, { source: 'text', name: `Text from ${prettyPhone(from)}`, phone: from, message: body || '(no message)' });
   return { leadId: lead.id, appended: false };
 }
 
