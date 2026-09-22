@@ -5,7 +5,7 @@
 import { sql } from '../_shared/db.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
-import { decideShare, loadPortal, loadShare, renderSharePage, verifyShare } from '../_shared/share.ts';
+import { decideShare, loadPortal, loadShare, loadVisit, renderSharePage, verifyShare } from '../_shared/share.ts';
 import { startSharePayment } from '../_shared/pay.ts';
 import { ownJwtSecret } from '../_shared/jwt.ts';
 
@@ -35,6 +35,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (claims?.st === 'portal') {
         const portal = await sql.begin(async (tx) => loadPortal(asQ(tx), secret, code));
         return asJson({ ok: true, portal });
+      }
+      if (claims?.st === 'visit') {
+        const visit = await sql.begin(async (tx) => loadVisit(asQ(tx), secret, code));
+        return asJson({ ok: true, visit });
       }
       const view = await sql.begin(async (tx) => loadShare(asQ(tx), secret, code));
       // Supabase's shared domain forces text/plain + a sandbox CSP onto HTML

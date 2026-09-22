@@ -11,6 +11,7 @@ import { newId } from '@field-os/types';
 
 import type { CommandCtx } from './context.ts';
 import { CommandError, emitOutbox, logActivity, requireRole } from './context.ts';
+import { createShareLink } from '../share.ts';
 
 export interface JobRow {
   id: string;
@@ -202,6 +203,24 @@ export async function advanceJobStatus(ctx: CommandCtx, jobId: string): Promise<
   if (next === 'completed') {
     await emitOutbox(ctx, 'job.completed', { jobId, customerId: job.customer_id, title: job.title });
     await logActivity(ctx, 'job_completed', 'job', jobId, `${job.title} completed`);
+    // After-visit summary (docs/15 P1.6): text the customer their link.
+    // Best-effort — a missing phone or a rail hiccup never blocks completion.
+    // Minted WITHOUT actorId so the shareLinkTexter policy isn't re-triggered.
+    if (ctx.rails) {
+      try {
+        const { rows: cust } = await ctx.db.query<{ phone: string; name: string; tenant_name: string }>(
+          `select c.phone, c.name, t.name as tenant_name from customer c
+           join tenant t on t.id = c.tenant_id where c.tenant_id = $1 and c.id = $2`,
+          [ctx.tenantId, job.customer_id],
+        );
+        if (cust[0]?.phone) {
+          const link = await createShareLink(ctx.db, ctx.rails.shareSecret,
+            { tenantId: ctx.tenantId, actorRole: ctx.actorRole }, 'visit', jobId);
+          await ctx.rails.sendSms(cust[0].phone,
+            `Hi ${cust[0].name.split(' ')[0]} — today's work on "${job.title}" is done. Your visit summary from ${cust[0].tenant_name}: ${ctx.rails.shareBaseUrl}${link.code}`);
+        }
+      } catch { /* the summary text is a courtesy, not part of the state change */ }
+    }
   }
   return rows[0];
 }

@@ -4,7 +4,7 @@
 // Edge Function's JSON mode; the code in the URL IS the authorization (signed,
 // expiring). This screen exists because Supabase's shared domain refuses to
 // render the function's own HTML (text/plain + sandbox CSP — Opus, Sep 22).
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -25,11 +25,26 @@ interface ShareView {
   decidable: boolean;
 }
 
+interface VisitView {
+  businessName: string;
+  customerName: string;
+  title: string;
+  status: string;
+  date: string | null;
+  techs: string[];
+  notes: string;
+  checklist: { text: string; done: boolean }[];
+  expenses: { memo: string; amountCents: number }[];
+  invoice: { status: string; totalCents: number; code: string } | null;
+}
+
 const KIND_LABEL = { estimate: 'Quote', invoice: 'Invoice', job_change: 'Added work' } as const;
 
 export default function CustomerSharePage() {
   const { code } = useLocalSearchParams<{ code: string }>();
+  const router = useRouter();
   const [view, setView] = useState<ShareView | null>(null);
+  const [visit, setVisit] = useState<VisitView | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -42,8 +57,9 @@ export default function CustomerSharePage() {
     try {
       const res = await fetch(url, { headers: { accept: 'application/json' } });
       const body = await res.json().catch(() => null);
-      if (!res.ok || !body?.view) throw new Error('This link is not valid or has expired. Ask the business to send a fresh one.');
-      setView(body.view as ShareView);
+      if (!res.ok || (!body?.view && !body?.visit)) throw new Error('This link is not valid or has expired. Ask the business to send a fresh one.');
+      if (body.visit) { setVisit(body.visit as VisitView); setView(null); }
+      else { setView(body.view as ShareView); setVisit(null); }
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load this link.');
@@ -79,6 +95,63 @@ export default function CustomerSharePage() {
         <Text style={styles.oopsTitle}>Hmm.</Text>
         <Text style={styles.oopsBody}>{error}</Text>
       </View>
+    );
+  }
+  if (visit) {
+    const doneCount = visit.checklist.filter((c) => c.done).length;
+    return (
+      <ScrollView style={styles.screen} contentContainerStyle={styles.body}>
+        <Text style={styles.brand}>{visit.businessName}</Text>
+        <Card>
+          <View style={styles.head}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.kind}>Visit summary{visit.date ? ` · ${visit.date}` : ''}</Text>
+              <Text style={styles.title}>{visit.title}</Text>
+            </View>
+            <Badge label={visit.status === 'completed' || visit.status === 'invoiced' || visit.status === 'paid' ? 'done' : visit.status} tone="success" />
+          </View>
+          {visit.techs.length > 0 && (
+            <Text style={styles.due}>Your crew: {visit.techs.join(', ')}</Text>
+          )}
+          {visit.checklist.length > 0 && (
+            <>
+              <Text style={styles.noteLabel}>What was done ({doneCount}/{visit.checklist.length})</Text>
+              {visit.checklist.map((c, i) => (
+                <Text key={i} style={c.done ? styles.checkDone : styles.checkOpen}>{c.done ? '✓' : '·'}  {c.text}</Text>
+              ))}
+            </>
+          )}
+          {visit.notes ? (
+            <>
+              <Text style={styles.noteLabel}>Notes from the crew</Text>
+              <Text style={styles.itemDesc}>{visit.notes}</Text>
+            </>
+          ) : null}
+          {visit.expenses.length > 0 && (
+            <>
+              <Text style={styles.noteLabel}>Materials & receipts</Text>
+              {visit.expenses.map((e, i) => (
+                <View key={i} style={styles.itemRow}>
+                  <Text style={styles.itemDesc}>{e.memo}</Text>
+                  <Text style={styles.itemAmt}>{fmtCents(e.amountCents)}</Text>
+                </View>
+              ))}
+            </>
+          )}
+        </Card>
+        {visit.invoice && (
+          <Card>
+            <View style={styles.totalRow}>
+              <Text style={styles.totalLabel}>{visit.invoice.status === 'paid' ? 'Invoice — paid, thank you!' : 'Invoice'}</Text>
+              <Text style={styles.totalAmt}>{fmtCents(visit.invoice.totalCents)}</Text>
+            </View>
+            {visit.invoice.status !== 'paid' && (
+              <Button label="View & pay the invoice" onPress={() => router.push(`/s/${visit.invoice!.code}` as never)} />
+            )}
+          </Card>
+        )}
+        <Text style={styles.footer}>Sent with Payrocket</Text>
+      </ScrollView>
     );
   }
   if (!view) {
@@ -180,6 +253,8 @@ const styles = StyleSheet.create({
   message: { color: Colors.success, fontWeight: '600', marginVertical: Spacing.md, textAlign: 'center' },
   noteLabel: { color: Colors.ink, fontWeight: '600', marginBottom: Spacing.xs },
   noteInput: { borderWidth: 1, borderColor: Colors.line, borderRadius: Radius.md, backgroundColor: Colors.white, color: Colors.ink, padding: Spacing.sm, minHeight: 72, marginBottom: Spacing.sm },
+  checkDone: { color: Colors.ink, paddingVertical: 2 },
+  checkOpen: { color: Colors.gray, paddingVertical: 2 },
   oopsTitle: { fontSize: FontSizes.xl, fontWeight: '700', color: Colors.navy, marginBottom: Spacing.sm },
   oopsBody: { color: Colors.slate, textAlign: 'center' },
   payNote: { color: Colors.slate, textAlign: 'center', marginTop: Spacing.sm, fontSize: FontSizes.sm },

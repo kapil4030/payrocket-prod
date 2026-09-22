@@ -16,7 +16,7 @@ import { signJwt, verifyJwt } from './jwt.ts';
 
 export const SHARE_DAYS = 30;
 
-export type ShareKind = 'estimate' | 'invoice' | 'job_change' | 'portal';
+export type ShareKind = 'estimate' | 'invoice' | 'job_change' | 'portal' | 'visit';
 
 /** Portal links live much longer than document links — they ARE the
  * customer's bookmark ('my stuff with this business'). */
@@ -42,7 +42,7 @@ export async function createShareLink(
   id: string,
   nowMs = Date.now(),
 ): Promise<ShareLink> {
-  const table = kind === 'estimate' ? 'estimate' : kind === 'job_change' ? 'job' : kind === 'portal' ? 'customer' : 'invoice';
+  const table = kind === 'estimate' ? 'estimate' : kind === 'job_change' || kind === 'visit' ? 'job' : kind === 'portal' ? 'customer' : 'invoice';
   const { rows } = await db.query<{ id: string }>(
     `select id from ${table} where tenant_id = $1 and id = $2`,
     [actor.tenantId, id],
@@ -66,7 +66,7 @@ export async function verifyShare(secret: string, code: string, nowMs: number): 
   } catch {
     throw new CommandError('invalid_link', 'this link is not valid or has expired');
   }
-  if (claims.kind !== 'share' || typeof claims.tid !== 'string' || (claims.st !== 'estimate' && claims.st !== 'invoice' && claims.st !== 'job_change' && claims.st !== 'portal')) {
+  if (claims.kind !== 'share' || typeof claims.tid !== 'string' || (claims.st !== 'estimate' && claims.st !== 'invoice' && claims.st !== 'job_change' && claims.st !== 'portal' && claims.st !== 'visit')) {
     throw new CommandError('invalid_link', 'this link is not valid');
   }
   return { sub: claims.sub, tid: claims.tid, st: claims.st };
@@ -91,6 +91,7 @@ export interface ShareView {
 export async function loadShare(db: Q, secret: string, code: string, nowMs = Date.now()): Promise<ShareView> {
   const c = await verifyShare(secret, code, nowMs);
   if (c.st === 'portal') throw new CommandError('invalid_link', 'this is a portal link — open it as one');
+  if (c.st === 'visit') throw new CommandError('invalid_link', 'this is a visit summary link — open it as one');
   if (c.st === 'estimate') {
     const { rows } = await db.query<{ title: string; status: string; total_cents: string | number; line_items: ShareView['lineItems']; customer_name: string; business_name: string }>(
       `select e.title, e.status, e.total_cents, e.line_items, c.name as customer_name, t.name as business_name
@@ -266,6 +267,83 @@ export function renderSharePage(v: ShareView, opts: { message?: string } = {}): 
   </div>
   <p class="fine" style="text-align:center;margin-top:14px">Powered by Payrocket</p>
 </div></body></html>`;
+}
+
+// ---------------------------------------------------------------- visit
+
+export interface VisitView {
+  businessName: string;
+  customerName: string;
+  title: string;
+  status: string;
+  /** YYYY-MM-DD of the last update — "when we were there" for a done job. */
+  date: string | null;
+  techs: string[];
+  notes: string;
+  checklist: { text: string; done: boolean }[];
+  /** Job expenses the customer can see — the "receipts" of docs/15 P1.6. */
+  expenses: { memo: string; amountCents: number }[];
+  /** The bill, when one exists: status + a fresh signed /s code to view or pay it. */
+  invoice: { status: string; totalCents: number; code: string } | null;
+}
+
+/**
+ * The after-visit summary (docs/15 P1.6): what was done, by whom, the
+ * checklist as it was left, receipts, and — when the invoice exists — one tap
+ * through to pay it. Minted on job completion and texted to the customer.
+ */
+export async function loadVisit(db: Q, secret: string, code: string, nowMs = Date.now()): Promise<VisitView> {
+  const c = await verifyShare(secret, code, nowMs);
+  if (c.st !== 'visit') throw new CommandError('invalid_link', 'not a visit link');
+
+  const { rows } = await db.query<{
+    title: string; status: string; notes: string; checklist: { text: string; done: boolean }[];
+    updated_at: string; customer_name: string; business_name: string;
+  }>(
+    `select j.title, j.status::text as status, j.notes, j.checklist, j.updated_at::text as updated_at,
+            c.name as customer_name, t.name as business_name
+     from job j join customer c on c.tenant_id = j.tenant_id and c.id = j.customer_id
+     join tenant t on t.id = j.tenant_id
+     where j.tenant_id = $1 and j.id = $2`,
+    [c.tid, c.sub],
+  );
+  if (rows.length === 0) throw new CommandError('not_found', 'this visit no longer exists');
+  const j = rows[0];
+
+  const { rows: techs } = await db.query<{ name: string }>(
+    `select u.name from job_assignment a join app_user u on u.tenant_id = a.tenant_id and u.id = a.user_id
+     where a.tenant_id = $1 and a.job_id = $2 order by (a.role = 'lead') desc, u.name`,
+    [c.tid, c.sub],
+  );
+  const { rows: exp } = await db.query<{ memo: string; amount_cents: string | number }>(
+    `select memo, amount_cents from ledger_event
+     where tenant_id = $1 and kind = 'expense_logged' and refs ->> 'job_id' = $2 order by at`,
+    [c.tid, c.sub],
+  );
+  const { rows: invs } = await db.query<{ id: string; status: string; amount_cents: string | number }>(
+    `select id, status::text as status, amount_cents from invoice
+     where tenant_id = $1 and job_id = $2 and status <> 'void' order by created_at desc limit 1`,
+    [c.tid, c.sub],
+  );
+
+  let invoice: VisitView['invoice'] = null;
+  if (invs.length > 0 && invs[0].status !== 'draft') {
+    const invCode = await signJwt(
+      { sub: invs[0].id, tid: c.tid, kind: 'share', st: 'invoice', exp: Math.floor(nowMs / 1000) + SHARE_DAYS * 86400 },
+      secret,
+    );
+    invoice = { status: invs[0].status, totalCents: Number(invs[0].amount_cents), code: invCode };
+  }
+
+  return {
+    businessName: j.business_name, customerName: j.customer_name, title: j.title, status: j.status,
+    date: j.updated_at?.slice(0, 10) ?? null,
+    techs: techs.map((t) => t.name),
+    notes: j.notes ?? '',
+    checklist: j.checklist ?? [],
+    expenses: exp.map((e) => ({ memo: e.memo, amountCents: Number(e.amount_cents) })),
+    invoice,
+  };
 }
 
 // ---------------------------------------------------------------- portal
