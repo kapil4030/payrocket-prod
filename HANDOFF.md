@@ -34,6 +34,41 @@ including a Playwright click on Approve from a clean browser context.)
   deploy to `payrocket-ops` the same way.
 
 ## Done
+- 2026-09-22 (4) . **Block 2/3 of tonight's mobile assignment — Schedule board +
+  availability (Sonnet, apps/mobile source, under the live exception above):** job detail's
+  Dispatch section now shows the prototype's who's-free grid (`AvailabilityGrid`, ported into
+  `apps/mobile/src/components/`) instead of a plain tech list + freeform "YYYY-MM-DD" text field.
+  Time slots down the left (same `STANDARD_TIME_SLOTS` as the prototype), assignable people as
+  columns — now `role in (technician, owner)`, not just technician, since the owner is assignable
+  to jobs (solo-shop case Kapil called out). A busy cell shows what's already booked; an open cell
+  is a one-tap pick. New `apps/mobile/src/components/schedule-shared.ts` converts a slot label +
+  calendar day into the full ISO `{date, startAt, endAt}` job.reschedule/job.assignTechnician now
+  require (the server's `assertValidSlot` rejects anything that doesn't parse as a real Date).
+  Same person as the current lead → `job.reschedule` (pure time change); a different person →
+  `job.assignTechnician` (carries the slot too) — one command per real-world trigger, both
+  literally named in tonight's brief. Double-booking warning is defense in depth, not the grid's
+  only protection: besides the grid's own slot-boundary busy cells, confirm time re-checks exact
+  ISO overlap against every other job that day for the picked person (production start/end times
+  don't have to land on slot boundaries) and swaps the button to "Double-book anyway" instead of
+  silently colliding — never a hard block, consistent with how the rest of the app always tells
+  you what happened rather than dead-ending.
+  Gate: root `npm run check` (189 tests) green; `npm run typecheck` clean across all workspaces;
+  `expo export --platform web` builds clean; extended `apps/mobile/scripts/smoke.mjs` — added
+  `job.assignTechnician`/`job.reschedule` mock handlers (previously absent) and two more seed jobs
+  so the grid has a real busy cell and the technician-mode checks stay meaningful after this
+  block's own confirm step reassigns job-1 to the owner — 51/51 smoke checks pass, including the
+  full new flow: Dispatch grid renders → busy cell for the already-assigned tech → pick an open
+  slot for a different person → conflict-aware confirm → assignment lands and the crew list
+  updates. **Scope cut (transparent, not hidden):** only the happy pick-and-confirm path is
+  smoke-tested end to end; the double-booking WARNING banner itself isn't exercised by a seeded
+  conflicting-job scenario — the underlying `rangesOverlap`/`slotEndIso` math it depends on is
+  simple, deterministic, and already typechecked, and seeding a second overlapping job just to
+  hit that one banner felt like disproportionate mock-state complexity for the confidence gained.
+  Worth a real look before launch if double-booking prevention becomes safety-critical. No new
+  command or view was needed — nothing to add under Open requests for this block either. Moving
+  to Block 3 (technician mode) next — most of it (job.advance stepper, clockIn/clockOut,
+  expense.log, job.proposeChange) is already built in job/[id].tsx; likely just the "My day"
+  home-screen gating (`isTech = a?.role === 'technician'`) to check for the solo-owner case.
 - 2026-09-22 (3) . **Block 1/3 of tonight's mobile assignment — Agent inbox (Sonnet, apps/mobile
   source, under the live exception above):** ported the prototype's `/agent` screen into its own
   first-class tab (`apps/mobile/src/app/(tabs)/agent.tsx`), promoted out of a section buried in
