@@ -47,7 +47,7 @@ const DEFAULT_HOURS: BusinessHours = {
 
 function publicSiteUrl(slug: string): string {
   if (Platform.OS === 'web' && typeof window !== 'undefined') return `${window.location.origin}/site/${slug}`;
-  return `https://payrocket-app.vercel.app/site/${slug}`;
+  return `https://app.payrocket.ai/site/${slug}`;
 }
 
 export default function WebsiteScreen() {
