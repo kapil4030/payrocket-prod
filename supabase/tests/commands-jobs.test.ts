@@ -5,7 +5,7 @@
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { newId } from '@field-os/types';
 
@@ -13,8 +13,9 @@ import type { CommandCtx, Q } from '../functions/_shared/commands/context.ts';
 import { CommandError } from '../functions/_shared/commands/context.ts';
 import { advanceJobStatus, assignCrew, assignTechnician, createCrew, rescheduleJob } from '../functions/_shared/commands/jobs.ts';
 
-const M1 = readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8');
-const M2 = readFileSync(new URL('../migrations/0002_operations_spine.sql', import.meta.url), 'utf8');
+const MIGRATIONS = readdirSync(new URL('../migrations', import.meta.url))
+  .filter((f) => f.endsWith('.sql')).sort()
+  .map((f) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
 
 const T = newId();
 const OWNER = newId();
@@ -29,8 +30,7 @@ let crewId: string;
 
 before(async () => {
   db = new PGlite();
-  await db.exec(M1);
-  await db.exec(M2);
+  for (const m of MIGRATIONS) await db.exec(m);
   await db.exec(`
     insert into tenant (id, name, slug) values ('${T}', 'Acme HVAC', 'acme');
     insert into app_user (id, tenant_id, role, name, phone) values

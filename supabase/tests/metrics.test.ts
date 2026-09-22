@@ -6,14 +6,15 @@
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { newId } from '@field-os/types';
 
 import type { Q } from '../functions/_shared/commands/context.ts';
 import { computeBusinessPulse } from '../functions/_shared/metrics.ts';
 
-const M = ['0001_init.sql', '0002_operations_spine.sql', '0003_auth_and_views.sql', '0004_postgrest_reads.sql', '0005_messaging_and_routing.sql', '0006_price_book.sql', '0007_reliability.sql', '0008_customer_voice_and_costing.sql']
+const M = readdirSync(new URL('../migrations', import.meta.url))
+  .filter((f) => f.endsWith('.sql')).sort()
   .map((f) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
 
 const T = newId();

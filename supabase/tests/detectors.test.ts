@@ -5,7 +5,7 @@
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { newId } from '@field-os/types';
 import { decide } from '@field-os/agent';
@@ -15,7 +15,8 @@ import { detectExpiredEstimates, detectOverdueInvoices } from '../functions/_sha
 import { toDomainEvent } from '../functions/_shared/domain-events.ts';
 import type { OutboxRow } from '../functions/_shared/domain-events.ts';
 
-const M = ['0001_init.sql', '0002_operations_spine.sql', '0003_auth_and_views.sql']
+const M = readdirSync(new URL('../migrations', import.meta.url))
+  .filter((f) => f.endsWith('.sql')).sort()
   .map((f) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
 
 const T = newId();
