@@ -510,3 +510,45 @@ OPEN REQUESTS for Fable (need the Supabase management token / an app rebuild):
 4. `apps/mobile/src/app/website.tsx:50` native fallback still hard-codes
    `payrocket-app.vercel.app/site/` → `app.payrocket.ai/site/`.
 Until 1–3 land, the vercel.app → payrocket.ai redirect keeps customers on the branded domain.
+
+### 2026-09-22 (Opus) — NEXT apps/mobile backlog: nav parity with the prototype (Kapil's decision)
+Spec: `field-os/docs/18-app-nav-parity.md`. Prototype IA is the target (Dashboard, Today, Agent,
+Leads, Schedule, Work = Estimates·Jobs·Invoices, Customers, Messages + badges; Money section;
+Manage; Help), EXCEPT: keep production's rocket brand, keep banking screens hidden, keep the
+Manage group. Sonnet builds (UI lane), Fable commits/deploys, Opus verifies on app.payrocket.ai.
+Acceptance includes a nav-parity test so the IA can't drift again.
+
+### 2026-09-22 — every tenant can build a public website (shipped + verified live)
+
+Live request: "kapil403 website... work on it. every tenant should be able to build their
+website." Ported the prototype's owner-only `website.tsx` / `site/[slug].tsx` onto the real
+backend -- see the `feat(website)` commit for the full shape (migration 0010, `site.get`/
+`site.update` commands, `site-public` Edge Function, slug-based lead-intake routing). Deployed
+end to end: migration applied to the remote DB, both Edge Functions live, a real round trip
+(site-public read + a lead-intake POST) verified against a real tenant, and the public page
+screenshotted rendering correctly at `app.payrocket.ai/site/<slug>` (Playwright, live URL, zero
+console errors). Not tested live: the owner editor screen itself (`/website`) -- covered by
+`tsc --noEmit` + reusing the exact same command-call pattern as More's crew rules, but no
+Playwright pass through an authenticated session tonight.
+
+Two new deploy-path gotchas, worth logging since they'll bite whoever deploys next:
+
+1. **`vercel deploy <dir> --prod` needs `.vercel/project.json` INSIDE `<dir>` itself**, not just
+   in the cwd it's invoked from. Linking at `apps/mobile/.vercel/project.json` (via `vercel
+   link --project payrocket-app`) is necessary but not sufficient -- `vercel deploy dist --prod`
+   run from `apps/mobile` still treated `dist` as unlinked and offered/created a stray project
+   ("dist") until `apps/mobile/.vercel/project.json` was also copied into `dist/.vercel/`.
+   Separately, running deploy with NO path argument from inside `dist` (cwd=dist) walked *up*
+   past a valid `dist/.vercel` link to the nearest `package.json` (`apps/mobile`) and deployed
+   the **entire source tree** (tests, both `dist`/`dist_old`, `.env`) as the site root -- 404 on
+   every path since there was no `index.html` at the actual deploy root. Always: (a) pass the
+   directory explicitly (`vercel deploy dist --prod`, never bare `vercel deploy` from inside
+   it), and (b) copy `.vercel/project.json` into that exact directory first. Caught by fetching
+   the deployment's file tree via `GET /v6/deployments/{id}/files` before trusting a green
+   "Aliased" message -- the CLI reports success even when it shipped the wrong tree.
+2. **`expo export` can silently reuse a stale bundle across different `.env` values.** Two
+   exports back to back (second one adding `EXPO_PUBLIC_SHARE_BASE_URL`) produced the *same*
+   output bundle hash, and the shipped JS still called `http://127.0.0.1:54321` (the code
+   default) instead of the real Supabase URL -- Metro's cache isn't keyed on env var values, only
+   source content. Fix: `expo export --platform web --clear` after any `.env` change. Caught by
+   grepping the built `entry-*.js` for the expected project ref before deploying, not after.
