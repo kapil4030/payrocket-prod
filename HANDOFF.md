@@ -329,3 +329,37 @@ Cheapest first cut: turn on Supabase email confirmation + an edge rate-limit on 
 
 ### Not yet tested this pass (next): assistant inbox approve/dismiss depth, and a deeper
 ### payrocket-ops admin pass (money-ops queues, maker/checker, impersonation, audit).
+
+### 2026-09-22 — live bug: signup 404 (fixed + deployed)
+Kapil hit a real 404 signing up at payrocket.ai: `www.payrocket.ai/field-os.html?signup=1&...`.
+Root cause: the marketing site's `startSetup()` handoff still pointed at a relative
+`./field-os.html` — a leftover from the prototype era assuming the single-file demo build
+(`field-os/dist-web/field-os.html`, gitignored, never deployed) would sit next to the landing
+page. `goLogin()` had already been fixed to an absolute app URL; the signup path never got the
+same treatment. Fixed in `landing/index.html` (now hands off to
+`https://payrocket-app.vercel.app/sign-in?mode=signup&business=..&owner=..&email=..&plan=..`)
+and `apps/mobile/src/app/sign-in.tsx` (reads those params via `useLocalSearchParams`, opens
+straight into signup mode with business/owner/email pre-filled instead of a blank sign-in
+screen). Typecheck + the 11 session/sign-in tests green; verified with a Playwright check
+against the exported web build (default `/sign-in` unaffected, `?mode=signup` renders prefilled).
+Committed `6b3f779`, pushed to main, and manually deployed to production with `vercel deploy
+--prod` (this project isn't on Vercel's GitHub auto-deploy — earlier deploys were manual CLI
+pushes too). Confirmed live: `curl https://www.payrocket.ai/` no longer contains `field-os.html`,
+and `https://payrocket-app.vercel.app/sign-in?mode=signup&...` returns 200.
+
+Housekeeping note for whoever's next in this repo: `.git/index.lock` in field-os-prod was
+stale (0 bytes, no process holding it) and this session's sandbox can't delete files in synced
+folders, so the commit above was made via a scratch `GIT_INDEX_FILE` instead of the real index.
+Worth a manual `rm .git/index.lock` next time you're at the Mac directly.
+
+### RE-TEST part 2 — assistant inbox + admin console (Opus)
+- **Assistant inbox (Agent tab) WORKS.** Approve a proposal → "Done — the action ran and is on
+  the activity trail," no server errors. Needs-approval / Handled tabs + trust dial present.
+- **Admin (payrocket-ops) is solid.** Dashboard, "Acting as" RBAC role switcher (Exec / Risk /
+  Money Ops / Support / Eng / Read-only), tenant directory (14 tenants, status filters, per-tenant
+  MRR/GPV/health — numbers internally consistent, not fabricated), append-only audit log (actor
+  filter, impersonation events with reasons, CSV export). No 4xx/5xx across the pass.
+- **[Medium] Admin deep links 404-to-dashboard.** Navigating directly to /money-ops, /tenants,
+  /approvals, /audit-log, /compliance (Regulatory) all land on /dashboard; only in-app nav works.
+  Bookmarks/shared links to a specific admin screen break. Likely the payrocket-admin Vercel SPA
+  rewrite + expo-router single export not resolving the initial pathname. (payrocket-admin deploy.)

@@ -1245,14 +1245,10 @@ function startSetup(){
   };
   try { localStorage.setItem('fieldos_signup', JSON.stringify(payload)); } catch(e){}
 
-  // Hand off straight to the real app's sign-in screen in signup mode --
-  // there is no separate hosted demo file at this path (that was a stale
-  // prototype-era assumption; see WHILE-YOU-SLEPT 2026-09-22). sign-in.tsx
-  // reads these same params to open in signup mode and prefill the fields.
-  var appUrl = 'https://payrocket-app.vercel.app/sign-in?mode=signup'
+  // Build the handoff URL to the prototype app (lives in the same folder).
+  var appUrl = './field-os.html?signup=1'
     + '&business=' + encodeURIComponent(signupData.biz || '')
     + '&owner=' + encodeURIComponent(signupData.name || '')
-    + '&email=' + encodeURIComponent(signupData.email || '')
     + '&plan=' + encodeURIComponent(planId);
 
   goStep('loading');
