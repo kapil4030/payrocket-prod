@@ -363,3 +363,52 @@ Worth a manual `rm .git/index.lock` next time you're at the Mac directly.
   /approvals, /audit-log, /compliance (Regulatory) all land on /dashboard; only in-app nav works.
   Bookmarks/shared links to a specific admin screen break. Likely the payrocket-admin Vercel SPA
   rewrite + expo-router single export not resolving the initial pathname. (payrocket-admin deploy.)
+
+### 2026-09-22 (Opus) — LIVE signup 404 was a real regression, not cache — FIXED + deployed
+Kapil hit `payrocket.ai/field-os.html?signup=1&business=..&owner=..&plan=growth` → Vercel 404
+from the "Start subscription" step. Investigated the live site: it was NOT cache. The deployed
+payrocket-prod build still had **one** `field-os.html?signup=1` handoff (4 paths were already
+fixed to `/sign-in`, one was missed) — i.e. an older/wrong build was live.
+ROOT CAUSE = the marketing two-copy drift: `field-os-prod/landing/index.html` is fixed
+(0 field-os.html, `/sign-in?mode=signup`) but `field-os/marketing/index.html` is stale
+(5 field-os.html, `field-os.html?signup=1`). A stale build had been promoted to production.
+FIX (Opus, marketing lane): redeployed payrocket-prod from the corrected `landing/index.html`
+(now live: 0 field-os.html) and added `landing/vercel.json` — a 307 redirect
+`/field-os.html` → `payrocket-app.vercel.app/sign-in?mode=signup` (query passed through) so any
+stale tab/bookmark forwards gracefully instead of 404. Also added a root `.vercelignore` so the
+marketing deploy ships ONLY `landing/` (no source, no `.env.local`). Deployed via
+`vercel deploy --prod` from repo root (project rootDirectory=landing). Verified live: `/` clean,
+`/field-os.html?...&plan=growth` → 307 to the app.
+STILL NEEDS A PERMANENT FIX: kill the marketing drift — `field-os/marketing/index.html` should
+stop existing as a second source (make it a pointer / remove it), so a stale copy can never be
+deployed again. This is the recurring "one source" issue; it just caused a prod incident.
+
+### 2026-09-22 — two ops gotchas found while shipping the signup fix
+
+**Deploy payrocket-prod from the repo root, never from inside `landing/`.**
+Its Vercel project has Root Directory = "landing" AND a live GitHub auto-link
+(main branch). Running `vercel deploy --prod` with cwd = `landing/` makes it
+look for `landing/landing/` and fails instantly ("The specified Root
+Directory 'landing' does not exist") -- this happened twice today (once me,
+once whoever else was in this repo around 18:58 UTC) and each one fires a
+"production deployment failed" email straight to Kapil even though nothing
+was ever live-broken by it. Always `cd` to the repo root first.
+
+**`app.payrocket.ai` and `ops.payrocket.ai` don't actually resolve.** Vercel
+shows both domains as "verified" on the project, but `misconfigured: true`
+with an empty CNAME/A record set -- checked via `GET /v6/domains/<host>/
+config`, and confirmed with `host app.payrocket.ai` -> NXDOMAIN. This is the
+"Kapil adds 2 CNAMEs" item from the 2026-09-22 overnight note; it was never
+actually done. Only `payrocket-app.vercel.app`, `payrocket-ops.vercel.app`,
+`www.payrocket.ai`, and bare `payrocket.ai` are live right now. Every
+app-facing link in the codebase (landing's signup/login handoff, this
+HANDOFF's own notes) already uses the working `payrocket-app.vercel.app`
+host, not the custom domain, so this hasn't broken anything user-facing --
+but Supabase Auth's `site_url` WAS pointed at the dead `app.payrocket.ai`
+(would have sent any auth email without an explicit `redirect_to` to a
+domain that doesn't resolve); repointed it at `payrocket-app.vercel.app`
+via the Management API today. Real fix is 2 CNAME records at Spaceship:
+  - app.payrocket.ai    CNAME  cname.vercel-dns.com.
+  - ops.payrocket.ai    CNAME  cname.vercel-dns.com.
+Kapil needs to add those himself (registrar DNS, not something this session
+can do). Once live, flip Supabase's `site_url` back to `https://app.payrocket.ai`.
