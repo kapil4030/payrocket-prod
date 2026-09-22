@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
@@ -9,11 +9,21 @@ export default function SignInScreen() {
   const store = useSessionStore();
   const session = useSession();
   const router = useRouter();
-  const [email, setEmail] = useState('');
+  // The marketing site's signup wizard hands off here with ?mode=signup and
+  // the business/owner/email the visitor already typed there, so they land
+  // straight in signup mode instead of the blank sign-in screen (was a 404
+  // to a never-deployed file before this fix -- see WHILE-YOU-SLEPT 2026-09-22).
+  const params = useLocalSearchParams<{ mode?: string; business?: string; owner?: string; email?: string }>();
+  const initialSignup = params.mode === 'signup';
+  const [email, setEmail] = useState(typeof params.email === 'string' ? params.email : '');
   const [password, setPassword] = useState('');
   const [devToken, setDevToken] = useState('');
-  const [mode, setMode] = useState<'signin' | 'signup' | 'join' | 'dev'>('signin');
-  const [biz, setBiz] = useState({ businessName: '', ownerName: '', phone: '' });
+  const [mode, setMode] = useState<'signin' | 'signup' | 'join' | 'dev'>(initialSignup ? 'signup' : 'signin');
+  const [biz, setBiz] = useState({
+    businessName: typeof params.business === 'string' ? params.business : '',
+    ownerName: typeof params.owner === 'string' ? params.owner : '',
+    phone: '',
+  });
   const [inviteCode, setInviteCode] = useState('');
   const [busy, setBusy] = useState(false);
   const showDev = mode === 'dev';
