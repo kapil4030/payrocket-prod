@@ -1,38 +1,71 @@
-import { Stack } from 'expo-router';
+import { Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React from 'react';
+import { View } from 'react-native';
 
+import { SidebarNav } from '@/components/SidebarNav';
+import { useLayout } from '@/lib/layout';
 import { NoticeHost } from '@/lib/notice';
-import { SessionProvider } from '@/lib/session-context';
+import { SessionProvider, useSession } from '@/lib/session-context';
 import { Colors } from '@/lib/theme';
+
+/**
+ * The app frame — ported from the prototype's root layout. At >= 768px the
+ * persistent SidebarNav rail sits beside the whole navigator (bottom tabs
+ * hide themselves, see (tabs)/_layout), so pushed screens never cover the
+ * nav. Public pages get no chrome: sign-in and password recovery, and the
+ * customer's /s/[code] pages — a homeowner opening their quote must never
+ * see the business's app shell.
+ */
+function AppFrame({ children }: { children: React.ReactNode }) {
+  const { hasSidebar } = useLayout();
+  const session = useSession();
+  const pathname = usePathname();
+
+  const isPublic =
+    pathname === '/sign-in' ||
+    pathname === '/forgot-password' ||
+    pathname === '/reset-password' ||
+    pathname.startsWith('/s/');
+  const showSidebar = hasSidebar && !isPublic && session.status === 'signed_in';
+
+  return (
+    <View style={{ flex: 1, flexDirection: 'row', backgroundColor: Colors.paper }}>
+      {showSidebar ? <SidebarNav /> : null}
+      <View style={{ flex: 1 }}>{children}</View>
+    </View>
+  );
+}
 
 export default function RootLayout() {
   return (
     <SessionProvider>
       <StatusBar style="light" />
-      <Stack
-        screenOptions={{
-          headerStyle: { backgroundColor: Colors.navy },
-          headerTintColor: Colors.white,
-          contentStyle: { backgroundColor: Colors.paper },
-        }}
-      >
-        <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="sign-in" options={{ headerShown: false }} />
-        <Stack.Screen name="forgot-password" options={{ headerShown: false }} />
-        <Stack.Screen name="reset-password" options={{ headerShown: false }} />
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="job/[id]" options={{ title: 'Job' }} />
-        <Stack.Screen name="agent-settings" options={{ title: 'Trust settings' }} />
-        <Stack.Screen name="customer/[id]" options={{ title: 'Customer' }} />
-        <Stack.Screen name="estimate/[id]" options={{ title: 'Quote' }} />
-        <Stack.Screen name="invoice/[id]" options={{ title: 'Invoice' }} />
-        <Stack.Screen name="team" options={{ title: 'Team & crews' }} />
-        <Stack.Screen name="pricebook" options={{ title: 'Price book' }} />
-        <Stack.Screen name="activity" options={{ title: 'Activity' }} />
-        <Stack.Screen name="timesheets" options={{ title: 'My hours' }} />
-        <Stack.Screen name="reports" options={{ title: 'Reports' }} />
-      </Stack>
+      <AppFrame>
+        <Stack
+          screenOptions={{
+            headerStyle: { backgroundColor: Colors.navy },
+            headerTintColor: Colors.white,
+            contentStyle: { backgroundColor: Colors.paper },
+          }}
+        >
+          <Stack.Screen name="index" options={{ headerShown: false }} />
+          <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+          <Stack.Screen name="forgot-password" options={{ headerShown: false }} />
+          <Stack.Screen name="reset-password" options={{ headerShown: false }} />
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="job/[id]" options={{ title: 'Job' }} />
+          <Stack.Screen name="agent-settings" options={{ title: 'Trust settings' }} />
+          <Stack.Screen name="customer/[id]" options={{ title: 'Customer' }} />
+          <Stack.Screen name="estimate/[id]" options={{ title: 'Quote' }} />
+          <Stack.Screen name="invoice/[id]" options={{ title: 'Invoice' }} />
+          <Stack.Screen name="team" options={{ title: 'Team & crews' }} />
+          <Stack.Screen name="pricebook" options={{ title: 'Price book' }} />
+          <Stack.Screen name="activity" options={{ title: 'Activity' }} />
+          <Stack.Screen name="timesheets" options={{ title: 'My hours' }} />
+          <Stack.Screen name="reports" options={{ title: 'Reports' }} />
+        </Stack>
+      </AppFrame>
       <NoticeHost />
     </SessionProvider>
   );
