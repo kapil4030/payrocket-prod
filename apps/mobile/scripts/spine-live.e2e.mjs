@@ -128,6 +128,48 @@ const pulse = await cmd('metrics.pulse', {});
 ok('metrics.pulse computes', pulse.status === 200, JSON.stringify(pulse.body).slice(0, 120));
 ok('no page errors', pageErrors.length === 0, pageErrors.slice(0, 2).join(' | '));
 
+
+// ---- 7. week-two live: a second job with words-draft, mid-job change order,
+//         time tracking, an expense, and honest job costing.
+r = await cmd('estimate.draftFromWords', { customerId, words: 'water heater is leaking, needs a new 50 gallon unit installed, haul away the old one' });
+ok('estimate.draftFromWords returns draft line items', r.status === 200 && Array.isArray(r.body?.result?.lineItems), JSON.stringify(r.body).slice(0, 140));
+const draftItems = r.body?.result?.lineItems?.length ? r.body.result.lineItems : [{ description: 'Water heater install', qty: 1, unitCents: 165000 }];
+r = await cmd('estimate.create', { customerId, title: 'Water heater replacement', trade: 'Plumbing', lineItems: draftItems });
+const est2 = r.body?.result?.id ?? r.body?.result?.estimate?.id;
+ok('estimate 2 created from draft', r.status === 200 && !!est2, JSON.stringify(r.body).slice(0, 120));
+if (est2) {
+  await cmd('estimate.send', { estimateId: est2 });
+  r = await cmd('estimate.approve', { estimateId: est2 });
+  ok('owner-side approve creates job 2', r.status === 200 && !!r.body?.result?.jobId, JSON.stringify(r.body).slice(0, 120));
+  const job2 = r.body?.result?.jobId;
+  await cmd('job.reschedule', { jobId: job2, slot: { date: new Date().toISOString().slice(0, 10), startAt: new Date(Date.now() + 3600e3).toISOString() } });
+  await cmd('job.assignTechnician', { jobId: job2, technicianId: actorId });
+  r = await cmd('job.clockIn', { jobId: job2 });
+  ok('job.clockIn', r.status === 200, JSON.stringify(r.body).slice(0, 120));
+  // mid-job discovery → customer approves the added work from their link
+  r = await cmd('job.proposeChange', { jobId: job2, description: 'Expansion tank (code requires)', qty: 1, unitCents: 18500 });
+  ok('job.proposeChange', r.status === 200, JSON.stringify(r.body).slice(0, 140));
+  r = await cmd('share.link', { kind: 'job_change', id: job2 });
+  const chUrl = r.body?.result?.code ? `${SUPA}/functions/v1/share/${r.body.result.code}` : '';
+  const chHtml = chUrl ? await (await fetch(chUrl)).text() : '';
+  ok('change-order page shows ONLY the pending work', /Expansion tank/.test(chHtml) && !/water heater is leaking/.test(chHtml), chHtml.slice(0, 100));
+  if (chUrl) {
+    const dr = await fetch(chUrl, { method: 'POST', body: new URLSearchParams({ decision: 'approve' }) });
+    ok('customer approves the change order', dr.ok && /approved|Thank you/i.test(await dr.text()));
+  }
+  r = await cmd('expense.log', { jobId: job2, description: 'Expansion tank from supply house', amountCents: 9200 });
+  ok('expense.log posts a ledger event', r.status === 200, JSON.stringify(r.body).slice(0, 140));
+  r = await cmd('job.clockOut', { jobId: job2 });
+  ok('job.clockOut', r.status === 200, JSON.stringify(r.body).slice(0, 120));
+  await cmd('job.advance', { jobId: job2 }); await cmd('job.advance', { jobId: job2 });
+  r = await cmd('job.advance', { jobId: job2 });
+  ok('job 2 completed', (r.body?.result?.status ?? '') === 'completed', JSON.stringify(r.body).slice(0, 120));
+  r = await cmd('job.costing', { jobId: job2 });
+  ok('job.costing computes from the ledger', r.status === 200, JSON.stringify(r.body).slice(0, 160));
+  r = await cmd('ledger.exportJournal', {});
+  ok('QBO journal export', r.status === 200, JSON.stringify(r.body).slice(0, 100));
+}
+
 await browser.close();
 console.log(`\n${pass} passed, ${fail} failed  (tenant: ${EMAIL})`);
 process.exit(fail ? 1 : 0);
