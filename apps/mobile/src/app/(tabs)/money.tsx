@@ -56,11 +56,13 @@ export default function MoneyScreen() {
   // The Business Pulse — customers, jobs, payments in one glance, computed
   // server-side from the trail and the ledger (metrics.pulse).
   const [pulse, setPulse] = useState<BusinessPulse | null>(null);
+  const { status: sessionStatus } = useSession();
   useEffect(() => {
+    if (sessionStatus !== 'signed_in') return; // same hydration gate as useSelect
     let on = true;
     store.client().command('metrics.pulse', {}).then((p) => { if (on) setPulse(p); }).catch(() => {});
     return () => { on = false; };
-  }, [store]);
+  }, [store, sessionStatus]);
   // The BOOKS, not a client-side sum (rule 3): balances is the ledger view.
   const balances = useSelect<BalanceRow>('balances', 'select=account,balance_cents');
   const cmd = useCommand();
