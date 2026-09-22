@@ -412,3 +412,66 @@ via the Management API today. Real fix is 2 CNAME records at Spaceship:
   - ops.payrocket.ai    CNAME  cname.vercel-dns.com.
 Kapil needs to add those himself (registrar DNS, not something this session
 can do). Once live, flip Supabase's `site_url` back to `https://app.payrocket.ai`.
+
+### 2026-09-22 — desktop-web nav: no responsive layer existed at all (fixed + deployed)
+
+Live report: "not responsive, shows as a mobile app" on a full browser
+window, plus "missing nav items such as dashboard, today, schedule...".
+Checked before assuming anything: grepped the whole app for
+`useWindowDimensions`/breakpoint logic -- there was NONE, anywhere, in
+`src/app` or `src/components`, before today. `apps/mobile` is a mobile-first
+Expo Router app with zero web-specific treatment; the bottom `Tabs` bar
+rendered identically regardless of viewport width, so on a wide window the
+app just sat at its natural (small) content size with a phone-style tab bar
+-- exactly what "looks like a mobile app" describes.
+
+"Missing" nav items were mostly not missing, just buried: Reports and My
+hours (Timesheets) were only reachable from inside More; Schedule/Today are
+folded into Jobs (day-grouped list + a day's who's-free board, not a
+separate screen); there is no separate literal "Dashboard" screen -- Home
+already serves that role.
+
+Fix: `apps/mobile/src/components/WebSidebarNav.tsx` (new) + a width check
+in `(tabs)/_layout.tsx` (`isWideWeb = Platform.OS === 'web' && width >=
+900`). At >=900px the bottom tab bar is hidden (`tabBarStyle: {display:
+'none'}`) and a persistent left sidebar takes over, listing the existing
+tabs plus the routes that were nested under More (Reports, My hours, Team &
+crews, Price book, Activity trail) as top-level links. Below 900px, or on
+native, this is a no-op -- same `Tabs` component, same screens, nothing
+about the phone experience changed.
+
+This is NOT a full responsive redesign -- individual screens (Home, Jobs,
+etc.) still lay out at their existing mobile width/spacing inside the
+content pane next to the sidebar. It fixes the two concrete complaints
+(no site nav at all on desktop, and buried routes reading as absent), not
+"make every screen look native-desktop."
+
+Bug caught during verification, worth flagging for whoever touches web
+layout next: `WebSidebarNav`'s container originally used `height: '100%'`
+to fill its row-flex parent. On React Native Web that resolves against the
+nearest ancestor with an *explicit* height, not the nearest flex context --
+inside a `flex: 1` chain (which is what every screen here uses) there
+usually isn't one, so it silently collapsed to 0 and the sidebar rendered
+with zero height. Fixed by dropping the explicit height and using
+`alignSelf: 'stretch'` instead (the correct default for a fixed-width child
+of a row flex container). Caught by rendering the component in isolation
+and inspecting `getBoundingClientRect()` in a headless browser -- it would
+NOT have been obvious from `tsc` or a narrow-viewport screenshot alone.
+
+Verified: `tsc --noEmit` clean; `expo export --platform web` builds clean
+from a fresh clone of the pushed commit (not the local working copy, which
+had scratch/debug files in it); isolated component render confirmed all 12
+sidebar items + the account footer render at full height; live deploy
+confirmed via `x-vercel-cache: MISS` / `age: 0` on payrocket-app.vercel.app
+right after deploying.
+
+**Another deploy-path gotcha, same family as the landing one above:**
+running `vercel deploy <dir> --prod` from a directory with no `.vercel/
+project.json` and no `--yes`-linked project creates a **brand new project**
+named after the directory (this time "dist-prod") instead of deploying to
+the existing "payrocket-app" project -- happened again today, caught
+immediately (Production URL didn't say `payrocket-app`), removed via
+`vercel remove dist-prod --yes`. Always write `.vercel/project.json` with
+the real `projectId`/`orgId` (`payrocket-app` = `prj_CEeaYPKb9kLxWvpjAhEFMWceEA7w`,
+team `team_HvBreTqM0SMx5IKPiezVV9c6`) into the deploy directory before
+running `vercel deploy` on a fresh checkout that has never been linked.
