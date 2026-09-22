@@ -133,6 +133,22 @@ export interface JobProfit {
  * Labor rounds half-up per line (minutes × rate / 60), matching how a
  * bookkeeper would compute each tech's cost before summing.
  */
+/**
+ * Roll several job profits into one line (a tech's period, a crew's period,
+ * the whole shop). Sums are integer-cent exact; the margin is recomputed
+ * from the sums, never averaged.
+ */
+export function rollupProfits(profits: JobProfit[]): JobProfit {
+  const priceCents = profits.reduce((s, p) => s + p.priceCents, 0);
+  const laborCostCents = profits.reduce((s, p) => s + p.laborCostCents, 0);
+  const expenseCents = profits.reduce((s, p) => s + p.expenseCents, 0);
+  const profitCents = priceCents - laborCostCents - expenseCents;
+  return {
+    priceCents, laborCostCents, expenseCents, profitCents,
+    marginPct: priceCents === 0 ? null : Math.round((profitCents / priceCents) * 100),
+  };
+}
+
 export function jobProfit(priceCents: number, labor: LaborLine[], expenseCents = 0): JobProfit {
   if (!Number.isInteger(priceCents) || priceCents < 0) throw new Error('jobProfit: priceCents must be non-negative integer cents');
   if (!Number.isInteger(expenseCents) || expenseCents < 0) throw new Error('jobProfit: expenseCents must be non-negative integer cents');

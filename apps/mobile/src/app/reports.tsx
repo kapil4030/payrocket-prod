@@ -1,17 +1,15 @@
 /**
- * Reports — docs/15 P1.8 ("the effort-audit targets are logged but not
- * visible"). Four of the prototype's six report screens, computed client-side
- * from tables already RLS-selectable (no new backend): revenue by month,
- * quote win rate, the lead funnel, and receivables aging. Tech performance
- * and crew utilization need per-job costing aggregated across a period —
- * logged in HANDOFF as a backend view request rather than an N+1 read loop
- * bolted onto this screen.
+ * Reports — docs/15 P1.8, all six now: revenue by month, quote win rate, the
+ * lead funnel, and receivables aging computed client-side from
+ * RLS-selectable tables, plus tech performance and crew utilization from the
+ * server (report.techPerformance / report.crewUtilization — per-job costing
+ * aggregated in one pass, ledger-exact, instead of an N+1 from the phone).
  */
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { useSelect } from '@/lib/data';
+import { useCommand, useSelect } from '@/lib/data';
 import { fmtCents } from '@/lib/money';
 import { Colors, FontSizes, Spacing, Radius } from '@/lib/theme';
 import { Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
@@ -42,7 +40,28 @@ function bucketFor(days: number): (typeof AGING_BUCKETS)[number] {
   return '90+ days';
 }
 
+interface TechPerfRow {
+  technicianId: string; name: string; jobsDone: number; minutesClocked: number;
+  utilizationPct: number | null; unrated: boolean;
+  priceCents: number; laborCostCents: number; expenseCents: number; profitCents: number; marginPct: number | null;
+}
+interface CrewUtilRow {
+  crewId: string; name: string; members: number; jobsDone: number; minutesClocked: number;
+  utilizationPct: number | null; profitCents: number; marginPct: number | null; priceCents: number;
+}
+
+const hrs = (min: number) => `${(min / 60).toFixed(min % 60 === 0 ? 0 : 1)}h`;
+
 export default function ReportsScreen() {
+  const cmd = useCommand();
+  const [techRows, setTechRows] = useState<TechPerfRow[] | null>(null);
+  const [crewRows, setCrewRows] = useState<CrewUtilRow[] | null>(null);
+  useEffect(() => {
+    void cmd.run('report.techPerformance', {}).then((r) => setTechRows((r as { rows: TechPerfRow[] } | null)?.rows ?? []));
+    void cmd.run('report.crewUtilization', {}).then((r) => setCrewRows((r as { rows: CrewUtilRow[] } | null)?.rows ?? []));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const invoices = useSelect<InvoiceReportRow>('invoice', 'select=id,status,amount_cents,due_on,paid_at&order=due_on');
   const estimates = useSelect<EstimateReportRow>('estimate', 'select=id,status,created_at&order=created_at');
   const leads = useSelect<LeadReportRow>('lead', 'select=id,status,created_at&order=created_at');
@@ -132,6 +151,52 @@ export default function ReportsScreen() {
         </Card>
       )}
 
+      <SectionLabel>Tech performance — last 30 days</SectionLabel>
+      {!techRows || techRows.length === 0 ? (
+        <Empty message="Shows up once completed jobs have a lead and clocked time." />
+      ) : (
+        <Card>
+          {techRows.map((t) => (
+            <View key={t.technicianId} style={styles.perfRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.perfName}>{t.name}</Text>
+                <Text style={styles.meta}>
+                  {t.jobsDone} job{t.jobsDone === 1 ? '' : 's'} · {hrs(t.minutesClocked)} clocked
+                  {t.utilizationPct !== null ? ` · ${t.utilizationPct}% booked` : ''}
+                  {t.unrated ? ' · set their hourly cost for a true number' : ''}
+                </Text>
+              </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={styles.agingAmt}>{fmtCents(t.profitCents)}</Text>
+                <Text style={styles.meta}>{t.marginPct !== null ? `${t.marginPct}% margin` : 'profit'}</Text>
+              </View>
+            </View>
+          ))}
+        </Card>
+      )}
+
+      <SectionLabel>Crew utilization — last 30 days</SectionLabel>
+      {!crewRows || crewRows.length === 0 ? (
+        <Empty message="No active crews yet — create one under Team & crews." />
+      ) : (
+        <Card>
+          {crewRows.map((c) => (
+            <View key={c.crewId} style={styles.perfRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.perfName}>{c.name}</Text>
+                <Text style={styles.meta}>
+                  {c.members} member{c.members === 1 ? '' : 's'} · {c.jobsDone} job{c.jobsDone === 1 ? '' : 's'} · {hrs(c.minutesClocked)} clocked
+                </Text>
+              </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={styles.agingAmt}>{c.utilizationPct !== null ? `${c.utilizationPct}%` : '—'}</Text>
+                <Text style={styles.meta}>utilized · {fmtCents(c.profitCents)} profit</Text>
+              </View>
+            </View>
+          ))}
+        </Card>
+      )}
+
       <SectionLabel>Receivables aging</SectionLabel>
       {openInvoices.length === 0 ? (
         <Empty message="Nothing outstanding — every sent invoice is collected." />
@@ -162,5 +227,7 @@ const styles = StyleSheet.create({
   barFillInfo: { backgroundColor: Colors.info },
   barValue: { width: 74, textAlign: 'right', fontSize: FontSizes.xs, fontWeight: '800', color: Colors.ink, fontVariant: ['tabular-nums'] },
   agingRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 5 },
+  perfRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: 7 },
+  perfName: { fontSize: FontSizes.base, fontWeight: '700', color: Colors.ink },
   agingAmt: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.ink, fontVariant: ['tabular-nums'] },
 });

@@ -33,6 +33,7 @@ import type { ApplyPlanInput, ApplyPlanResult, PlanWeekInput, PlanWeekResult, Pl
 import type { SeedExamplesResult } from './seed.ts';
 import type { MessageRow, ThreadKey } from './messages.ts';
 import type { AddTimeOffInput, TimeOffRow } from './timeoff.ts';
+import type { CrewUtilizationRow, ReportRangeInput, TechPerformanceRow } from './reports.ts';
 
 export type {
   LineItemIn,
@@ -64,6 +65,7 @@ export type {
   ProposeChangeInput, ProposeChangeResult, DecideChangeResult,
   MessageRow, ThreadKey,
   AddTimeOffInput, TimeOffRow,
+  CrewUtilizationRow, ReportRangeInput, TechPerformanceRow,
 };
 
 /** A calendar slot as the job commands take it. */
@@ -114,6 +116,8 @@ export interface CommandContracts {
   'metrics.pulse': { input: Record<string, never>; result: BusinessPulse };
 
   'job.costing': { input: { jobId: string }; result: JobCostingResult };
+  'report.techPerformance': { input: ReportRangeInput; result: { from: string; to: string; rows: TechPerformanceRow[] } };
+  'report.crewUtilization': { input: ReportRangeInput; result: { from: string; to: string; rows: CrewUtilizationRow[] } };
   'user.setRate': { input: { userId: string; hourlyRateCents: number }; result: StaffRow };
   'ledger.exportJournal': { input: ExportJournalInput; result: ExportJournalResult };
 
@@ -160,6 +164,7 @@ export const COMMAND_NAMES = [
   'pricebook.save', 'estimate.draftFromWords', 'expense.log', 'job.proposeChange', 'job.decideChange',
   'metrics.pulse',
   'job.costing', 'user.setRate', 'ledger.exportJournal',
+  'report.techPerformance', 'report.crewUtilization',
   'crew.create', 'crew.update', 'crew.deactivate', 'settings.update', 'settings.trust', 'site.get', 'site.update', 'job.updateDetails',
   'job.clockIn', 'job.clockOut', 'job.assignCrew', 'job.assignTechnician', 'job.advance', 'job.reschedule',
   'schedule.planWeek', 'schedule.applyPlan',

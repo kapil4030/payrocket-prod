@@ -26,6 +26,7 @@ import { applyPlan, planWeekCommand } from './schedule.ts';
 import { seedExamples } from './seed.ts';
 import { listMessages, markThreadRead, sendMessage } from './messages.ts';
 import { addTimeOff, listTimeOff, removeTimeOff } from './timeoff.ts';
+import { crewUtilization, techPerformance } from './reports.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Handler = (ctx: CommandCtx, input: any) => Promise<unknown>;
@@ -69,6 +70,8 @@ export const COMMANDS: Record<string, Handler> = {
   },
 
   'job.costing': (ctx, i) => jobCosting(ctx, i?.jobId),
+  'report.techPerformance': (ctx, i) => techPerformance(ctx, i ?? {}),
+  'report.crewUtilization': (ctx, i) => crewUtilization(ctx, i ?? {}),
   'user.setRate': (ctx, i) => setUserRate(ctx, i?.userId, i?.hourlyRateCents),
   'ledger.exportJournal': (ctx, i) => exportJournal(ctx, i ?? {}),
 

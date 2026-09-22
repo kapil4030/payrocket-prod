@@ -25,6 +25,7 @@ import {
   financingOffer,
   UNDERWRITING,
   jobProfit,
+  rollupProfits,
 } from '../src/index.ts';
 import type { LedgerEvent, PaymentMethod } from '../src/index.ts';
 
@@ -237,4 +238,16 @@ test('jobProfit: edges — no labor, zero price, rounding, refusals', () => {
   assert.throws(() => jobProfit(-1, []));
   assert.throws(() => jobProfit(100, [{ minutes: -5, hourlyRateCents: 100 }]));
   assert.throws(() => jobProfit(100, [], 10.5));
+});
+
+test('rollupProfits: sums are exact; the margin is recomputed, never averaged', () => {
+  const a = jobProfit(45000, [{ minutes: 120, hourlyRateCents: 4500 }], 8500); // margin 54
+  const b = jobProfit(10000, [{ minutes: 60, hourlyRateCents: 9000 }]);        // margin 10
+  const r = rollupProfits([a, b]);
+  assert.equal(r.priceCents, 55000);
+  assert.equal(r.laborCostCents, 9000 + 9000);
+  assert.equal(r.expenseCents, 8500);
+  assert.equal(r.profitCents, 55000 - 18000 - 8500);
+  assert.equal(r.marginPct, Math.round((28500 / 55000) * 100)); // 52 — not avg of margins
+  assert.equal(rollupProfits([]).marginPct, null);
 });
