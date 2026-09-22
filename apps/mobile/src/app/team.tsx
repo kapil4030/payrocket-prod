@@ -137,7 +137,7 @@ export default function TeamScreen() {
               </View>
             ))}
           </View>
-          <Text style={styles.hint}>They can be scheduled right away; their sign-in gets linked when invites ship.</Text>
+          <Text style={styles.hint}>They can be scheduled right away — tap Invite on their row once they're ready to sign in.</Text>
           <Button label={cmd.busy ? 'Adding…' : 'Add to the team'} onPress={addPerson} disabled={cmd.busy || !person.name.trim() || !person.phone.trim()} />
         </Card>
       )}
