@@ -15,7 +15,7 @@ import type { ConvertLeadInput, ConvertLeadResult, CreateLeadInput, LeadRow } fr
 import type { ApproveEstimateResult, CreateEstimateInput, EstimateRow, UpdateEstimateInput } from './estimates.ts';
 import type { AssignCrewInput, ChecklistItem, CrewRow, JobRow, UpdateJobDetailsInput } from './jobs.ts';
 import type { SettingsRow, TightenTrustInput, TrustDialRow, UpdateSettingsInput } from './settings.ts';
-import type { InvoiceRow } from './invoices.ts';
+import type { InvoiceRow, RecordPaymentResult } from './invoices.ts';
 import type { ProposalRow } from './proposals.ts';
 import type { DraftFromWordsInput, DraftFromWordsResult, PriceBookItemRow, SavePriceBookItemInput } from './pricebook.ts';
 import type { LogExpenseInput, LogExpenseResult } from './expenses.ts';
@@ -126,6 +126,7 @@ export interface CommandContracts {
   'invoice.create': { input: { customerId: string; title: string; lineItems: LineItemIn[] }; result: InvoiceRow };
   'invoice.send': { input: { invoiceId: string }; result: InvoiceRow };
   'invoice.void': { input: { invoiceId: string }; result: InvoiceRow };
+  'payment.record': { input: { invoiceId: string; method: 'card' | 'ach' | 'check' | 'cash' }; result: RecordPaymentResult };
 }
 
 export type CommandName = keyof CommandContracts;
@@ -144,7 +145,7 @@ export const COMMAND_NAMES = [
   'job.clockIn', 'job.clockOut', 'job.assignCrew', 'job.assignTechnician', 'job.advance', 'job.reschedule',
   'schedule.planWeek', 'schedule.applyPlan',
   'proposal.approve', 'proposal.dismiss',
-  'invoice.createFromJob', 'invoice.create', 'invoice.send', 'invoice.void',
+  'invoice.createFromJob', 'invoice.create', 'invoice.send', 'invoice.void', 'payment.record',
 ] as const satisfies readonly CommandName[];
 
 // If a contract row exists with no entry above, this line refuses to compile.

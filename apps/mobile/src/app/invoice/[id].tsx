@@ -37,6 +37,7 @@ export default function InvoiceDetailScreen() {
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [shareErr, setShareErr] = useState<string | null>(null);
   const [confirmVoid, setConfirmVoid] = useState(false);
+  const [pickMethod, setPickMethod] = useState(false);
 
   const inv = invoices.rows[0];
   const customer = customers.rows[0];
@@ -50,6 +51,12 @@ export default function InvoiceDetailScreen() {
     notify(customer?.phone
       ? `On the books — we texted ${first} their invoice link.`
       : `On the books — ${first} has no phone on file; grab the link below to deliver it.`);
+  }
+
+  async function markPaid(method: 'check' | 'cash' | 'card' | 'ach') {
+    setPickMethod(false);
+    const ok = await cmd.run('payment.record', { invoiceId: inv.id, method });
+    if (ok) notify(`Collected by ${method} — cash is up, the receivable is cleared, and the job is closed out.`);
   }
 
   async function voidInvoice() {
@@ -107,6 +114,19 @@ export default function InvoiceDetailScreen() {
                 {confirmVoid && <Button label="Keep the invoice" variant="ghost" onPress={() => setConfirmVoid(false)} />}
               </>
             )}
+            {(inv.status === 'sent' || inv.status === 'overdue') && !pickMethod && (
+              <Button label={cmd.busy ? 'Working…' : 'Record a payment'} onPress={() => setPickMethod(true)} disabled={cmd.busy} />
+            )}
+            {pickMethod && (
+              <>
+                <Text style={styles.meta}>How did {customer?.name.split(' ')[0] ?? 'the customer'} pay {fmtCents(inv.amount_cents)}?</Text>
+                <Button label="Check" onPress={() => void markPaid('check')} disabled={cmd.busy} />
+                <Button label="Cash" onPress={() => void markPaid('cash')} disabled={cmd.busy} />
+                <Button label="Card (ran outside the app)" variant="secondary" onPress={() => void markPaid('card')} disabled={cmd.busy} />
+                <Button label="Bank transfer" variant="secondary" onPress={() => void markPaid('ach')} disabled={cmd.busy} />
+                <Button label="Never mind" variant="ghost" onPress={() => setPickMethod(false)} />
+              </>
+            )}
             {(inv.status === 'sent' || inv.status === 'overdue') && (
               <Button
                 label="Get the customer's link"
@@ -127,7 +147,7 @@ export default function InvoiceDetailScreen() {
               </View>
             )}
             {inv.status === 'sent' && (
-              <Text style={styles.meta}>Sent — on the books as receivable. Payment collection returns in a later phase.</Text>
+              <Text style={styles.meta}>Sent — on the books as receivable until you record the payment. Online card payment arrives with Stripe.</Text>
             )}
             {inv.job_id && <Button label="Open the job" variant="ghost" onPress={() => router.push(`/job/${inv.job_id}`)} />}
             <Button label={customer ? `Open ${customer.name.split(' ')[0]}'s page` : 'Open customer'} variant="ghost" onPress={() => router.push(`/customer/${inv.customer_id}`)} />

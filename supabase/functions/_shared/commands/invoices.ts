@@ -9,11 +9,12 @@
 // Amounts are recomputed from line items in cents — never trusted.
 
 import { newId } from '@field-os/types';
-import { invoiceIssued, invoiceVoided } from '@field-os/ledger';
+import { invoiceIssued, invoiceVoided, paymentReceived } from '@field-os/ledger';
+import type { PaymentMethod } from '@field-os/ledger';
 import type { LedgerEvent } from '@field-os/ledger';
 
 import type { CommandCtx, LineItemIn } from './context.ts';
-import { CommandError, logActivity, normalizeLineItems, requireRole } from './context.ts';
+import { CommandError, emitOutbox, logActivity, normalizeLineItems, requireRole } from './context.ts';
 
 export interface InvoiceRow {
   id: string;
@@ -183,4 +184,81 @@ export async function voidInvoice(ctx: CommandCtx, invoiceId: string): Promise<I
   }
   await logActivity(ctx, 'invoice_voided', 'invoice', invoiceId, `Invoice voided: ${inv.title}`);
   return rows[0];
+}
+
+// ---------------------------------------------------------------- collection
+
+export interface PaymentRow {
+  id: string;
+  invoice_id: string;
+  customer_id: string;
+  method: string;
+  amount_cents: number | string;
+  fee_cents: number | string;
+  status: string;
+  rail: string;
+  rail_ref: string;
+}
+
+export interface RecordPaymentResult { invoice: InvoiceRow; payment: PaymentRow }
+
+/**
+ * payment.record — the owner (or dispatcher) collects an invoice by hand:
+ * a check in the truck, cash at the door, a card run outside the app. This is
+ * the MANUAL rail; online card collection arrives with Stripe and settles
+ * through stripe-webhook instead. One balanced payment_received event moves
+ * the books (cash up by the full amount — no processor fee on a manual rail —
+ * receivable cleared); the invoice flips to paid and its job closes to paid.
+ * Idempotent per invoice: collecting twice is refused with the books intact.
+ */
+export async function recordPayment(
+  ctx: CommandCtx,
+  input: { invoiceId: string; method: PaymentMethod },
+): Promise<RecordPaymentResult> {
+  requireRole(ctx, ['owner', 'dispatcher']);
+  const method = input.method;
+  if (!['card', 'ach', 'check', 'cash'].includes(method)) {
+    throw new CommandError('invalid_method', 'method must be card, ach, check, or cash');
+  }
+  const { rows: found } = await ctx.db.query<InvoiceRow>(
+    `select ${RETURNING} from invoice where tenant_id = $1 and id = $2 for update`,
+    [ctx.tenantId, input.invoiceId],
+  );
+  if (found.length === 0) throw new CommandError('not_found', 'no such invoice in this tenant');
+  const inv = found[0];
+  if (inv.status === 'paid') throw new CommandError('already_paid', 'this invoice is already collected');
+  if (inv.status !== 'sent' && inv.status !== 'overdue') {
+    throw new CommandError('not_collectible', 'only a sent or overdue invoice can be collected');
+  }
+  const amountCents = Number(inv.amount_cents);
+
+  // The books move first: the payment row may only exist as 'succeeded' WITH
+  // its ledger event (DB invariant payment_ledger_event_iff_succeeded).
+  const paymentId = newId();
+  const ev = paymentReceived(ctx.now(), amountCents / 100, method, {
+    invoiceId: input.invoiceId, jobId: inv.job_id ?? undefined, customerId: inv.customer_id, paymentId,
+  }, `Payment received (${method}): ${inv.title}`);
+  const eventId = await writeLedger(ctx, ev, `payment_received:${input.invoiceId}`);
+
+  const { rows: payment } = await ctx.db.query<PaymentRow>(
+    `insert into payment (id, tenant_id, invoice_id, customer_id, method, amount_cents, fee_cents, status, rail, rail_ref, ledger_event_id, verified, settled_at)
+     values ($1, $2, $3, $4, $5, $6, 0, 'succeeded', 'manual', $7, $8, $9, $10)
+     returning id, invoice_id, customer_id, method::text as method, amount_cents, fee_cents, status::text as status, rail::text as rail, rail_ref`,
+    [paymentId, ctx.tenantId, input.invoiceId, inv.customer_id, method, amountCents,
+     `manual:${paymentId}`, eventId, method === 'card' || method === 'ach', ctx.now()],
+  );
+
+  const { rows: updated } = await ctx.db.query<InvoiceRow>(
+    `update invoice set status = 'paid', paid_via = $3, paid_at = $4 where tenant_id = $1 and id = $2 returning ${RETURNING}`,
+    [ctx.tenantId, input.invoiceId, method, ctx.now()],
+  );
+  if (inv.job_id) {
+    await ctx.db.query(
+      `update job set status = 'paid', updated_at = now() where tenant_id = $1 and id = $2 and status = 'invoiced'`,
+      [ctx.tenantId, inv.job_id],
+    );
+  }
+  await emitOutbox(ctx, 'invoice.paid', { invoiceId: input.invoiceId, paymentId, amountCents, method, customerId: inv.customer_id });
+  await logActivity(ctx, 'payment_received', 'invoice', input.invoiceId, `Paid (${method}): ${inv.title}`);
+  return { invoice: updated[0], payment: payment[0] };
 }

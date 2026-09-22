@@ -132,6 +132,19 @@ ok('metrics.pulse computes', pulse.status === 200, JSON.stringify(pulse.body).sl
 ok('no page errors', pageErrors.length === 0, pageErrors.slice(0, 2).join(' | '));
 
 
+
+// ---- 8. collect the money: a check payment settles invoice 1 and moves the books
+if (inv) {
+  const balBefore = await rest('balances?select=account,balance_cents');
+  r = await cmd('payment.record', { invoiceId: inv.id, method: 'check' });
+  ok('payment.record (check) settles the invoice', r.status === 200 && r.body?.result?.invoice?.status === 'paid', JSON.stringify(r.body).slice(0, 140));
+  r = await cmd('payment.record', { invoiceId: inv.id, method: 'check' });
+  ok('double collection refused', r.status !== 200 && /already_paid/.test(JSON.stringify(r.body)));
+  const bal = await rest('balances?select=account,balance_cents');
+  const cash = (a) => Number((a.find?.((b) => b.account === 'business:cash') ?? {}).balance_cents ?? 0);
+  ok('cash rose by the invoice amount', cash(bal) - cash(balBefore) === Number(inv.amount_cents), `cash ${cash(balBefore)} -> ${cash(bal)}`);
+}
+
 // ---- 7. week-two live: a second job with words-draft, mid-job change order,
 //         time tracking, an expense, and honest job costing.
 r = await cmd('estimate.draftFromWords', { customerId, words: 'water heater is leaking, needs a new 50 gallon unit installed, haul away the old one' });

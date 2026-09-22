@@ -10,7 +10,7 @@ import { archiveLead, convertLead, createLead } from './leads.ts';
 import { approveEstimate, createEstimate, declineEstimate, sendEstimate, updateEstimate } from './estimates.ts';
 import { advanceJobStatus, assignCrew, assignTechnician, clockIn, clockOut, createCrew, deactivateCrew, rescheduleJob, updateCrew, updateJobDetails } from './jobs.ts';
 import { tightenTrust, updateSettings } from './settings.ts';
-import { createInvoice, createInvoiceFromJob, sendInvoice, voidInvoice } from './invoices.ts';
+import { createInvoice, createInvoiceFromJob, recordPayment, sendInvoice, voidInvoice } from './invoices.ts';
 import { approveProposal, dismissProposal } from './proposals.ts';
 import { draftFromWords, savePriceBookItem } from './pricebook.ts';
 import { logExpense } from './expenses.ts';
@@ -83,6 +83,7 @@ export const COMMANDS: Record<string, Handler> = {
   'invoice.create': (ctx, i) => createInvoice(ctx, i),
   'invoice.send': (ctx, i) => sendInvoice(ctx, i?.invoiceId),
   'invoice.void': (ctx, i) => voidInvoice(ctx, i?.invoiceId),
+  'payment.record': (ctx, i) => recordPayment(ctx, i),
 };
 
 export async function dispatch(name: string, ctx: CommandCtx, input: unknown): Promise<unknown> {
