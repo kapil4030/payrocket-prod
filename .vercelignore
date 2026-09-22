@@ -1,0 +1,5 @@
+# Marketing deploys (project payrocket-prod, rootDirectory=landing) ship ONLY
+# the landing page — never source, tests, or local env files.
+*
+!landing
+!landing/**

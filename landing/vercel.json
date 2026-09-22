@@ -1,0 +1,9 @@
+{
+  "redirects": [
+    {
+      "source": "/field-os.html",
+      "destination": "https://payrocket-app.vercel.app/sign-in?mode=signup",
+      "statusCode": 307
+    }
+  ]
+}
