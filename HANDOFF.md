@@ -8,6 +8,7 @@ Sonnet (Mac): don't edit source/tests/migrations here — append requests below 
 (none)
 
 ## Done
+- 2026-09-22 . Marketing copy fix (Sonnet, copy-only): dropped the "Built by the team behind Invoice2go" trust-strip line at Kapil's request -- removed the item + its trailing divider cleanly (two trust items remain, one divider). Applied to field-os/marketing/index.html and here in landing/index.html (commit e51cea8), pushed to main -- Vercel auto-redeploys payrocket.ai from this repo's landing/ root, so no manual republish needed. Noted in passing: field-os/marketing/index.html and landing/index.html have diverged in size (1,845,022 vs 1,876,266 bytes after this fix) -- worth a real diff pass at some point to confirm they're still saying the same thing everywhere else; not touched now to keep this change scoped.
 - 2026-09-21 (Opus, docs) . **CLOSED same day** — Opus's admin-panel review additions folded into
   canonical `docs/14-admin-ops-panel.md`: AML/BSA program, per-tenant fee config, 1099-K (money
   ops); AI cost & margin governance (agent oversight); number/sender provisioning (comms); SLA
