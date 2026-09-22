@@ -58,11 +58,32 @@ export async function planWeekCommand(ctx: CommandCtx, input: PlanWeekInput = {}
   const start = input.startDate ?? ctx.now().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) throw new CommandError('invalid_plan', 'startDate must be YYYY-MM-DD');
   const nDays = Math.min(14, Math.max(1, input.days ?? DEFAULT_DAYS));
-  const dates: string[] = [];
+  let dates: string[] = [];
   for (let i = 0; i < nDays; i++) {
     const d = new Date(`${start}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() + i);
     dates.push(d.toISOString().slice(0, 10));
+  }
+
+  // Time off (0012): a day the WHOLE bench is out takes no work. (Solo shops
+  // with no 'technician' rows keep every day — the owner is the bench.)
+  const { rows: bench } = await ctx.db.query<{ n: number }>(
+    `select count(*)::int as n from app_user where tenant_id = $1 and role = 'technician'`,
+    [ctx.tenantId],
+  );
+  if (Number(bench[0].n) > 0) {
+    const { rows: offs } = await ctx.db.query<{ user_id: string; start_date: string; end_date: string }>(
+      `select o.user_id, o.start_date::text as start_date, o.end_date::text as end_date
+       from time_off o join app_user u on u.tenant_id = o.tenant_id and u.id = o.user_id
+       where o.tenant_id = $1 and u.role = 'technician' and o.end_date >= $2::date and o.start_date <= $3::date`,
+      [ctx.tenantId, dates[0], dates[dates.length - 1]],
+    );
+    const isDark = (day: string) => {
+      const outThatDay = new Set(offs.filter((o) => day >= o.start_date.slice(0, 10) && day <= o.end_date.slice(0, 10)).map((o) => o.user_id));
+      return outThatDay.size >= Number(bench[0].n);
+    };
+    const kept = dates.filter((d) => !isDark(d));
+    if (kept.length > 0) dates = kept;
   }
 
   const { rows } = await ctx.db.query<JobRowForPlan>(

@@ -32,6 +32,7 @@ import type { ShareKind, ShareLink } from '../share.ts';
 import type { ApplyPlanInput, ApplyPlanResult, PlanWeekInput, PlanWeekResult, PlannedMove } from './schedule.ts';
 import type { SeedExamplesResult } from './seed.ts';
 import type { MessageRow, ThreadKey } from './messages.ts';
+import type { AddTimeOffInput, TimeOffRow } from './timeoff.ts';
 
 export type {
   LineItemIn,
@@ -62,6 +63,7 @@ export type {
   LogExpenseInput, LogExpenseResult,
   ProposeChangeInput, ProposeChangeResult, DecideChangeResult,
   MessageRow, ThreadKey,
+  AddTimeOffInput, TimeOffRow,
 };
 
 /** A calendar slot as the job commands take it. */
@@ -88,6 +90,10 @@ export interface CommandContracts {
   'message.send': { input: ThreadKey & { body: string }; result: MessageRow };
   'message.list': { input: ThreadKey & { limit?: number }; result: MessageRow[] };
   'message.markRead': { input: ThreadKey; result: { marked: number } };
+
+  'timeOff.add': { input: AddTimeOffInput; result: TimeOffRow };
+  'timeOff.remove': { input: { timeOffId: string }; result: void };
+  'timeOff.list': { input: { from?: string; to?: string }; result: TimeOffRow[] };
 
   'lead.create': { input: CreateLeadInput; result: LeadRow };
   'lead.convert': { input: { leadId: string } & ConvertLeadInput; result: ConvertLeadResult };
@@ -148,6 +154,7 @@ export const COMMAND_NAMES = [
   'me.get', 'user.create', 'tenant.seedExamples',
   'customer.create', 'customer.update', 'customer.portalLink',
   'message.send', 'message.list', 'message.markRead',
+  'timeOff.add', 'timeOff.remove', 'timeOff.list',
   'lead.create', 'lead.convert', 'lead.archive',
   'estimate.create', 'estimate.update', 'estimate.send', 'estimate.approve', 'estimate.decline',
   'pricebook.save', 'estimate.draftFromWords', 'expense.log', 'job.proposeChange', 'job.decideChange',

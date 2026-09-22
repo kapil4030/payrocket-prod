@@ -25,6 +25,7 @@ import { createUser, setUserRate } from './users.ts';
 import { applyPlan, planWeekCommand } from './schedule.ts';
 import { seedExamples } from './seed.ts';
 import { listMessages, markThreadRead, sendMessage } from './messages.ts';
+import { addTimeOff, listTimeOff, removeTimeOff } from './timeoff.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Handler = (ctx: CommandCtx, input: any) => Promise<unknown>;
@@ -41,6 +42,10 @@ export const COMMANDS: Record<string, Handler> = {
   'message.send': (ctx, i) => sendMessage(ctx, i ?? {}),
   'message.list': (ctx, i) => listMessages(ctx, i ?? {}),
   'message.markRead': (ctx, i) => markThreadRead(ctx, i ?? {}),
+
+  'timeOff.add': (ctx, i) => addTimeOff(ctx, i ?? {}),
+  'timeOff.remove': (ctx, i) => removeTimeOff(ctx, i?.timeOffId),
+  'timeOff.list': (ctx, i) => listTimeOff(ctx, i ?? {}),
 
   'lead.create': (ctx, i) => createLead(ctx, i),
   'lead.convert': (ctx, i) => convertLead(ctx, i?.leadId, i ?? {}),

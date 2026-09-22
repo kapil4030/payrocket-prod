@@ -12,6 +12,7 @@ import { newId } from '@field-os/types';
 import type { CommandCtx } from './context.ts';
 import { CommandError, emitOutbox, logActivity, requireRole } from './context.ts';
 import { createShareLink } from '../share.ts';
+import { isOff } from './timeoff.ts';
 
 export interface JobRow {
   id: string;
@@ -146,6 +147,16 @@ export async function assignTechnician(ctx: CommandCtx, jobId: string, technicia
   );
   if (tech.length === 0) throw new CommandError('not_found', 'no such team member in this tenant');
   assertValidSlot(slot);
+
+  // Time off is honored where booking actually happens (0012): assigning
+  // someone onto a day they're out is refused with the human reason.
+  const targetDay = slot?.date ?? (job.date ? new Date(job.date as unknown as string).toISOString().slice(0, 10) : null);
+  if (targetDay) {
+    const off = await isOff(ctx.db, ctx.tenantId, technicianId, targetDay);
+    if (off.off) {
+      throw new CommandError('time_off', `they're off on ${targetDay}${off.reason ? ` (${off.reason})` : ''} — pick another day or teammate`);
+    }
+  }
 
   await setAssignments(ctx, jobId, [technicianId], technicianId);
   const { rows } = await ctx.db.query<JobRow>(

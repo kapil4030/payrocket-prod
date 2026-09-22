@@ -36,6 +36,10 @@ export async function suggestTechnicianFor(db: Q, tenantId: string, jobId: strin
                and j2.status in ('scheduled', 'en_route', 'in_progress')) as load
      from app_user u
      where u.tenant_id = $1 and u.role = 'technician'
+       -- Time off (0012): never suggest someone who's out that day.
+       and ($3::date is null or not exists (
+         select 1 from time_off o where o.tenant_id = u.tenant_id and o.user_id = u.id
+           and $3::date between o.start_date and o.end_date))
      order by in_crew desc, load asc, u.name asc
      limit 1`,
     [tenantId, job.crew_id, day],
