@@ -1,7 +1,11 @@
 /**
  * The LIVE board — every job with its crew and assignees, straight from the
- * job_with_assignees view (0003) through RLS. Grouped by day; unscheduled
- * work floats to the top so it never hides. Tap through for actions.
+ * job_with_assignees view (0003) through RLS. Two views on the same data:
+ * List (grouped by day, unscheduled floats to the top so it never hides) and
+ * Board (docs/15 P0.2 — a day's who's-free grid across the whole crew, so a
+ * shop running more than one job a day can actually see its day at a glance;
+ * "Plan my week" already existed with nowhere for its result to land). Tap
+ * through for actions either way.
  */
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
@@ -9,6 +13,8 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 
 import type { PlanWeekResult } from '@field-os/client';
 
+import { AvailabilityGrid, type GridPerson } from '@/components/AvailabilityGrid';
+import { addDaysStr, formatDayLabel, ymd } from '@/components/schedule-shared';
 import { useCommand, useSelect } from '@/lib/data';
 import { notify } from '@/lib/notice';
 import { useSession } from '@/lib/session-context';
@@ -31,6 +37,8 @@ export interface BoardRow {
   trade: string;
   status: 'unscheduled' | 'scheduled' | 'en_route' | 'in_progress' | 'completed' | 'invoiced' | 'paid';
   date: string | null;
+  start_at: string | null;
+  end_at: string | null;
   crew_name: string | null;
   crew_color: string | null;
   customer_name: string;
@@ -85,6 +93,11 @@ export default function JobsScreen() {
   const canPlan = session.actor?.role === 'owner' || session.actor?.role === 'dispatcher';
   const [plan, setPlan] = useState<PlanWeekResult | null>(null);
   const today = new Date().toISOString().slice(0, 10);
+  const [view, setView] = useState<'list' | 'board'>('list');
+  const [boardDate, setBoardDate] = useState(() => ymd(new Date()));
+  // Board is who's-free across the WHOLE crew for a day, so it includes the
+  // owner too — same solo-shop reasoning as the per-job dispatch grid.
+  const boardTechs = useSelect<GridPerson>('app_user', 'select=id,name,role&role=in.(technician,owner)&order=name');
 
   const active = jobs.rows.filter((j) => j.status !== 'paid');
   const groups = new Map<string, BoardRow[]>();
@@ -115,10 +128,21 @@ export default function JobsScreen() {
       {jobs.error ? <ErrorNote message={jobs.error} onRetry={jobs.refresh} /> : null}
       {cmd.error ? <ErrorNote message={cmd.error} onRetry={cmd.clearError} /> : null}
 
-      {canPlan && !plan && (
+      {canPlan && (
+        <View style={styles.viewToggleRow}>
+          <View style={{ flex: 1 }}>
+            <Button label={`List${view === 'list' ? ' ✓' : ''}`} variant={view === 'list' ? 'secondary' : 'ghost'} onPress={() => setView('list')} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button label={`Board${view === 'board' ? ' ✓' : ''}`} variant={view === 'board' ? 'secondary' : 'ghost'} onPress={() => setView('board')} />
+          </View>
+        </View>
+      )}
+
+      {canPlan && view === 'list' && !plan && (
         <Button label={cmd.busy ? 'Planning…' : '✨ Plan my week'} variant="secondary" onPress={planMyWeek} disabled={cmd.busy} />
       )}
-      {plan && (
+      {view === 'list' && plan && (
         <Card>
           <Text style={styles.planTitle}>
             {plan.moves.length === 0
@@ -141,19 +165,39 @@ export default function JobsScreen() {
           <Button label="Dismiss" variant="ghost" onPress={() => setPlan(null)} />
         </Card>
       )}
-      {jobs.loading && jobs.rows.length === 0 ? (
-        <Loading label="Loading the board…" />
-      ) : active.length === 0 ? (
-        <Empty message="No open jobs. Approve a quote and the job appears here." />
+      {view === 'list' ? (
+        jobs.loading && jobs.rows.length === 0 ? (
+          <Loading label="Loading the board…" />
+        ) : active.length === 0 ? (
+          <Empty message="No open jobs. Approve a quote and the job appears here." />
+        ) : (
+          [...groups.entries()].map(([label, rows]) => (
+            <View key={label}>
+              <SectionLabel>{`${label} · ${rows.length}`}</SectionLabel>
+              {rows.map((job) => (
+                <JobCard key={job.id} job={job} onPress={() => router.push(`/job/${job.id}`)} />
+              ))}
+            </View>
+          ))
+        )
       ) : (
-        [...groups.entries()].map(([label, rows]) => (
-          <View key={label}>
-            <SectionLabel>{`${label} · ${rows.length}`}</SectionLabel>
-            {rows.map((job) => (
-              <JobCard key={job.id} job={job} onPress={() => router.push(`/job/${job.id}`)} />
-            ))}
+        <>
+          <View style={styles.dayNavRow}>
+            <Pressable onPress={() => setBoardDate((d) => addDaysStr(d, -1))} accessibilityRole="button" accessibilityLabel="Previous day" style={styles.dayNavBtn}>
+              <Text style={styles.dayNavText}>‹</Text>
+            </Pressable>
+            <Text style={styles.dayLabel}>{formatDayLabel(boardDate)}</Text>
+            <Pressable onPress={() => setBoardDate((d) => addDaysStr(d, 1))} accessibilityRole="button" accessibilityLabel="Next day" style={styles.dayNavBtn}>
+              <Text style={styles.dayNavText}>›</Text>
+            </Pressable>
           </View>
-        ))
+          {boardTechs.rows.length === 0 ? (
+            <Empty message={boardTechs.loading ? 'Loading the crew…' : 'No one schedulable yet — add a teammate under Team.'} />
+          ) : (
+            <AvailabilityGrid date={boardDate} people={boardTechs.rows} jobs={jobs.rows} onJobPress={(jobId) => router.push(`/job/${jobId}`)} />
+          )}
+          <Text style={styles.boardHint}>Tap a booked slot to open that job. Assign or reschedule from the job itself.</Text>
+        </>
       )}
     </ScrollView>
   );
@@ -167,4 +211,10 @@ const styles = StyleSheet.create({
   meta: { fontSize: FontSizes.xs, color: Colors.slate, marginTop: 1 },
   planTitle: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.ink, marginBottom: Spacing.xs },
   planMove: { fontSize: FontSizes.xs, color: Colors.slate, lineHeight: 18 },
+  viewToggleRow: { flexDirection: 'row', gap: Spacing.xs, marginBottom: Spacing.sm },
+  dayNavRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.md, marginBottom: Spacing.sm },
+  dayNavBtn: { paddingHorizontal: Spacing.md, paddingVertical: Spacing.xs },
+  dayNavText: { fontSize: FontSizes.lg, fontWeight: '900', color: Colors.navy },
+  dayLabel: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.ink, minWidth: 120, textAlign: 'center' },
+  boardHint: { fontSize: FontSizes.xs, color: Colors.slate, marginTop: Spacing.xs, textAlign: 'center' },
 });

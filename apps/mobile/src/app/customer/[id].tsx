@@ -41,6 +41,12 @@ export default function CustomerDetailScreen() {
   const [draftMsg, setDraftMsg] = useState('');
   const [editing, setEditing] = useState(false);
   const [edit, setEdit] = useState({ phone: '', email: '', address: '', propertyNotes: '' });
+  // Standalone invoice (docs/15 P1.5) — not every bill starts from a job
+  // (e.g. a maintenance plan, a materials-only charge); job.tsx's "Draft the
+  // invoice" covers the job-attached case, this covers the rest.
+  const [invoicing, setInvoicing] = useState(false);
+  const [invTitle, setInvTitle] = useState('');
+  const [invItems, setInvItems] = useState<DraftItem[]>([{ description: '', qty: '1', price: '' }]);
 
   const c = customers.rows[0];
   if (customers.loading && !c) return <Loading label="Loading customer…" />;
@@ -88,6 +94,31 @@ export default function CustomerDetailScreen() {
     }
     setItems(out.lineItems.map((li) => ({ description: li.description, qty: String(li.qty), price: (li.unitCents / 100).toFixed(2) })));
     setDraftMsg(`Drafted ${out.lineItems.length} line${out.lineItems.length === 1 ? '' : 's'} from your words — check them, tweak, send.`);
+  }
+
+  function toInvoiceLineItems(): LineItemIn[] | null {
+    const out: LineItemIn[] = [];
+    for (const it of invItems) {
+      if (!it.description.trim() && !it.price.trim()) continue;
+      const unitCents = parseCents(it.price);
+      const qty = parseInt(it.qty, 10);
+      if (!it.description.trim() || unitCents === null || !Number.isInteger(qty) || qty <= 0) return null;
+      out.push({ description: it.description.trim(), qty, unitCents });
+    }
+    return out.length > 0 ? out : null;
+  }
+
+  async function createInvoice() {
+    const lineItems = toInvoiceLineItems();
+    if (!invTitle.trim() || !lineItems) return;
+    const inv = await cmd.run('invoice.create', { customerId: c.id, title: invTitle.trim(), lineItems });
+    if (inv) {
+      setInvoicing(false);
+      setInvTitle('');
+      setInvItems([{ description: '', qty: '1', price: '' }]);
+      notify('Draft invoice created — review it, then send it to the customer.');
+      router.push(`/invoice/${inv.id}`);
+    }
   }
 
   async function createQuote() {
@@ -177,6 +208,24 @@ export default function CustomerDetailScreen() {
       )}
 
       <SectionLabel>{`Invoices · ${invoices.rows.length}`}</SectionLabel>
+      {canQuote && (
+        <Button label={invoicing ? 'Cancel' : '+ New invoice'} variant={invoicing ? 'ghost' : 'secondary'} onPress={() => setInvoicing((v) => !v)} />
+      )}
+      {invoicing && (
+        <Card>
+          <Text style={styles.hint}>For a charge that isn't tied to a job (a maintenance plan, materials-only) — a job's own invoice drafts from "Draft the invoice" on the job.</Text>
+          <TextInput style={styles.input} placeholder="Title (e.g. Spring maintenance plan)" placeholderTextColor={Colors.gray} value={invTitle} onChangeText={setInvTitle} accessibilityLabel="Invoice title" />
+          {invItems.map((it, i) => (
+            <View key={i} style={styles.itemRow}>
+              <TextInput style={[styles.input, { flex: 2, marginBottom: 0 }]} placeholder="Line item" placeholderTextColor={Colors.gray} value={it.description} onChangeText={(t) => setInvItems((arr) => arr.map((x, j) => (j === i ? { ...x, description: t } : x)))} accessibilityLabel={`Invoice item ${i + 1} description`} />
+              <TextInput style={[styles.input, styles.small]} placeholder="Qty" placeholderTextColor={Colors.gray} keyboardType="number-pad" value={it.qty} onChangeText={(t) => setInvItems((arr) => arr.map((x, j) => (j === i ? { ...x, qty: t } : x)))} accessibilityLabel={`Invoice item ${i + 1} quantity`} />
+              <TextInput style={[styles.input, styles.small]} placeholder="$ each" placeholderTextColor={Colors.gray} keyboardType="decimal-pad" value={it.price} onChangeText={(t) => setInvItems((arr) => arr.map((x, j) => (j === i ? { ...x, price: t } : x)))} accessibilityLabel={`Invoice item ${i + 1} unit price`} />
+            </View>
+          ))}
+          <Button label="+ Add line" variant="ghost" onPress={() => setInvItems((arr) => [...arr, { description: '', qty: '1', price: '' }])} />
+          <Button label={cmd.busy ? 'Creating…' : 'Create draft invoice'} onPress={createInvoice} disabled={cmd.busy || !invTitle.trim() || !toInvoiceLineItems()} />
+        </Card>
+      )}
       {invoices.rows.length === 0 ? (
         <Empty message="No invoices yet." />
       ) : (
@@ -212,4 +261,5 @@ const styles = StyleSheet.create({
   listRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingVertical: Spacing.sm, paddingHorizontal: Spacing.xs },
   rowBorder: { borderBottomWidth: 1, borderBottomColor: Colors.line },
   rowTitle: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.info },
+  hint: { fontSize: FontSizes.xs, color: Colors.slate, marginBottom: Spacing.sm, lineHeight: 17 },
 });

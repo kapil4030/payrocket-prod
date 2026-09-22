@@ -28,6 +28,8 @@ export default function RootLayout() {
         <Stack.Screen name="team" options={{ title: 'Team & crews' }} />
         <Stack.Screen name="pricebook" options={{ title: 'Price book' }} />
         <Stack.Screen name="activity" options={{ title: 'Activity' }} />
+        <Stack.Screen name="timesheets" options={{ title: 'My hours' }} />
+        <Stack.Screen name="reports" options={{ title: 'Reports' }} />
       </Stack>
       <NoticeHost />
     </SessionProvider>

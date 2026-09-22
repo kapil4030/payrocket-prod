@@ -46,7 +46,13 @@ interface Props {
   excludeJobId?: string;
   slots?: readonly string[];
   selected?: GridSelection | null;
-  onPick: (techId: string, slot: string) => void;
+  /** Omit for a read-mostly view (the day board across everyone) — open cells
+   * then just show free, nothing to tap. Job dispatch (one job's own pick)
+   * always passes this. */
+  onPick?: (techId: string, slot: string) => void;
+  /** The day board passes this so tapping a busy cell opens that job; job
+   * dispatch leaves it out — the cell you're already looking at isn't a link. */
+  onJobPress?: (jobId: string) => void;
 }
 
 function jobAt(personId: string, slot: string, date: string, slots: readonly string[], dayJobs: GridJob[]): GridJob | undefined {
@@ -59,7 +65,7 @@ function jobAt(personId: string, slot: string, date: string, slots: readonly str
   });
 }
 
-export function AvailabilityGrid({ date, people, jobs, excludeJobId, slots = STANDARD_TIME_SLOTS, selected, onPick }: Props) {
+export function AvailabilityGrid({ date, people, jobs, excludeJobId, slots = STANDARD_TIME_SLOTS, selected, onPick, onJobPress }: Props) {
   const dayJobs = jobs.filter((j) => j.date === date && j.id !== excludeJobId);
   if (people.length === 0) return null;
   return (
@@ -87,9 +93,24 @@ export function AvailabilityGrid({ date, people, jobs, excludeJobId, slots = STA
                 const job = jobAt(p.id, slot, date, slots, dayJobs);
                 const isSelected = selected?.techId === p.id && selected?.slot === slot;
                 if (job) {
+                  const label = `${p.name.split(' ')[0]} — ${slot} booked: ${job.title}`;
+                  if (onJobPress) {
+                    return (
+                      <Pressable key={p.id} style={[s.cell, s.busyCell]} accessibilityRole="button" accessibilityLabel={label} onPress={() => onJobPress(job.id)}>
+                        <Text style={s.busyText} numberOfLines={2}>{job.title}</Text>
+                      </Pressable>
+                    );
+                  }
                   return (
-                    <View key={p.id} style={[s.cell, s.busyCell]} accessibilityLabel={`${p.name.split(' ')[0]} — ${slot} booked: ${job.title}`}>
+                    <View key={p.id} style={[s.cell, s.busyCell]} accessibilityLabel={label}>
                       <Text style={s.busyText} numberOfLines={2}>{job.title}</Text>
+                    </View>
+                  );
+                }
+                if (!onPick) {
+                  return (
+                    <View key={p.id} style={[s.cell, s.openCell]} accessibilityLabel={`${p.name.split(' ')[0]} — ${slot} open`}>
+                      <Text style={s.openText}>·</Text>
                     </View>
                   );
                 }

@@ -48,6 +48,9 @@ const state = {
   ],
   job: [
     { id: 'job-1', notes: '', checklist: [], line_items: [{ description: 'Igniter', qty: 1, unit_cents: 6500 }, { description: 'Labor', qty: 2, unit_cents: 12500 }] },
+    // job-3 (see job_with_assignees below) is opened by the day-board smoke
+    // check, which needs the base job row job/[id] actually reads details from.
+    { id: 'job-3', notes: '', checklist: [], line_items: [] },
   ],
   tenant: [{ trust_overrides: { send_reminder: 'draft' } }],
   job_with_assignees: [
@@ -134,6 +137,18 @@ const commands = {
     inv.issued_on = '2026-09-02';
     inv.due_on = '2026-09-16';
     return inv;
+  },
+  // Standalone invoice, not tied to any job (docs/15 P1.5) -- customer/[id]'s
+  // "+ New invoice" calls this directly.
+  'invoice.create': (i) => {
+    const amount = i.lineItems.reduce((sum, li) => sum + li.qty * li.unitCents, 0);
+    const row = {
+      id: nid('inv'), customer_id: i.customerId, job_id: null, estimate_id: null,
+      title: i.title, status: 'draft', amount_cents: amount, issued_on: null, due_on: null,
+      line_items: i.lineItems.map((li) => ({ description: li.description, qty: li.qty, unit_cents: li.unitCents })),
+    };
+    state.invoice.push(row);
+    return row;
   },
   'metrics.pulse': () => ({
     at: new Date().toISOString(),
@@ -452,6 +467,55 @@ async function run() {
   await page.getByPlaceholder('1850').fill('245');
   await page.getByRole('button', { name: 'Save to the book' }).click();
   await expectText(page, 'Drain cleaning', 'saving adds the item to the book');
+  await page.goBack();
+
+  // 5c · Reports (docs/15 P1.8) and My hours (P1.7) -- both computed
+  // client-side from tables already selectable, linked from More.
+  await page.getByRole('button', { name: 'Reports' }).click();
+  await expectText(page, 'Revenue by month', 'reports: revenue section renders');
+  await expectText(page, 'Quote win rate', 'reports: win-rate section renders');
+  await expectText(page, 'Lead funnel', 'reports: lead funnel section renders');
+  await expectText(page, 'Receivables aging', 'reports: receivables aging section renders');
+  await page.goBack();
+  await page.getByRole('button', { name: 'View my hours' }).click();
+  await expectText(page, 'Shifts · 0', "timesheets: no clocked shifts in this mock, and it says so honestly");
+  await expectText(page, 'No clocked shifts yet', 'timesheets: empty state renders instead of a blank screen');
+  await page.goBack();
+
+  // 5d · The day board (docs/15 P0.2) -- Jobs gets a List/Board toggle; Board
+  // is the who's-free grid across the WHOLE crew for one day, not just one
+  // job's own dispatch section.
+  await page.getByRole('tab', { name: 'Jobs' }).click().catch(() => page.getByText('Jobs', { exact: true }).first().click());
+  await page.getByRole('button', { name: 'Board', exact: false }).click();
+  await page.getByLabel('Marcus — 1:00 PM booked: AC tune-up').waitFor({ timeout: 5000 });
+  try {
+    await page.getByLabel('Kapil — 7:30 AM open').waitFor({ timeout: 5000 });
+    pass('board: the owner is a column too (solo-shop case)');
+  } catch {
+    fail('board: the owner is a column too (solo-shop case) — open cell not found');
+  }
+  await page.getByLabel('Marcus — 1:00 PM booked: AC tune-up').click();
+  // "AC tune-up" itself is ambiguous here: the board screen we just left is
+  // still mounted (hidden) behind job/[id], and its own busy cell shows the
+  // same title text. The customer name is unique to the job detail header.
+  await expectText(page, 'Priya Shah', 'board: tapping a booked cell opens that job');
+  await page.goBack();
+
+  // 5e · A standalone invoice not tied to any job (docs/15 P1.5) -- a
+  // maintenance plan or materials-only charge, using the invoice.create
+  // command the job-attached flow never needed.
+  await page.getByText('Customers', { exact: true }).first().click();
+  await page.getByLabel('Open customer James Brown').click();
+  await page.getByRole('button', { name: '+ New invoice' }).click();
+  await page.getByLabel('Invoice title').fill('Spring maintenance plan');
+  await page.getByLabel('Invoice item 1 description').fill('Seasonal tune-up');
+  await page.getByLabel('Invoice item 1 quantity').fill('1');
+  await page.getByLabel('Invoice item 1 unit price').fill('129');
+  await page.getByRole('button', { name: 'Create draft invoice' }).click();
+  // "Spring maintenance plan" is ambiguous too: the customer page we came
+  // from is still mounted (hidden) and its own invoice list now shows the
+  // same title. "Not issued yet" is unique to the invoice detail header.
+  await expectText(page, 'Not issued yet', 'standalone invoice: created and opened, not tied to a job');
   await page.goBack();
 
   // 6 · The technician's app: My Day, and no sales/money surfaces.

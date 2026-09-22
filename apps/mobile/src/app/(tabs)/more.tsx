@@ -98,9 +98,16 @@ export default function MoreScreen() {
             <Button label="People & crews" variant="secondary" onPress={() => router.push('/team')} />
             <Button label="Price book" variant="secondary" onPress={() => router.push('/pricebook')} />
             <Button label="Activity trail" variant="ghost" onPress={() => router.push('/activity')} />
+            <Button label="Reports" variant="ghost" onPress={() => router.push('/reports')} />
           </Card>
         </>
       )}
+
+      <SectionLabel>My hours</SectionLabel>
+      <Card>
+        <Text style={styles.meta}>Every shift you've clocked, totaled by week.</Text>
+        <Button label="View my hours" variant="secondary" onPress={() => router.push('/timesheets')} />
+      </Card>
 
       <SectionLabel>Account</SectionLabel>
       <Card>
