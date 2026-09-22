@@ -10,6 +10,7 @@ import { archiveLead, convertLead, createLead } from './leads.ts';
 import { approveEstimate, createEstimate, declineEstimate, sendEstimate, updateEstimate } from './estimates.ts';
 import { advanceJobStatus, assignCrew, assignTechnician, clockIn, clockOut, createCrew, deactivateCrew, rescheduleJob, updateCrew, updateJobDetails } from './jobs.ts';
 import { tightenTrust, updateSettings } from './settings.ts';
+import { getSite, updateSite } from './site.ts';
 import { createInvoice, createInvoiceFromJob, recordPayment, sendInvoice, voidInvoice } from './invoices.ts';
 import { approveProposal, dismissProposal } from './proposals.ts';
 import { draftFromWords, savePriceBookItem } from './pricebook.ts';
@@ -66,6 +67,8 @@ export const COMMANDS: Record<string, Handler> = {
   'crew.deactivate': (ctx, i) => deactivateCrew(ctx, i?.crewId),
   'settings.update': (ctx, i) => updateSettings(ctx, i ?? {}),
   'settings.trust': (ctx, i) => tightenTrust(ctx, i),
+  'site.get': (ctx) => getSite(ctx),
+  'site.update': (ctx, i) => updateSite(ctx, i ?? {}),
   'job.updateDetails': (ctx, i) => updateJobDetails(ctx, i?.jobId, i?.patch ?? {}),
   'job.clockIn': (ctx, i) => clockIn(ctx, i?.jobId),
   'job.clockOut': (ctx, i) => clockOut(ctx, i?.jobId),

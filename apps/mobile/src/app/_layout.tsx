@@ -27,7 +27,8 @@ function AppFrame({ children }: { children: React.ReactNode }) {
     pathname === '/forgot-password' ||
     pathname === '/reset-password' ||
     pathname.startsWith('/s/') ||
-    pathname.startsWith('/p/');
+    pathname.startsWith('/p/') ||
+    pathname.startsWith('/site/');
   const showSidebar = hasSidebar && !isPublic && session.status === 'signed_in';
 
   return (
@@ -65,6 +66,8 @@ export default function RootLayout() {
           <Stack.Screen name="activity" options={{ title: 'Activity' }} />
           <Stack.Screen name="timesheets" options={{ title: 'My hours' }} />
           <Stack.Screen name="reports" options={{ title: 'Reports' }} />
+          <Stack.Screen name="website" options={{ title: 'Website' }} />
+          <Stack.Screen name="site/[slug]" options={{ headerShown: false }} />
         </Stack>
       </AppFrame>
       <NoticeHost />

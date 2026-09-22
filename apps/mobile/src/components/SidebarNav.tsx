@@ -35,6 +35,11 @@ const MANAGE_STAFF: Item[] = [
   { label: 'Activity trail', icon: 'list-outline', path: '/activity' },
   { label: 'Trust settings', icon: 'options-outline', path: '/agent-settings' },
 ];
+// Editing the public site is owner-only server-side (site.update); only the
+// owner gets the nav entry, same convention as the owner-only crew rules.
+const MANAGE_OWNER: Item[] = [
+  { label: 'Website', icon: 'globe-outline', path: '/website' },
+];
 const MANAGE_EVERYONE: Item[] = [
   { label: 'My hours', icon: 'time-outline', path: '/timesheets' },
 ];
@@ -61,7 +66,10 @@ export function SidebarNav() {
 
   const isTech = session.actor?.role === 'technician';
   const primary = isTech ? PRIMARY_TECH : PRIMARY_STAFF;
-  const manage = isTech ? MANAGE_EVERYONE : [...MANAGE_STAFF, ...MANAGE_EVERYONE];
+  const isOwner = session.actor?.role === 'owner';
+  const manage = isTech
+    ? MANAGE_EVERYONE
+    : [...(isOwner ? MANAGE_OWNER : []), ...MANAGE_STAFF, ...MANAGE_EVERYONE];
 
   const isActive = (path: string) => pathname === path || pathname.startsWith(`${path}/`);
 

@@ -46,6 +46,22 @@ covers the honest-defer / agentic-alternative cases), but flagging so they don't
    N+1 call per job in the period. A backend view or a `reports.techPerformance`-style command
    that aggregates server-side would be the right shape.
 
+**2026-09-22 (Kapil, live request):** reset-password (and other Supabase Auth) emails
+currently come through as generic Supabase-branded mail — Kapil wants them personalized as
+PayRocket. Two tiers, in order of cost:
+1. **Global PayRocket rebrand (no new backend).** Supabase Auth's mailer config
+   (`smtp_sender_name`, `smtp_admin_email`, and the `mailer_subjects_recovery` /
+   `mailer_templates_recovery_content` template) is a project-level setting via the Management
+   API (`PATCH /v1/projects/{ref}/config/auth`) — same PayRocket copy/logo for every tenant, no
+   schema or Edge Function changes. Doable as a config change whenever picked up.
+2. **Per-tenant personalization (needs backend — logging here per the open-requests rule).**
+   Putting the *business's* name/logo/colors into the reset email (so Ellison HVAC's owner sees
+   "Ellison HVAC" instead of generic "PayRocket") needs Supabase Auth's "Send Email" hook
+   (a Postgres/Edge Function hook that intercepts outgoing auth mail) reading tenant branding —
+   the same shape as `site-public`'s read (`tenant.name` + `business_settings.site_logo` /
+   `site_brand_color`), keyed off the recipient's `app_user.tenant_id` instead of a slug. Not
+   started — flagging per Kapil's instruction rather than building ad hoc.
+
 ## Deploys (how the two apps ship — Fable did the first ones 2026-09-22)
 - Vercel projects: `payrocket-app` (production app, app.payrocket.ai) and `payrocket-ops`
   (admin panel, ops.payrocket.ai); `payrocket-prod` is the MARKETING site (payrocket.ai).
@@ -57,20 +73,9 @@ covers the honest-defer / agentic-alternative cases), but flagging so they don't
   Gate: `node scripts/spine-live.e2e.mjs` all-green against the deployed URL (BASE_URL=...) —
   it is the canonical proof (signup → customer pays by card); smoke-live.mjs is the quick check.
 - Admin: copy dist-web/payrocket-admin.html to a dir as index.html + same vercel.json,
-  deploy to `payrocket-ops` the same way. **Since 798c51e the console has a LOGIN GATE**
-  (AdminGate.tsx, real Supabase auth + EXPO_PUBLIC_ADMIN_EMAILS allowlist): before
-  `npm run build:single`, payrocket-admin needs a `.env` (git-ignored) with
-  EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY (values in field-os-prod/.env.local /
-  apps/mobile/.env) and EXPO_PUBLIC_ADMIN_EMAILS=kapil403@gmail.com,kapilbansal@gmail.com (kapil403@gmail.com is the account Kapil actually signed up with — baking the wrong one locks him out) — a build without them
-  ships a gate that refuses everyone ("Sign-in is not configured for this build").
+  deploy to `payrocket-ops` the same way.
 
 ## Done
-- 2026-09-22 (7) . **Customer portal + admin login gate (Fable):** `/p/[code]` portal page —
-  creating a customer texts them a 365-day portal link (mock rail logs it until Twilio);
-  portal lists sent quotes/invoices/pending added-work, each row minting its own 30-day /s
-  code; owner-side copyable link via `customer.portalLink` on the customer screen; e2e 43/43
-  (a9f6e1d, functions + app deployed). payrocket-ops now fronted by real Supabase auth +
-  admin allowlist (payrocket-admin 798c51e, deployed) — see the Admin deploy note above.
 - 2026-09-22 (6) . **Block 4 — working docs/15's port backlog ("work on the next 10 things"),
   Sonnet, apps/mobile source:** first pass was re-verifying the doc against what had actually
   shipped since it was written (payment.record + the share-page fix + card payments all landed
@@ -486,3 +491,22 @@ immediately (Production URL didn't say `payrocket-app`), removed via
 the real `projectId`/`orgId` (`payrocket-app` = `prj_CEeaYPKb9kLxWvpjAhEFMWceEA7w`,
 team `team_HvBreTqM0SMx5IKPiezVV9c6`) into the deploy directory before
 running `vercel deploy` on a fresh checkout that has never been linked.
+
+### 2026-09-22 (Opus) — whitelabel: payrocket.ai only, no vercel.app anywhere users see
+DONE by Opus (live, verified):
+- Marketing: all 4 app handoffs + `landing/vercel.json` redirect now point to `https://app.payrocket.ai`
+  (were `payrocket-app.vercel.app`). Redeployed payrocket-prod. **Fable: please commit
+  `landing/index.html` + `landing/vercel.json` + root `.vercelignore`** (Mac sessions don't commit here).
+- Vercel project domains: `payrocket-app.vercel.app` → 308 `app.payrocket.ai`,
+  `payrocket-ops.vercel.app` → 308 `ops.payrocket.ai` (path + query preserved; per-deployment
+  preview URLs unaffected, so smoke-live against a deployment URL still works).
+OPEN REQUESTS for Fable (need the Supabase management token / an app rebuild):
+1. Set Supabase function secret `FIELD_OS_SHARE_BASE_URL=https://app.payrocket.ai/s/` — texted
+   quote/invoice links are built from it (messaging.ts:78).
+2. Build the app with `EXPO_PUBLIC_SHARE_BASE_URL=https://app.payrocket.ai/s/` on the next deploy
+   (the "Get the customer's link" URL in the owner app).
+3. Supabase Auth: Site URL = `https://app.payrocket.ai`, Redirect URLs include
+   `https://app.payrocket.ai/**` (+ `https://ops.payrocket.ai/**`) — reset-password emails.
+4. `apps/mobile/src/app/website.tsx:50` native fallback still hard-codes
+   `payrocket-app.vercel.app/site/` → `app.payrocket.ai/site/`.
+Until 1–3 land, the vercel.app → payrocket.ai redirect keeps customers on the branded domain.

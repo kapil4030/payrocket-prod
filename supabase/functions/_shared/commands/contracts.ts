@@ -15,6 +15,7 @@ import type { ConvertLeadInput, ConvertLeadResult, CreateLeadInput, LeadRow } fr
 import type { ApproveEstimateResult, CreateEstimateInput, EstimateRow, UpdateEstimateInput } from './estimates.ts';
 import type { AssignCrewInput, ChecklistItem, CrewRow, JobRow, UpdateJobDetailsInput } from './jobs.ts';
 import type { SettingsRow, TightenTrustInput, TrustDialRow, UpdateSettingsInput } from './settings.ts';
+import type { SiteRow, UpdateSiteInput } from './site.ts';
 import type { InvoiceRow, RecordPaymentResult } from './invoices.ts';
 import type { ProposalRow } from './proposals.ts';
 import type { DraftFromWordsInput, DraftFromWordsResult, PriceBookItemRow, SavePriceBookItemInput } from './pricebook.ts';
@@ -38,6 +39,7 @@ export type {
   ApproveEstimateResult, CreateEstimateInput, EstimateRow, UpdateEstimateInput,
   AssignCrewInput, CrewRow, JobRow, ChecklistItem, UpdateJobDetailsInput,
   SettingsRow, UpdateSettingsInput, TightenTrustInput, TrustDialRow,
+  SiteRow, UpdateSiteInput,
   InvoiceRow,
   ProposalRow,
   MeResult,
@@ -108,6 +110,8 @@ export interface CommandContracts {
   'crew.deactivate': { input: { crewId: string }; result: void };
   'settings.update': { input: UpdateSettingsInput; result: SettingsRow };
   'settings.trust': { input: TightenTrustInput; result: TrustDialRow };
+  'site.get': { input: Record<string, never>; result: SiteRow };
+  'site.update': { input: UpdateSiteInput; result: SiteRow };
   'job.updateDetails': { input: { jobId: string; patch: UpdateJobDetailsInput }; result: { notes: string; checklist: ChecklistItem[] } };
 
   'job.clockIn': { input: { jobId: string }; result: void };
@@ -142,7 +146,7 @@ export const COMMAND_NAMES = [
   'pricebook.save', 'estimate.draftFromWords', 'expense.log', 'job.proposeChange', 'job.decideChange',
   'metrics.pulse',
   'job.costing', 'user.setRate', 'ledger.exportJournal',
-  'crew.create', 'crew.update', 'crew.deactivate', 'settings.update', 'settings.trust', 'job.updateDetails',
+  'crew.create', 'crew.update', 'crew.deactivate', 'settings.update', 'settings.trust', 'site.get', 'site.update', 'job.updateDetails',
   'job.clockIn', 'job.clockOut', 'job.assignCrew', 'job.assignTechnician', 'job.advance', 'job.reschedule',
   'schedule.planWeek', 'schedule.applyPlan',
   'proposal.approve', 'proposal.dismiss',

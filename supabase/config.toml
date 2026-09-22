@@ -23,5 +23,7 @@ verify_jwt = false
 verify_jwt = false
 [functions.share]
 verify_jwt = false
+[functions.site-public]
+verify_jwt = false
 [functions.ops]
 verify_jwt = false

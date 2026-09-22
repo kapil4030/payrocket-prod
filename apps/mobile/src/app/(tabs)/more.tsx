@@ -103,6 +103,16 @@ export default function MoreScreen() {
         </>
       )}
 
+      {me?.role === 'owner' && (
+        <>
+          <SectionLabel>Website</SectionLabel>
+          <Card>
+            <Text style={styles.meta}>Your public site — tell customers about your business and take service requests online.</Text>
+            <Button label="Edit your website" variant="secondary" onPress={() => router.push('/website')} />
+          </Card>
+        </>
+      )}
+
       <SectionLabel>My hours</SectionLabel>
       <Card>
         <Text style={styles.meta}>Every shift you've clocked, totaled by week.</Text>
