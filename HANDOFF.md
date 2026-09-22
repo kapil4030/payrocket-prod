@@ -91,3 +91,50 @@ Sonnet (Mac): don't edit source/tests/migrations here — append requests below 
   screen, and auto-invoicing when a job finishes at exactly the approved estimate (policy default
   AUTO per Kapil, dial can tighten). All suites green (agent 15, supabase 155, app smoke 34).
 - 2026-09-04 · Payrocket rename (Sonnet, copy-only) — reviewed, checks green, merged upstream by Fable.
+
+## 2026-09-22 (Opus) — design-partner-readiness review (live app, review only)
+Walked payrocket-app.vercel.app end-to-end on a phone as a brand-new shop, plus abuse + copy
+passes on the public surface. No prod source touched. Severity-ordered.
+
+### BLOCKER
+1. **Customer approval page renders as raw HTML source in production.**
+   `GET /functions/v1/share/<jwt>` returns the quote page with `content-type: text/plain`
+   (+ `x-content-type-options: nosniff`), so browsers display the literal `<!doctype html>…`
+   text instead of the quote. The SAME function's error path correctly returns
+   `content-type: text/html; charset=utf-8` — so the happy-path `Response` is just missing its
+   content-type header. This breaks the entire "approve from your phone" flow on the open
+   internet. Repro: send any quote → open the customer link.
+2. **CSP will block the approve form even after the content-type fix.** The share response sets
+   `content-security-policy: default-src 'none'; sandbox`. Bare `sandbox` blocks form submission
+   and inline styles (the inline `<style>` already throws a CSP error). Fix together with #1:
+   serve `text/html`, and a CSP that permits the inline style + form post, e.g.
+   `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'` and drop bare `sandbox`
+   (or `sandbox allow-forms allow-same-origin`).
+
+### GOOD — verified, no action
+- Share links are signed HS256 JWTs (`sub`=estimate, `tid`=tenant, `kind`=share, 30-day `exp`).
+  Tampered token → 400, garbage → 400, empty → 400. Not brute-forceable or enumerable.
+- Double-approve is rejected: POST to an already-converted quote's share endpoint → 422
+  "That action is not available — ask the business to send you a fresh link." State machine holds.
+- Business Pulse figures are all state-derived (a fresh shop shows zeros) — no fabricated numbers.
+
+### OPEN QUESTIONS — couldn't fully verify tonight; worth a Fable check
+- **Signup spam.** Signup takes email+password with no email verification or visible rate limit —
+  a script could create unlimited tenants. What's the blast radius (DB rows, agent proposals
+  firing per new tenant, Twilio/email spend once live)? Recommend email verification + per-IP
+  signup rate limit before public launch.
+- **Share `exp` enforcement.** `exp` is 30 days out; confirm the server actually rejects an
+  expired token (couldn't wait it out).
+- **"We texted Dana their link."** Twilio isn't live yet, so this success copy may claim a text
+  that never sent. Confirm the SMS path degrades honestly until Twilio is wired.
+
+### COPY PASS (customer-facing, server-rendered)
+- Share/quote page copy is strong — keep: "Waiting for your answer", "Prepared for <customer>",
+  clear line items + total, "Approve this quote / No thanks / Want something changed first?",
+  and the trust line "Approving tells <biz> to schedule the work. Questions? Just call or text
+  them." Also offers "Print / Save as PDF".
+- Error page copy is good and on-tone: "That action is not available — Ask the business to send
+  you a fresh link."
+- **Fix:** signup Business-name placeholder "Bansal HVAC & Plumbing" leaks Kapil's real surname —
+  genericize (e.g. "Summit Air & Heat").
+- Minor: the owner's post-send toast "we texted Dana their link" — see the Twilio honesty caveat.
