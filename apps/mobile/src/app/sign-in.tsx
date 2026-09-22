@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
@@ -9,11 +9,21 @@ export default function SignInScreen() {
   const store = useSessionStore();
   const session = useSession();
   const router = useRouter();
-  const [email, setEmail] = useState('');
+  // The marketing site's signup wizard hands off here with ?mode=signup and
+  // the business/owner/email the visitor already typed there, so they land
+  // straight in signup mode instead of the blank sign-in screen (was a 404
+  // to a never-deployed file before this fix -- see WHILE-YOU-SLEPT 2026-09-22).
+  const params = useLocalSearchParams<{ mode?: string; business?: string; owner?: string; email?: string }>();
+  const initialSignup = params.mode === 'signup';
+  const [email, setEmail] = useState(typeof params.email === 'string' ? params.email : '');
   const [password, setPassword] = useState('');
   const [devToken, setDevToken] = useState('');
-  const [mode, setMode] = useState<'signin' | 'signup' | 'join' | 'dev'>('signin');
-  const [biz, setBiz] = useState({ businessName: '', ownerName: '', phone: '' });
+  const [mode, setMode] = useState<'signin' | 'signup' | 'join' | 'dev'>(initialSignup ? 'signup' : 'signin');
+  const [biz, setBiz] = useState({
+    businessName: typeof params.business === 'string' ? params.business : '',
+    ownerName: typeof params.owner === 'string' ? params.owner : '',
+    phone: '',
+  });
   const [inviteCode, setInviteCode] = useState('');
   const [busy, setBusy] = useState(false);
   const showDev = mode === 'dev';
@@ -139,6 +149,20 @@ export default function SignInScreen() {
 
         {session.error ? <Text style={styles.error}>{session.error}</Text> : null}
 
+        {/* Signup/join are gated on fields the marketing handoff doesn't always
+            supply (e.g. phone) -- without this, an incomplete form just left
+            the button inert with zero feedback (reported live 2026-09-22). */}
+        {mode === 'signup' && !signupReady && (
+          <Text style={styles.hint}>
+            {!biz.businessName.trim() ? 'Add a business name to continue.'
+              : !biz.ownerName.trim() ? 'Add your name to continue.'
+              : 'Add a phone number to continue.'}
+          </Text>
+        )}
+        {mode === 'join' && !signupReady && (
+          <Text style={styles.hint}>Add your invite code to continue.</Text>
+        )}
+
         <Pressable style={[styles.button, (busy || !signupReady) && { opacity: 0.6 }]} onPress={submit} disabled={busy || !signupReady} accessibilityRole="button">
           <Text style={styles.buttonText}>
             {busy ? 'Working…' : mode === 'signup' ? 'Create my business' : mode === 'join' ? 'Join the team' : 'Sign in'}
@@ -147,6 +171,9 @@ export default function SignInScreen() {
 
         {mode === 'signin' && (
           <>
+            <Pressable onPress={() => router.push('/forgot-password')} accessibilityRole="button">
+              <Text style={styles.devLink}>Forgot password?</Text>
+            </Pressable>
             <Pressable onPress={() => setMode('signup')} accessibilityRole="button">
               <Text style={styles.devLink}>New here? Create your business</Text>
             </Pressable>
@@ -181,6 +208,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10, fontSize: FontSizes.base, color: Colors.ink, backgroundColor: Colors.paper,
   },
   error: { marginTop: Spacing.md, color: Colors.danger, fontSize: FontSizes.sm },
+  hint: { marginTop: Spacing.sm, color: Colors.slate, fontSize: FontSizes.xs, textAlign: 'center' },
   button: {
     marginTop: Spacing.xl, backgroundColor: Colors.accent, borderRadius: Radius.md,
     paddingVertical: Spacing.md, alignItems: 'center',
