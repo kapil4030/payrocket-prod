@@ -83,3 +83,81 @@ export async function computeOpsSnapshot(db: Q, nowIso: string): Promise<OpsSnap
     leads: { created24h: leads.created24h },
   };
 }
+
+// ---------------------------------------------------------------- metrics
+
+/** The console's numbers: what the PLATFORM is doing, across every tenant.
+ * Gated behind the ops secret at the HTTP door — this is the one read in
+ * the codebase that deliberately crosses tenants (ADR-3 note: operator
+ * surface, not app surface). */
+export interface PlatformMetrics {
+  at: string;
+  tenants: { total: number; new7d: number };
+  users: { total: number; owners: number; technicians: number };
+  customers: { total: number; new7d: number };
+  work: { jobsCreated7d: number; jobsCompleted7d: number; quotesSent7d: number; quoteApprovals7d: number };
+  money: {
+    /** gross payment volume actually received, from the ledger */
+    gpvAllTimeCents: number;
+    gpv30dCents: number;
+    invoicesSent30d: number;
+    invoicesPaid30d: number;
+    outstandingCents: number;
+  };
+  agent: { actions30d: number; autoShare30dPct: number | null; failed7d: number; pending: number };
+}
+
+export async function computePlatformMetrics(db: Q, nowIso: string): Promise<PlatformMetrics> {
+  const one = async <T>(sql: string): Promise<T> =>
+    (await db.query<T>(sql, sql.includes('$1') ? [nowIso] : [])).rows[0];
+
+  const t = await one<{ total: number; new7d: number }>(
+    `select count(*)::int as total,
+            count(*) filter (where created_at > $1::timestamptz - interval '7 days')::int as "new7d"
+     from tenant`);
+  const u = await one<{ total: number; owners: number; technicians: number }>(
+    `select count(*)::int as total,
+            count(*) filter (where role = 'owner')::int as owners,
+            count(*) filter (where role = 'technician')::int as technicians
+     from app_user`);
+  const c = await one<{ total: number; new7d: number }>(
+    `select count(*)::int as total,
+            count(*) filter (where created_at > $1::timestamptz - interval '7 days')::int as "new7d"
+     from customer`);
+  const w = await one<{ jc: number; jd: number; qs: number; qa: number }>(
+    `select
+       (select count(*) from job where created_at > $1::timestamptz - interval '7 days')::int as jc,
+       (select count(*) from activity_log where action = 'job_completed' and created_at > $1::timestamptz - interval '7 days')::int as jd,
+       (select count(*) from activity_log where action = 'estimate_sent' and created_at > $1::timestamptz - interval '7 days')::int as qs,
+       (select count(*) from activity_log where action = 'estimate_approved' and created_at > $1::timestamptz - interval '7 days')::int as qa`);
+  const m = await one<{ gpv_all: string | number; gpv30: string | number; sent30: number; paid30: number; outstanding: string | number }>(
+    `select
+       (select coalesce(sum(amount_cents), 0) from ledger_event where kind = 'payment_received') as gpv_all,
+       (select coalesce(sum(amount_cents), 0) from ledger_event where kind = 'payment_received' and at > $1::timestamptz - interval '30 days') as gpv30,
+       (select count(*) from activity_log where action = 'invoice_sent' and created_at > $1::timestamptz - interval '30 days')::int as sent30,
+       (select count(*) from invoice where status = 'paid' and created_at > $1::timestamptz - interval '30 days')::int as paid30,
+       (select coalesce(sum(delta_cents), 0) from ledger_posting where account = 'business:receivables') as outstanding`);
+  const a = await one<{ actions: number; auto: number; failed7d: number; pending: number }>(
+    `select
+       (select count(*) from activity_log where created_at > $1::timestamptz - interval '30 days')::int as actions,
+       (select count(*) from activity_log where actor_role = 'system' and created_at > $1::timestamptz - interval '30 days')::int as auto,
+       (select count(*) from proposal where status = 'failed' and created_at > $1::timestamptz - interval '7 days')::int as "failed7d",
+       (select count(*) from proposal where status = 'pending')::int as pending`);
+
+  return {
+    at: nowIso,
+    tenants: { total: t.total, new7d: t.new7d },
+    users: { total: u.total, owners: u.owners, technicians: u.technicians },
+    customers: { total: c.total, new7d: c.new7d },
+    work: { jobsCreated7d: w.jc, jobsCompleted7d: w.jd, quotesSent7d: w.qs, quoteApprovals7d: w.qa },
+    money: {
+      gpvAllTimeCents: Number(m.gpv_all), gpv30dCents: Number(m.gpv30),
+      invoicesSent30d: m.sent30, invoicesPaid30d: m.paid30, outstandingCents: Number(m.outstanding),
+    },
+    agent: {
+      actions30d: a.actions,
+      autoShare30dPct: a.actions === 0 ? null : Math.round((a.auto / a.actions) * 100),
+      failed7d: a.failed7d, pending: a.pending,
+    },
+  };
+}

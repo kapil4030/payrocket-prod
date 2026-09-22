@@ -71,3 +71,13 @@ test('a burst of failed automated actions degrades and is counted', async () => 
   assert.equal(later.proposals.failed24h, 0);
   assert.equal(later.status, 'ok');
 });
+
+test('platform metrics: cross-tenant counts an operator can chart', async () => {
+  const { computePlatformMetrics } = await import('../functions/_shared/ops.ts');
+  const m = await computePlatformMetrics({ query: (t: string, p?: unknown[]) => db.query(t, p) } as unknown as Q, new Date().toISOString());
+  assert.ok(m.tenants.total >= 1, 'sees the seeded tenant');
+  assert.equal(typeof m.users.total, 'number');
+  assert.equal(typeof m.money.gpvAllTimeCents, 'number');
+  assert.equal(typeof m.money.outstandingCents, 'number');
+  assert.ok(m.agent.pending >= 0);
+});
