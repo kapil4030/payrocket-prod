@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FieldOSError } from '@field-os/client';
 import type { CommandInput, CommandName, CommandResult } from '@field-os/client';
 
-import { useSessionStore } from './session-context';
+import { useSession, useSessionStore } from './session-context';
 
 // ---------------------------------------------------------------- refresh bus
 
@@ -33,6 +33,11 @@ export interface Reader<T> {
  * PostgREST querystring (`order=created_at.desc&status=eq.new`). */
 export function useSelect<T = Record<string, unknown>>(relation: string, query = ''): Reader<T> {
   const store = useSessionStore();
+  // Reads must wait for session hydration: on a cold load of a deep URL the
+  // screens mount while the persisted token is still being restored, and an
+  // empty bearer is a 401, not an empty list. Gating on status also re-fires
+  // every reader the moment hydration lands.
+  const { status } = useSession();
   const [rows, setRows] = useState<T[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -59,13 +64,14 @@ export function useSelect<T = Record<string, unknown>>(relation: string, query =
   }, [store, relation, query]);
 
   useEffect(() => {
+    if (status !== 'signed_in') return;
     load();
     refreshListeners.add(load);
     return () => {
       refreshListeners.delete(load);
       gen.current++; // cancel in-flight
     };
-  }, [load]);
+  }, [load, status]);
 
   return { rows, loading, error, refresh: load };
 }

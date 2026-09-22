@@ -13,7 +13,7 @@
 // selects through RLS and the 0003 views.
 
 import { sql } from '../_shared/db.ts';
-import { json } from '../_shared/http.ts';
+import { json, preflight } from '../_shared/http.ts';
 import { verifySessionJwt, ownJwtSecret } from '../_shared/jwt.ts';
 import { resolveActor } from '../_shared/auth.ts';
 import { asQ } from '../_shared/q-adapter.ts';
@@ -26,6 +26,7 @@ import { createShareLink } from '../_shared/share.ts';
 import { messagingFromEnv } from '../_shared/messaging.ts';
 
 Deno.serve(async (req: Request): Promise<Response> => {
+  if (req.method === 'OPTIONS') return preflight();
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
   const name = new URL(req.url).pathname.split('/').filter(Boolean).pop() ?? '';
 
