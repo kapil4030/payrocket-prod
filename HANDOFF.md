@@ -57,9 +57,20 @@ covers the honest-defer / agentic-alternative cases), but flagging so they don't
   Gate: `node scripts/spine-live.e2e.mjs` all-green against the deployed URL (BASE_URL=...) —
   it is the canonical proof (signup → customer pays by card); smoke-live.mjs is the quick check.
 - Admin: copy dist-web/payrocket-admin.html to a dir as index.html + same vercel.json,
-  deploy to `payrocket-ops` the same way.
+  deploy to `payrocket-ops` the same way. **Since 798c51e the console has a LOGIN GATE**
+  (AdminGate.tsx, real Supabase auth + EXPO_PUBLIC_ADMIN_EMAILS allowlist): before
+  `npm run build:single`, payrocket-admin needs a `.env` (git-ignored) with
+  EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY (values in field-os-prod/.env.local /
+  apps/mobile/.env) and EXPO_PUBLIC_ADMIN_EMAILS=kapilbansal@gmail.com — a build without them
+  ships a gate that refuses everyone ("Sign-in is not configured for this build").
 
 ## Done
+- 2026-09-22 (7) . **Customer portal + admin login gate (Fable):** `/p/[code]` portal page —
+  creating a customer texts them a 365-day portal link (mock rail logs it until Twilio);
+  portal lists sent quotes/invoices/pending added-work, each row minting its own 30-day /s
+  code; owner-side copyable link via `customer.portalLink` on the customer screen; e2e 43/43
+  (a9f6e1d, functions + app deployed). payrocket-ops now fronted by real Supabase auth +
+  admin allowlist (payrocket-admin 798c51e, deployed) — see the Admin deploy note above.
 - 2026-09-22 (6) . **Block 4 — working docs/15's port backlog ("work on the next 10 things"),
   Sonnet, apps/mobile source:** first pass was re-verifying the doc against what had actually
   shipped since it was written (payment.record + the share-page fix + card payments all landed
