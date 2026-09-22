@@ -80,7 +80,38 @@ export async function createInvoiceFromJob(ctx: CommandCtx, jobId: string): Prom
   const items = all.filter((li) => li.approval !== 'pending' && li.approval !== 'declined')
     .map(({ approval: _a, ...li }) => li);
   if (items.length === 0) throw new CommandError('no_line_items', 'add a line item to invoice this job');
-  const amountCents = items.reduce((s, li) => s + li.qty * li.unit_cents, 0);
+  let amountCents = items.reduce((s, li) => s + li.qty * li.unit_cents, 0);
+
+  // Deposits (0013): the final bill supersedes the deposit invoice. A PAID
+  // deposit is credited as a line the customer can see; an unpaid one is
+  // voided here (its ledger entry reverses) so nothing is billed twice.
+  if (job.estimate_id) {
+    const { rows: deps } = await ctx.db.query<{ id: string; status: string; amount_cents: string | number; title: string }>(
+      `select id, status, amount_cents, title from invoice
+       where tenant_id = $1 and estimate_id = $2 and is_deposit and status <> 'void' for update`,
+      [ctx.tenantId, job.estimate_id],
+    );
+    for (const d of deps) {
+      if (d.status === 'paid') {
+        const credit = Math.min(Number(d.amount_cents), amountCents);
+        if (credit > 0) {
+          items.push({ description: 'Less deposit received — thank you', qty: 1, unit_cents: -credit });
+          amountCents -= credit;
+        }
+      } else {
+        // System supersession, not a person's void — inline so a technician
+        // finishing the job isn't blocked by voidInvoice's office-only rule.
+        await ctx.db.query(`update invoice set status = 'void' where tenant_id = $1 and id = $2`, [ctx.tenantId, d.id]);
+        if (d.status !== 'draft') {
+          const ev = invoiceVoided(ctx.now(), Number(d.amount_cents) / 100, {
+            invoiceId: d.id, estimateId: job.estimate_id, customerId: job.customer_id,
+          }, `Deposit invoice superseded by the final bill: ${d.title}`);
+          await writeLedger(ctx, ev, `invoice_voided:${d.id}`);
+        }
+        await logActivity(ctx, 'invoice_voided', 'invoice', d.id, `Unpaid deposit folded into the final bill: ${d.title}`);
+      }
+    }
+  }
 
   const id = newId();
   const { rows } = await ctx.db.query<InvoiceRow>(

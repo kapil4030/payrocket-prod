@@ -10,6 +10,10 @@ import { newId } from '@field-os/types';
 
 import type { CommandCtx, LineItemIn } from './context.ts';
 import { CommandError, emitOutbox, logActivity, normalizeLineItems, requireRole } from './context.ts';
+import { sendInvoice } from './invoices.ts';
+// share.ts imports this module, so the deposit pay link is signed directly
+// (same claims shape as createShareLink) rather than importing it back.
+import { signJwt } from '../jwt.ts';
 
 export interface EstimateRow {
   id: string;
@@ -19,9 +23,20 @@ export interface EstimateRow {
   trade: string;
   status: 'draft' | 'sent' | 'changes_requested' | 'approved' | 'declined' | 'expired';
   total_cents: string | number;
+  deposit_cents: string | number;
 }
 
-const RETURNING = 'id, customer_id, job_id, title, trade, status, total_cents';
+const RETURNING = 'id, customer_id, job_id, title, trade, status, total_cents, deposit_cents';
+
+/** Deposit ask (0013): integer cents, never more than the quote itself. */
+function checkDeposit(depositCents: number | undefined, totalCents: number): number | null {
+  if (depositCents === undefined) return null;
+  if (!Number.isInteger(depositCents) || depositCents < 0) {
+    throw new CommandError('invalid_deposit', 'depositCents must be non-negative integer cents');
+  }
+  if (depositCents > totalCents) throw new CommandError('invalid_deposit', 'a deposit cannot exceed the quote total');
+  return depositCents;
+}
 
 export interface CreateEstimateInput {
   customerId: string;
@@ -30,6 +45,8 @@ export interface CreateEstimateInput {
   lineItems?: LineItemIn[];
   notes?: string;
   financingShown?: boolean;
+  /** Ask for this much up front; approval creates + texts the deposit invoice. */
+  depositCents?: number;
 }
 
 export async function createEstimate(ctx: CommandCtx, input: CreateEstimateInput): Promise<EstimateRow> {
@@ -44,12 +61,13 @@ export async function createEstimate(ctx: CommandCtx, input: CreateEstimateInput
   if (customer.length === 0) throw new CommandError('not_found', 'no such customer in this tenant');
 
   const { rows: items, totalCents } = normalizeLineItems(input.lineItems);
+  const deposit = checkDeposit(input.depositCents, totalCents) ?? 0;
   const id = newId();
   const { rows } = await ctx.db.query<EstimateRow>(
-    `insert into estimate (id, tenant_id, customer_id, title, trade, line_items, notes, total_cents, financing_shown)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    `insert into estimate (id, tenant_id, customer_id, title, trade, line_items, notes, total_cents, financing_shown, deposit_cents)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
      returning ${RETURNING}`,
-    [id, ctx.tenantId, input.customerId, title, trade, items, input.notes?.trim() ?? '', totalCents, input.financingShown ?? true],
+    [id, ctx.tenantId, input.customerId, title, trade, items, input.notes?.trim() ?? '', totalCents, input.financingShown ?? true, deposit],
   );
   await logActivity(ctx, 'estimate_created', 'estimate', id, `Estimate drafted: ${title}`);
   return rows[0];
@@ -59,6 +77,7 @@ export interface UpdateEstimateInput {
   title?: string;
   lineItems?: LineItemIn[];
   notes?: string;
+  depositCents?: number;
 }
 
 /** Drafts and change-requested quotes are editable — a SENT quote is what
@@ -72,14 +91,18 @@ export async function updateEstimate(ctx: CommandCtx, estimateId: string, patch:
        title       = coalesce($3, title),
        line_items  = coalesce($4, line_items),
        total_cents = coalesce($5, total_cents),
-       notes       = coalesce($6, notes)
+       notes       = coalesce($6, notes),
+       deposit_cents = coalesce($7, deposit_cents)
      where tenant_id = $1 and id = $2 and status in ('draft', 'changes_requested')
      returning ${RETURNING}`,
     [ctx.tenantId, estimateId, patch.title?.trim() ?? null,
      items === null ? null : items.rows, items === null ? null : items.totalCents,
-     patch.notes?.trim() ?? null],
+     patch.notes?.trim() ?? null,
+     patch.depositCents === undefined ? null : patch.depositCents],
   );
   if (rows.length === 0) throw new CommandError('not_draft', 'only a draft or changes-requested estimate can be edited');
+  // Validate the deposit against the row as it now stands (items may have changed too).
+  checkDeposit(Number(rows[0].deposit_cents), Number(rows[0].total_cents));
   return rows[0];
 }
 
@@ -119,6 +142,8 @@ export async function requestEstimateChanges(ctx: CommandCtx, estimateId: string
 export interface ApproveEstimateResult {
   estimate: EstimateRow;
   jobId: string;
+  /** Set when the quote asked for a deposit — created + sent in this same tx. */
+  depositInvoiceId?: string;
 }
 
 /**
@@ -156,8 +181,43 @@ export async function approveEstimate(ctx: CommandCtx, estimateId: string): Prom
   );
   await emitOutbox(ctx, 'estimate.approved', { estimateId, jobId, customerId: est.customer_id, totalCents: Number(est.total_cents) });
   await logActivity(ctx, 'estimate_approved', 'estimate', estimateId, `Estimate approved: ${est.title} — job created`);
-  return { estimate: updated[0], jobId };
+
+  // Deposit-asap (0013): the yes moment is when people pay. The deposit
+  // invoice is born SENT in this same transaction; the pay link is texted
+  // best-effort (a rail hiccup never un-approves a quote).
+  let depositInvoiceId: string | undefined;
+  const deposit = Number(est.deposit_cents ?? 0);
+  if (deposit > 0) {
+    depositInvoiceId = newId();
+    // job_id stays NULL: the job's one non-void invoice slot (0001's
+    // invoice_one_per_job) belongs to the FINAL bill; the deposit hangs off
+    // the estimate, which is also how the final bill finds it to credit.
+    await ctx.db.query(
+      `insert into invoice (id, tenant_id, customer_id, estimate_id, title, line_items, amount_cents, status, is_deposit)
+       values ($1, $2, $3, $4, $5, $6, $7, 'draft', true)`,
+      [depositInvoiceId, ctx.tenantId, est.customer_id, estimateId, `Deposit — ${est.title}`,
+       [{ description: `Deposit to schedule "${est.title}"`, qty: 1, unit_cents: deposit }], deposit],
+    );
+    await sendInvoice(ctx, depositInvoiceId);
+    if (ctx.rails) {
+      try {
+        const { rows: cust } = await ctx.db.query<{ phone: string; name: string }>(
+          `select phone, name from customer where tenant_id = $1 and id = $2`,
+          [ctx.tenantId, est.customer_id],
+        );
+        if (cust[0]?.phone) {
+          const exp = Math.floor(Date.parse(ctx.now()) / 1000) + 30 * 86400;
+          const code = await signJwt({ sub: depositInvoiceId, tid: ctx.tenantId, kind: 'share', st: 'invoice', exp }, ctx.rails.shareSecret);
+          await ctx.rails.sendSms(cust[0].phone,
+            `Thanks for approving "${est.title}"! One tap to pay your ${money(deposit)} deposit and lock in your spot: ${ctx.rails.shareBaseUrl}${code}`);
+        }
+      } catch { /* the text is a courtesy; the invoice itself is committed */ }
+    }
+  }
+  return { estimate: updated[0], jobId, depositInvoiceId };
 }
+
+const money = (cents: number) => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export async function declineEstimate(ctx: CommandCtx, estimateId: string): Promise<EstimateRow> {
   requireRole(ctx, ['owner', 'dispatcher', 'technician']);

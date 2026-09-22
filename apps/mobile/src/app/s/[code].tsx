@@ -23,6 +23,7 @@ interface ShareView {
   lineItems: { description: string; qty: number; unit_cents: number }[];
   dueOn: string | null;
   decidable: boolean;
+  depositCents?: number;
 }
 
 interface VisitView {
@@ -206,6 +207,9 @@ export default function CustomerSharePage() {
           {!asking ? (
             <>
               <Button label={busy ? 'Sending…' : `Approve — ${fmtCents(view.totalCents)}`} onPress={() => void decide('approve')} disabled={busy} />
+              {view.kind === 'estimate' && view.depositCents ? (
+                <Text style={styles.payNote}>Approving sends you a {fmtCents(view.depositCents)} deposit invoice — paying it locks in your spot.</Text>
+              ) : null}
               {view.kind !== 'job_change' && (
                 <Button label="Ask for changes" variant="secondary" onPress={() => setAsking(true)} disabled={busy} />
               )}

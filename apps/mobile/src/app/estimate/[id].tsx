@@ -22,6 +22,7 @@ interface EstRow {
   notes: string;
   status: 'draft' | 'sent' | 'changes_requested' | 'approved' | 'declined' | 'expired';
   total_cents: string | number;
+  deposit_cents: string | number;
   line_items: { description: string; qty: number; unit_cents: number }[];
 }
 
@@ -41,6 +42,7 @@ export default function EstimateDetailScreen() {
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editItems, setEditItems] = useState<{ description: string; qty: string; price: string }[]>([]);
+  const [editDeposit, setEditDeposit] = useState('');
 
   const e = estimates.rows[0];
   const customer = customers.rows[0];
@@ -59,6 +61,7 @@ export default function EstimateDetailScreen() {
   function startEditing() {
     setEditTitle(e.title);
     setEditItems(e.line_items.map((li) => ({ description: li.description, qty: String(li.qty), price: (li.unit_cents / 100).toFixed(2) })));
+    setEditDeposit(Number(e.deposit_cents) > 0 ? (Number(e.deposit_cents) / 100).toFixed(2) : '');
     setEditing(true);
   }
 
@@ -77,7 +80,9 @@ export default function EstimateDetailScreen() {
   async function saveEdits() {
     const lineItems = editedLineItems();
     if (!editTitle.trim() || !lineItems) return;
-    const ok = await cmd.run('estimate.update', { estimateId: e.id, patch: { title: editTitle.trim(), lineItems } });
+    const depositCents = editDeposit.trim() ? parseCents(editDeposit) : 0;
+    if (depositCents === null) return;
+    const ok = await cmd.run('estimate.update', { estimateId: e.id, patch: { title: editTitle.trim(), lineItems, depositCents } });
     if (ok) { setEditing(false); notify('Quote updated.'); }
   }
 
@@ -112,6 +117,9 @@ export default function EstimateDetailScreen() {
           <Text style={styles.totalLabel}>Total</Text>
           <Text style={styles.totalAmt}>{fmtCents(e.total_cents)}</Text>
         </View>
+        {Number(e.deposit_cents) > 0 && (
+          <Text style={styles.meta}>Deposit on approval: {fmtCents(e.deposit_cents)} — invoiced and texted the moment they say yes.</Text>
+        )}
         {e.notes ? <Text style={styles.notes}>{e.notes}</Text> : null}
       </Card>
 
@@ -139,6 +147,7 @@ export default function EstimateDetailScreen() {
                   </View>
                 ))}
                 <Button label="+ Add line" variant="ghost" onPress={() => setEditItems((arr) => [...arr, { description: '', qty: '1', price: '' }])} />
+                <TextInput style={styles.input} value={editDeposit} onChangeText={setEditDeposit} keyboardType="decimal-pad" placeholder="Deposit on approval ($ — optional)" placeholderTextColor={Colors.gray} accessibilityLabel="Deposit amount" />
                 <Button label={cmd.busy ? 'Saving…' : 'Save changes'} onPress={saveEdits} disabled={cmd.busy || !editTitle.trim() || !editedLineItems()} />
                 <Button label="Cancel" variant="ghost" onPress={() => setEditing(false)} />
               </>

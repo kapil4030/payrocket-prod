@@ -3,7 +3,7 @@
  * seeded invoice's books balance and the views read it. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { decide } from '@field-os/agent';
 
@@ -11,7 +11,10 @@ import { toDomainEvent } from '../functions/_shared/domain-events.ts';
 import type { OutboxRow } from '../functions/_shared/domain-events.ts';
 import type { Q } from '../functions/_shared/commands/context.ts';
 
-const FILES = ['migrations/0001_init.sql', 'migrations/0002_operations_spine.sql', 'migrations/0003_auth_and_views.sql', 'migrations/0004_postgrest_reads.sql', 'migrations/0005_messaging_and_routing.sql', 'migrations/0006_price_book.sql', 'migrations/0007_reliability.sql', 'migrations/0008_customer_voice_and_costing.sql', 'seed.sql'];
+const FILES = [
+  ...readdirSync(new URL('../migrations', import.meta.url)).filter((f) => f.endsWith('.sql')).sort().map((f) => `migrations/${f}`),
+  'seed.sql',
+];
 
 let db: PGlite;
 before(async () => {

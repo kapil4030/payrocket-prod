@@ -85,6 +85,8 @@ export interface ShareView {
   dueOn: string | null;
   /** A quote in 'sent' can still be decided from the link. */
   decidable: boolean;
+  /** Quotes only (0013): approving creates a deposit invoice for this much. */
+  depositCents?: number;
 }
 
 /** Load what the customer sees. Read-only; scoped by the token's tenant. */
@@ -93,8 +95,8 @@ export async function loadShare(db: Q, secret: string, code: string, nowMs = Dat
   if (c.st === 'portal') throw new CommandError('invalid_link', 'this is a portal link — open it as one');
   if (c.st === 'visit') throw new CommandError('invalid_link', 'this is a visit summary link — open it as one');
   if (c.st === 'estimate') {
-    const { rows } = await db.query<{ title: string; status: string; total_cents: string | number; line_items: ShareView['lineItems']; customer_name: string; business_name: string }>(
-      `select e.title, e.status, e.total_cents, e.line_items, c.name as customer_name, t.name as business_name
+    const { rows } = await db.query<{ title: string; status: string; total_cents: string | number; deposit_cents: string | number; line_items: ShareView['lineItems']; customer_name: string; business_name: string }>(
+      `select e.title, e.status, e.total_cents, e.deposit_cents, e.line_items, c.name as customer_name, t.name as business_name
        from estimate e join customer c on c.tenant_id = e.tenant_id and c.id = e.customer_id
        join tenant t on t.id = e.tenant_id
        where e.tenant_id = $1 and e.id = $2`,
@@ -106,6 +108,7 @@ export async function loadShare(db: Q, secret: string, code: string, nowMs = Dat
       kind: 'estimate', id: c.sub, tenantId: c.tid, businessName: r.business_name, customerName: r.customer_name,
       title: r.title, status: r.status, totalCents: Number(r.total_cents), lineItems: r.line_items, dueOn: null,
       decidable: r.status === 'sent',
+      depositCents: Number(r.deposit_cents) > 0 ? Number(r.deposit_cents) : undefined,
     };
   }
   if (c.st === 'job_change') {
@@ -152,7 +155,7 @@ export async function decideShare(
   decision: 'approve' | 'decline' | 'changes',
   note = '',
   now: () => string = () => new Date().toISOString(),
-): Promise<{ approved: boolean; jobId?: string }> {
+): Promise<{ approved: boolean; jobId?: string; depositInvoiceId?: string }> {
   const c = await verifyShare(secret, code, Date.now());
   if (c.st !== 'estimate' && c.st !== 'job_change') throw new CommandError('invalid_link', 'this link cannot be decided');
 
@@ -172,7 +175,7 @@ export async function decideShare(
   if (decision === 'approve') {
     const out = await approveEstimate(ctx, c.sub);
     await logActivity(ctx, 'estimate_approved', 'estimate', c.sub, 'Customer approved via their share link');
-    return { approved: true, jobId: out.jobId };
+    return { approved: true, jobId: out.jobId, depositInvoiceId: out.depositInvoiceId };
   }
   if (decision === 'changes') {
     await requestEstimateChanges(ctx, c.sub, note);

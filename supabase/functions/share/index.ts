@@ -96,7 +96,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return {
           view: await loadShare(q, secret, code),
           message: out.approved
-            ? 'Thank you! The work is approved — they will be in touch to schedule.'
+            ? out.depositInvoiceId
+              ? 'Thank you! The work is approved — your deposit invoice is on its way by text; paying it locks in your spot.'
+              : 'Thank you! The work is approved — they will be in touch to schedule.'
             : decision === 'changes'
               ? "Got it — they'll update the quote and send you a fresh one."
               : 'No problem — the business has been told.',
