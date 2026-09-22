@@ -14,11 +14,37 @@ coverage per screen, every commit pushed. Anything needed but missing goes under
 below instead of being built. Normal rule (no source edits here) resumes after tonight.
 
 ## Open requests
-(none — Opus's Sep-22 BLOCKER is FIXED: customers now land on the app's own /s/[code] page,
-which renders in a real browser and approves with one tap; the share function grew a JSON mode
-because Supabase's shared domain force-serves HTML as text/plain+sandbox. Links texted to
-customers now point at the app (FIELD_OS_SHARE_BASE_URL). Verified in the 37/37 live e2e,
-including a Playwright click on Approve from a clean browser context.)
+**2026-09-22 (Sonnet, from working docs/15's port backlog — "next 10 things"):** four backend
+items the UI genuinely can't fake its way around. None are P0 by themselves right now (nothing
+in the live app currently dead-ends without them — see the Done log entry for what already
+covers the honest-defer / agentic-alternative cases), but flagging so they don't get assumed
+"already covered" by the reports/timesheets work that shipped instead:
+
+1. **Customer/tech messaging (docs/15 P0.4).** `supabase/functions/_shared/messaging.ts` is
+   one-way SMS/email only (send, no read model). The prototype's `messages`/`chat/[technicianId]`/
+   `customer-chat/[customerId]` need an actual `message` table (thread id, sender, body,
+   read_at) plus either polling or realtime for the UI to read a reply — there's currently
+   nowhere in the schema a reply could even land. Needed for: "found a broken part, customer
+   approves by text" (the change-order flow half-covers this today via a one-shot approve
+   link, but there's no back-and-forth) and "on my way" chat.
+2. **Customer after-visit summary (docs/15 P1.6), `visit/[jobId]`.** `share.ts`'s `ShareKind` is
+   `'estimate' | 'invoice' | 'job_change'` — no `'visit'` case, so there's no way to mint a
+   customer-facing link that reads job + checklist + receipts the way `job_change` reads the
+   `job` table for change-order approval. Smallest lift: add a `'visit'` kind alongside
+   `job_change` (same `job` table read, different view shape: completed checklist, before/after
+   notes, receipts) rather than a new table.
+3. **My-availability / time-off.** No table exists at all (checked `apps/mobile/src`,
+   `supabase/functions/_shared`, and every migration — zero hits beyond the new client-side
+   `timesheets.tsx`, which only totals what's *already* clocked). A tech marking themselves
+   unavailable for `schedule.planWeek` to respect needs a new `time_off` or `availability` table
+   plus the scheduler reading it — real schema work, not a UI gap.
+4. **Tech-performance / crew-utilization reports (docs/15 P1.8, the other two of six).** Revenue,
+   win-rate, lead-funnel, and receivables-aging shipped as a client-side `reports.tsx` computed
+   straight from `invoice`/`estimate`/`lead` (already RLS-selectable, no new backend). These last
+   two need job-costing (labor hours × rate, expenses, profit) aggregated across a date range per
+   tech/crew — `job.costing` is a per-job command today; doing this from the client would mean an
+   N+1 call per job in the period. A backend view or a `reports.techPerformance`-style command
+   that aggregates server-side would be the right shape.
 
 ## Deploys (how the two apps ship — Fable did the first ones 2026-09-22)
 - Vercel projects: `payrocket-app` (production app, app.payrocket.ai) and `payrocket-ops`
@@ -34,6 +60,35 @@ including a Playwright click on Approve from a clean browser context.)
   deploy to `payrocket-ops` the same way.
 
 ## Done
+- 2026-09-22 (6) . **Block 4 — working docs/15's port backlog ("work on the next 10 things"),
+  Sonnet, apps/mobile source:** first pass was re-verifying the doc against what had actually
+  shipped since it was written (payment.record + the share-page fix + card payments all landed
+  the same day, after the audit) — closed several items with NO new code: get-paid (manual
+  record-a-payment + card-from-share-page + honest "online payment coming" copy, all live),
+  team invite (invite/acceptInvite/joinTeam reads complete in source -- could not confirm it's
+  live on the deployed app, no network path from here to test against it; see docs/15), invoice
+  remind (turned out
+  to be the Agent tab's send_reminder proposals, a better answer than a manual button — already
+  built in Block 1), the signup real-name-leak fix (already genericized to "Ellison HVAC &
+  Plumbing"), and the Sep-22 share-page BLOCKER (still confirmed fixed).
+  Actually built (all pure UI, zero new backend): (1) Jobs gets a List/Board toggle — Board
+  reuses Block 2's AvailabilityGrid across the WHOLE crew for one day (P0.2 — "Plan my week" had
+  nowhere to land before this); AvailabilityGrid's onPick/onJobPress are now optional so one
+  component serves both the read-mostly day overview and the existing per-job dispatch picker.
+  (2) customer/[id] gets "+ New invoice" using the already-live `invoice.create` command, for
+  charges not tied to a job (P1.5). (3) `timesheets.tsx` ("My hours", linked from More for
+  everyone) totals the clock_in_at/clock_out_at job/[id] already writes — the P1.7 gap wasn't
+  clocking, it was a rolled-up view of what's already clocked. (4) `reports.tsx` — revenue by
+  month, quote win rate, lead funnel, receivables aging, computed client-side from
+  invoice/estimate/lead (P1.8, 4 of 6 prototype reports; the other two need backend aggregation,
+  logged above under Open requests rather than done as an N+1 read loop).
+  Logged as genuinely needing backend, not built: customer/tech messaging, the after-visit
+  summary share link, availability/time-off, and the two harder reports — see Open requests.
+  Gate: root `npm run check` (192 tests) green; `npm run typecheck` clean; `expo export
+  --platform web` builds clean; `apps/mobile/scripts/smoke.mjs` extended with coverage for the
+  board toggle + tapping a booked cell, the standalone invoice flow, reports, and timesheets —
+  63/63 checks pass. Also refreshed `docs/15-app-gap-audit.md` itself so it reflects what's
+  actually still open instead of going stale for the next reader.
 - 2026-09-22 (5) . **Block 3/3 of tonight's mobile assignment — Technician mode, DONE (Sonnet,
   apps/mobile source, under the live exception above):** turned out most of this block was
   already built — `job/[id].tsx` already had the status stepper (`job.advance`), clock in/out

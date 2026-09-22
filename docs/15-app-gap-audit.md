@@ -36,6 +36,29 @@ Since this audit was written, Fable/Sonnet shipped several P0s (re-tested live e
 Still open here: **P0 #4 messaging**, and the P1/P2 items below. New small bugs from the re-test
 are in HANDOFF (double-draft 500, `s/[code]` title leak, stale "More → AI Assistant" copy).
 
+## Status update — Sep 22 (Sonnet, working the backlog below)
+Re-checked every item against current source before touching anything (this doc predates several
+of the above — don't trust the "Port backlog" section below at face value, it's now mostly stale):
+- **P0 #3 Team invite** — the code (`invite()`/`joinTeam()`/`acceptInvite()`, the "join" mode on
+  sign-in, `supabase/functions/_shared/invites.ts`) reads as complete and correct end to end.
+  **Could not confirm it's actually live** — no network path from this session to
+  app.payrocket.ai to run a real e2e against the deployed build. If it's still failing for Opus,
+  it's a deploy-currency issue (the source is ahead of what's deployed) or something environment-
+  specific, not a missing feature — worth a live re-test rather than more source-reading.
+- **P0 #4 messaging, P1 #6 visit summary, P1 #7 my-availability** — confirmed genuinely absent
+  (no table/kind for any of them). Specs logged in HANDOFF's Open requests.
+- **P1 #5 invoice depth** — send/void/mark-paid all live; "remind" is agentic (Agent tab's
+  send_reminder proposals), not a manual button — a better answer than the prototype's, so not
+  porting `invoice/[id]/remind` as a separate control. Added "+ New invoice" (customer/[id]) for
+  the one real gap: a charge not tied to a job.
+- **P1 #7 time & expenses, P1 #8 reports** — partially closed with pure client-side reads (no new
+  backend): `timesheets.tsx` totals existing clock data; `reports.tsx` covers 4 of 6 (revenue,
+  win-rate, lead-funnel, receivables-aging). Tech-performance/crew-utilization need server-side
+  cost aggregation — logged, not built.
+- **P0 #2 schedule/dispatch** — the "SHIPPED" note above is about the PER-JOB who's-free grid.
+  The separate day-board gap (a shop with several jobs a day seeing its whole day, not one job's
+  dispatch section) was still real until tonight — Jobs now has a List/Board toggle for it.
+
 ## Port backlog — ranked by week-one need
 
 ### P0 — a real shop hits these in week one
