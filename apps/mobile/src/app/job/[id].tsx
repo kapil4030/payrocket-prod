@@ -3,9 +3,18 @@
  * machine (the SERVER enforces lead-only close; its refusal shows verbatim),
  * assignees clock in/out on their own visit, dispatch assigns a tech and
  * reschedules. Every action is a command; every reader refetches after.
+ *
+ * Dispatch (Sep 22, Block 2 of tonight's mobile assignment): the old plain
+ * tech-button-list + freeform date field is replaced by the prototype's
+ * who's-free AvailabilityGrid — pick a day, tap an open slot for a person,
+ * confirm. Same tech at a new time is a reschedule; a different tech is an
+ * assignment — either way the grid's own busy cells already keep you from
+ * picking an occupied slot, and the confirm step re-checks in real time
+ * (exact ISO overlap, not slot-label arithmetic) and warns before it lets a
+ * genuine double-book through.
  */
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { ChecklistItem } from '@field-os/client';
@@ -20,6 +29,8 @@ import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 import { Badge, Button, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
 import { STATUS_LABEL, STATUS_TONE } from './../(tabs)/jobs';
 import type { BoardRow } from './../(tabs)/jobs';
+import { AvailabilityGrid, type GridJob, type GridSelection } from '@/components/AvailabilityGrid';
+import { addDaysStr, formatDayLabel, rangesOverlap, slotEndIso, slotToIso, STANDARD_TIME_SLOTS, ymd } from '@/components/schedule-shared';
 
 const NEXT_ACTION: Partial<Record<BoardRow['status'], string>> = {
   scheduled: 'Head out (en route)',
@@ -34,12 +45,13 @@ export default function JobDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const jobs = useSelect<BoardRow>('job_with_assignees', `id=eq.${id}`);
   const details = useSelect<JobDetailsRow>('job', `id=eq.${id}&select=id,notes,checklist,line_items`);
-  const techs = useSelect<TechRow>('app_user', 'select=id,name,role&role=eq.technician&order=name');
+  // Owner is assignable to jobs now (solo shops) — the grid's columns are
+  // whoever job.assignTechnician itself allows.
+  const techs = useSelect<TechRow>('app_user', 'select=id,name,role&role=in.(technician,owner)&order=name');
   const cmd = useCommand();
   const router = useRouter();
   const session = useSession();
   const me = session.actor;
-  const [newDate, setNewDate] = useState('');
   const [newItem, setNewItem] = useState('');
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState('');
@@ -64,6 +76,18 @@ export default function JobDetailScreen() {
 
   const job = jobs.rows[0];
   const det = details.rows[0];
+
+  // Who's-free grid: the day being viewed, and a pending (unconfirmed) pick.
+  const [gridDate, setGridDate] = useState(() => ymd(new Date()));
+  const [pending, setPending] = useState<GridSelection | null>(null);
+  const initedFromJob = useRef(false);
+  useEffect(() => {
+    if (initedFromJob.current || !job) return;
+    initedFromJob.current = true;
+    if (job.date) setGridDate(job.date);
+  }, [job]);
+  const dayJobs = useSelect<GridJob>('job_with_assignees', `select=*&date=eq.${gridDate}`);
+
   if (jobs.loading && !job) return <Loading label="Loading job…" />;
   if (!job) return <Empty message={jobs.error ?? 'Job not found (or not in your company).'} />;
 
@@ -72,6 +96,24 @@ export default function JobDetailScreen() {
   const canWork = canDispatch || Boolean(myAssignment);
   const seesPrices = canDispatch;
   const nextLabel = NEXT_ACTION[job.status];
+  const currentLeadId = job.assignees.find((a) => a.role === 'lead')?.user_id ?? job.assignees[0]?.user_id;
+
+  // Would confirming `pending` double-book that person against a job other
+  // than this one? Exact ISO overlap, not the grid's coarse slot math —
+  // the safety net the grid's own busy cells don't fully cover (a job whose
+  // real start/end doesn't land on a slot boundary).
+  let conflict: GridJob | null = null;
+  if (pending) {
+    const startAt = slotToIso(gridDate, pending.slot);
+    const endAt = slotEndIso(gridDate, STANDARD_TIME_SLOTS, pending.slot);
+    const hit = dayJobs.rows.find((j) => {
+      if (j.id === job.id || j.date !== gridDate) return false;
+      if (!j.start_at || !j.assignees.some((a) => a.user_id === pending.techId)) return false;
+      const je = j.end_at ?? new Date(new Date(j.start_at).getTime() + 120 * 60_000).toISOString();
+      return rangesOverlap(startAt, endAt, j.start_at, je);
+    });
+    conflict = hit ?? null;
+  }
 
   async function toggleItem(index: number) {
     if (!det) return;
@@ -116,6 +158,23 @@ export default function JobDetailScreen() {
     store.client().command('job.costing', { jobId: job.id }).then(setCosting).catch(() => {});
   }
 
+  async function confirmPick() {
+    if (!pending) return;
+    const startAt = slotToIso(gridDate, pending.slot);
+    const endAt = slotEndIso(gridDate, STANDARD_TIME_SLOTS, pending.slot);
+    const who = techs.rows.find((t) => t.id === pending.techId)?.name ?? 'them';
+    const sameTech = pending.techId === currentLeadId;
+    const ok = sameTech
+      ? await cmd.run('job.reschedule', { jobId: job.id, slot: { date: gridDate, startAt, endAt } })
+      : await cmd.run('job.assignTechnician', { jobId: job.id, technicianId: pending.techId, slot: { date: gridDate, startAt, endAt } });
+    if (ok) {
+      notify(sameTech
+        ? `Moved to ${formatDayLabel(gridDate)}, ${pending.slot}.`
+        : `${who} is on this job — ${formatDayLabel(gridDate)}, ${pending.slot}.`);
+      setPending(null);
+    }
+  }
+
   return (
     <ScrollView contentContainerStyle={styles.screen}>
       {cmd.error ? <ErrorNote message={cmd.error} onRetry={cmd.clearError} /> : null}
@@ -140,7 +199,7 @@ export default function JobDetailScreen() {
           />
         )}
         {job.status === 'unscheduled' && canDispatch && (
-          <Text style={styles.hint}>Assign a tech below to put it on the board.</Text>
+          <Text style={styles.hint}>Pick a day & time below to put it on the board.</Text>
         )}
         {job.status === 'completed' && (
           <Button
@@ -343,39 +402,55 @@ export default function JobDetailScreen() {
 
       {canDispatch && (
         <>
-          <SectionLabel>Dispatch</SectionLabel>
+          <SectionLabel>Dispatch — pick a day & time</SectionLabel>
           <Card>
-            <Text style={styles.subhead}>Assign a technician</Text>
-            {techs.rows.map((t) => (
-              <Button
-                key={t.id}
-                label={t.name}
-                variant="ghost"
-                onPress={() => void cmd.run('job.assignTechnician', { jobId: job.id, technicianId: t.id, slot: job.date ? { date: job.date } : undefined })
-                  .then((ok) => ok && notify(`${t.name} is on this job${job.status === 'unscheduled' ? ' — it’s on the board now' : ''}.`))}
-                disabled={cmd.busy}
-              />
-            ))}
-            <Text style={[styles.subhead, { marginTop: Spacing.md }]}>Reschedule</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={Colors.gray}
-              value={newDate}
-              onChangeText={setNewDate}
-              accessibilityLabel="New date"
+            <View style={styles.dayNavRow}>
+              <Pressable
+                onPress={() => { setGridDate((d) => addDaysStr(d, -1)); setPending(null); }}
+                accessibilityRole="button"
+                accessibilityLabel="Previous day"
+                style={styles.dayNavBtn}
+              >
+                <Text style={styles.dayNavText}>‹</Text>
+              </Pressable>
+              <Text style={styles.dayLabel}>{formatDayLabel(gridDate)}</Text>
+              <Pressable
+                onPress={() => { setGridDate((d) => addDaysStr(d, 1)); setPending(null); }}
+                accessibilityRole="button"
+                accessibilityLabel="Next day"
+                style={styles.dayNavBtn}
+              >
+                <Text style={styles.dayNavText}>›</Text>
+              </Pressable>
+            </View>
+            {dayJobs.error ? <ErrorNote message={dayJobs.error} onRetry={dayJobs.refresh} /> : null}
+            <AvailabilityGrid
+              date={gridDate}
+              people={techs.rows}
+              jobs={dayJobs.rows}
+              excludeJobId={job.id}
+              selected={pending}
+              onPick={(techId, slot) => setPending({ techId, slot })}
             />
-            <Button
-              label={cmd.busy ? 'Working…' : 'Move to this date'}
-              variant="secondary"
-              onPress={() => {
-                if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate)) return;
-                void cmd.run('job.reschedule', { jobId: job.id, slot: { date: newDate } }).then((ok) => {
-                  if (ok) { notify(`Moved to ${newDate}.`); setNewDate(''); }
-                });
-              }}
-              disabled={cmd.busy || !/^\d{4}-\d{2}-\d{2}$/.test(newDate)}
-            />
+            {pending && (
+              <View style={styles.confirmBox}>
+                <Text style={styles.confirmText}>
+                  {(techs.rows.find((t) => t.id === pending.techId)?.name) ?? 'This person'} at {formatDayLabel(gridDate)}, {pending.slot}?
+                </Text>
+                {conflict && (
+                  <Text style={styles.conflictText}>
+                    ⚠ Already has "{conflict.title}" that overlaps this time — confirming will double-book them.
+                  </Text>
+                )}
+                <Button
+                  label={cmd.busy ? 'Working…' : conflict ? 'Double-book anyway' : 'Confirm'}
+                  variant={conflict ? 'danger' : 'primary'}
+                  onPress={() => void confirmPick()}
+                  disabled={cmd.busy}
+                />
+                <Button label="Cancel" variant="ghost" onPress={() => setPending(null)} />
+              </View>
+            )}
           </Card>
         </>
       )}
@@ -419,4 +494,11 @@ const styles = StyleSheet.create({
   checkTextDone: { color: Colors.gray, textDecorationLine: 'line-through' },
   addRow: { flexDirection: 'row', gap: Spacing.xs, alignItems: 'center', marginTop: Spacing.xs },
   notesText: { fontSize: FontSizes.sm, color: Colors.ink, lineHeight: 20 },
+  dayNavRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.lg, marginBottom: Spacing.sm },
+  dayNavBtn: { paddingHorizontal: Spacing.md, paddingVertical: Spacing.xs, backgroundColor: Colors.paper, borderRadius: Radius.pill },
+  dayNavText: { fontSize: FontSizes.lg, fontWeight: '900', color: Colors.navy },
+  dayLabel: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.ink, minWidth: 120, textAlign: 'center' },
+  confirmBox: { marginTop: Spacing.sm, borderTopWidth: 1, borderTopColor: Colors.line, paddingTop: Spacing.sm },
+  confirmText: { fontSize: FontSizes.sm, fontWeight: '700', color: Colors.ink, marginBottom: Spacing.xs },
+  conflictText: { fontSize: FontSizes.xs, fontWeight: '700', color: Colors.danger, marginBottom: Spacing.sm, lineHeight: 17 },
 });

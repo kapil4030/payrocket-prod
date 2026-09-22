@@ -29,6 +29,8 @@ const ME_TECH = {
 let currentAuth = ''; // last-seen bearer token, set per request below
 
 const TODAY = new Date().toISOString().slice(0, 10);
+// Same formula schedule.applyPlan uses for day(1) — keeps the two in sync.
+const TOMORROW = new Date(Date.now() + 86400_000).toISOString().slice(0, 10);
 
 const state = {
   lead: [
@@ -49,7 +51,14 @@ const state = {
   ],
   tenant: [{ trust_overrides: { send_reminder: 'draft' } }],
   job_with_assignees: [
-    { id: 'job-1', customer_id: 'cust-1', crew_id: 'crew-a', title: 'Igniter swap', trade: 'HVAC', status: 'scheduled', date: TODAY, crew_name: 'Crew A', crew_color: '#2E8A8A', customer_name: 'James Brown', assignees: [{ user_id: 'user-marcus', name: 'Marcus Reed', role: 'lead', clock_in_at: null, clock_out_at: null }] },
+    { id: 'job-1', customer_id: 'cust-1', crew_id: 'crew-a', title: 'Igniter swap', trade: 'HVAC', status: 'scheduled', date: TODAY, start_at: `${TODAY}T09:00:00.000Z`, end_at: `${TODAY}T11:00:00.000Z`, crew_name: 'Crew A', crew_color: '#2E8A8A', customer_name: 'James Brown', assignees: [{ user_id: 'user-marcus', name: 'Marcus Reed', role: 'lead', clock_in_at: null, clock_out_at: null }] },
+    // A different job on the day job-1 gets moved to (see schedule.applyPlan) —
+    // gives the Dispatch grid a real busy cell for Marcus that isn't job-1 itself.
+    { id: 'job-2', customer_id: 'cust-1', crew_id: 'crew-a', title: 'Filter change', trade: 'HVAC', status: 'scheduled', date: TOMORROW, start_at: `${TOMORROW}T09:00:00.000Z`, end_at: `${TOMORROW}T11:00:00.000Z`, crew_name: 'Crew A', crew_color: '#2E8A8A', customer_name: 'James Brown', assignees: [{ user_id: 'user-marcus', name: 'Marcus Reed', role: 'lead', clock_in_at: null, clock_out_at: null }] },
+    // job-1 gets reassigned to the owner during the Block 2 test (solo-shop
+    // case) — this one stays Marcus's, today, so the technician-mode checks
+    // below stay meaningful regardless of what Block 2 did to job-1.
+    { id: 'job-3', customer_id: 'cust-1', crew_id: 'crew-a', title: 'AC tune-up', trade: 'HVAC', status: 'scheduled', date: TODAY, start_at: `${TODAY}T13:00:00.000Z`, end_at: `${TODAY}T14:00:00.000Z`, crew_name: 'Crew A', crew_color: '#2E8A8A', customer_name: 'Priya Shah', assignees: [{ user_id: 'user-marcus', name: 'Marcus Reed', role: 'lead', clock_in_at: null, clock_out_at: null }] },
   ],
   invoice: [
     { id: 'inv-1', customer_id: 'cust-1', job_id: 'job-1', title: 'Igniter swap', status: 'draft', amount_cents: 31500, issued_on: null, due_on: null, line_items: [{ description: 'Igniter', qty: 1, unit_cents: 6500 }, { description: 'Labor', qty: 2, unit_cents: 12500 }] },
@@ -97,6 +106,26 @@ const commands = {
     const j = state.job_with_assignees.find((x) => x.id === i.jobId);
     const order = ['scheduled', 'en_route', 'in_progress', 'completed'];
     j.status = order[order.indexOf(j.status) + 1] ?? j.status;
+    return j;
+  },
+  // Block 2: the who's-free grid drives these two straight — same tech,
+  // new time is a reschedule; a different tech is an assignment.
+  'job.assignTechnician': (i) => {
+    const j = state.job_with_assignees.find((x) => x.id === i.jobId);
+    const person = state.app_user.find((u) => u.id === i.technicianId);
+    if (i.slot?.date) j.date = i.slot.date;
+    if (i.slot?.startAt) j.start_at = i.slot.startAt;
+    if (i.slot?.endAt) j.end_at = i.slot.endAt;
+    j.assignees = [{ user_id: i.technicianId, name: person ? person.name : 'Someone', role: 'lead', clock_in_at: null, clock_out_at: null }];
+    if (j.status === 'unscheduled' && j.date) j.status = 'scheduled';
+    return j;
+  },
+  'job.reschedule': (i) => {
+    const j = state.job_with_assignees.find((x) => x.id === i.jobId);
+    j.date = i.slot.date;
+    if (i.slot.startAt) j.start_at = i.slot.startAt;
+    if (i.slot.endAt) j.end_at = i.slot.endAt;
+    if (j.status === 'unscheduled') j.status = 'scheduled';
     return j;
   },
   'invoice.send': (i) => {
@@ -349,6 +378,28 @@ async function run() {
   await page.getByRole('button', { name: 'Log expense' }).click();
   await expectText(page, '$45.00', 'expense: the costing card subtracts the logged expense');
 
+  // 3c · Block 2: the who's-free grid (ported from the prototype's
+  // AvailabilityGrid) replaces the old plain tech-list + date field.
+  await expectText(page, "Dispatch — pick a day & time", 'job detail shows the new Dispatch grid section');
+  try {
+    await page.getByLabel('Marcus — 9:00 AM booked: Filter change').waitFor({ timeout: 5000 });
+    pass('the grid lists the currently-assigned tech as a column, busy where another job overlaps');
+  } catch {
+    fail('the grid lists the currently-assigned tech as a column — busy cell not found');
+  }
+  const kapilOpenSlot = page.getByLabel('Kapil — 10:00 AM open');
+  try {
+    await kapilOpenSlot.waitFor({ timeout: 5000 });
+    pass('the grid lists the owner as an assignable column (solo-shop case)');
+  } catch {
+    fail('the grid lists the owner as an assignable column — open cell not found');
+  }
+  await kapilOpenSlot.click();
+  await expectText(page, 'Kapil Bansal at', 'picking an open slot shows the confirm step');
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expectText(page, 'Kapil Bansal is on this job', 'confirming the pick announces the new assignment');
+  await expectText(page, 'Kapil Bansal', 'the crew section now shows the newly assigned person');
+
   // 4 · Money: send the draft invoice.
   await page.goBack();
   await page.getByText('Money', { exact: true }).first().click();
@@ -404,7 +455,7 @@ async function run() {
   await tech.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expectText(tech, 'Hi, Marcus', 'technician signs in to their own Home');
   await expectText(tech, 'My day', 'technician Home is My Day');
-  await expectText(tech, 'Igniter swap', "the tech's assigned job is on their day");
+  await expectText(tech, 'AC tune-up', "the tech's assigned job is on their day");
   const leadsTabs = await tech.getByText('Leads', { exact: true }).count();
   const moneyTabs = await tech.getByText('Money', { exact: true }).count();
   if (leadsTabs === 0 && moneyTabs === 0) pass('sales and money tabs are hidden for technicians');
