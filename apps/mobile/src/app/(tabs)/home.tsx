@@ -38,6 +38,10 @@ export default function HomeScreen() {
       j.status !== 'invoiced' && j.status !== 'paid' &&
       (j.date === today || j.date === null || j.status === 'en_route' || j.status === 'in_progress'),
   );
+  // Owner is assignable to jobs now (solo shops run this way) -- an owner
+  // who's on today's board sees their day the same as a technician would,
+  // on top of (not instead of) the rest of the owner dashboard below.
+  const showMyDay = isTech || myJobs.length > 0;
 
   async function signOut() {
     await store.signOut();
@@ -64,7 +68,7 @@ export default function HomeScreen() {
       <Text style={styles.hello}>{a ? `Hi, ${a.name.split(' ')[0]}` : 'Welcome'}</Text>
       {a && <Text style={styles.meta}>{a.tenantName} · {a.role}</Text>}
 
-      {isTech && (
+      {showMyDay && (
         <>
           <SectionLabel>{`My day · ${myJobs.length} job${myJobs.length === 1 ? '' : 's'}`}</SectionLabel>
           {myJobs.length === 0 ? (

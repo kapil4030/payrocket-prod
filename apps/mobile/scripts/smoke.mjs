@@ -400,8 +400,17 @@ async function run() {
   await expectText(page, 'Kapil Bansal is on this job', 'confirming the pick announces the new assignment');
   await expectText(page, 'Kapil Bansal', 'the crew section now shows the newly assigned person');
 
-  // 4 · Money: send the draft invoice.
+  // 3d · Block 3 gap: solo shops assign the owner to jobs (see 3c above), so
+  // the owner's own Home now shows "My day" too -- same as a technician's,
+  // on top of the normal owner dashboard, not instead of it. Job detail is a
+  // pushed stack screen (the tab bar isn't there), so back to the board first.
   await page.goBack();
+  await page.getByRole('tab', { name: 'Home' }).click().catch(() => page.getByText('Home', { exact: true }).last().click());
+  await expectText(page, 'My day', "the owner's Home shows My day now that they're assigned to a job (solo-shop case)");
+  await expectText(page, 'Igniter swap', "the owner's My day lists the job they were just assigned to");
+  await expectText(page, 'Account', 'the owner still gets the rest of the dashboard below My day, not instead of it');
+
+  // 4 · Money: send the draft invoice.
   await page.getByText('Money', { exact: true }).first().click();
   await expectText(page, 'Business pulse', 'the pulse renders on Money');
   await expectText(page, 'Export for your accountant', 'the books can leave the building (QBO CSV)');
