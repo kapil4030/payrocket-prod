@@ -119,6 +119,12 @@ export default function CustomerSharePage() {
 
       {message ? <Text style={styles.message}>{message}</Text> : null}
 
+      {view.kind === 'invoice' && view.status !== 'paid' && (
+        <Text style={styles.payNote}>
+          Pay by check or cash with your technician, or card over the phone — {view.businessName} records it here. Online card payment is coming.
+        </Text>
+      )}
+
       {view.decidable && !message && (
         <Card>
           {!asking ? (
@@ -173,5 +179,6 @@ const styles = StyleSheet.create({
   noteInput: { borderWidth: 1, borderColor: Colors.line, borderRadius: Radius.md, backgroundColor: Colors.white, color: Colors.ink, padding: Spacing.sm, minHeight: 72, marginBottom: Spacing.sm },
   oopsTitle: { fontSize: FontSizes.xl, fontWeight: '700', color: Colors.navy, marginBottom: Spacing.sm },
   oopsBody: { color: Colors.slate, textAlign: 'center' },
+  payNote: { color: Colors.slate, textAlign: 'center', marginTop: Spacing.sm, fontSize: FontSizes.sm },
   footer: { color: Colors.gray, fontSize: FontSizes.sm, textAlign: 'center', marginTop: Spacing.xl },
 });
