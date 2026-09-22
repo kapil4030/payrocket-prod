@@ -28,7 +28,8 @@ including a Playwright click on Approve from a clean browser context.)
   `npx expo export --platform web` (web.output=single), write dist/vercel.json
   `{"rewrites":[{"source":"/:path*","destination":"/index.html"}]}`, then from dist/:
   `vercel deploy --prod --token $VERCEL_TOKEN --yes` (project link in .vercel/project.json).
-  Gate: `node scripts/smoke-live.mjs` 9/9 first, and again with BASE_URL=<deployed url>.
+  Gate: `node scripts/spine-live.e2e.mjs` all-green against the deployed URL (BASE_URL=...) —
+  it is the canonical proof (signup → customer pays by card); smoke-live.mjs is the quick check.
 - Admin: copy dist-web/payrocket-admin.html to a dir as index.html + same vercel.json,
   deploy to `payrocket-ops` the same way.
 

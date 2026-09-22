@@ -73,6 +73,9 @@ r = await cmd('share.link', { kind: 'estimate', id: estimateId });
 ok('share.link mints a customer link', r.status === 200 && !!r.body?.result?.code, JSON.stringify(r.body).slice(0, 120));
 const shareUrl = r.body?.result?.code ? `${BASE}/s/${r.body.result.code}` : '';
 
+const jsonProbe = await fetch(`${SUPA}/functions/v1/share/${r.body.result.code}`, { headers: { accept: 'application/json' } });
+ok('share function answers JSON with a JSON content-type', (jsonProbe.headers.get('content-type') ?? '').includes('application/json'));
+
 // ---- 3. the CUSTOMER approves on the app's own /s page, in a REAL browser
 // (the function's raw HTML is unusable: Supabase's shared domain forces
 // text/plain + a sandbox CSP — this is the regression Opus caught)
