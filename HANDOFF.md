@@ -61,7 +61,7 @@ covers the honest-defer / agentic-alternative cases), but flagging so they don't
   (AdminGate.tsx, real Supabase auth + EXPO_PUBLIC_ADMIN_EMAILS allowlist): before
   `npm run build:single`, payrocket-admin needs a `.env` (git-ignored) with
   EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY (values in field-os-prod/.env.local /
-  apps/mobile/.env) and EXPO_PUBLIC_ADMIN_EMAILS=kapilbansal@gmail.com — a build without them
+  apps/mobile/.env) and EXPO_PUBLIC_ADMIN_EMAILS=kapil403@gmail.com,kapilbansal@gmail.com (kapil403@gmail.com is the account Kapil actually signed up with — baking the wrong one locks him out) — a build without them
   ships a gate that refuses everyone ("Sign-in is not configured for this build").
 
 ## Done
