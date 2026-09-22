@@ -42,7 +42,7 @@ page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + 
 page.on('requestfailed', (r) => errors.push('reqfail: ' + r.url().slice(0, 120) + ' ' + (r.failure()?.errorText ?? '')));
 page.on('response', (r) => { if (r.status() >= 400) errors.push('http ' + r.status() + ': ' + r.url().slice(0, 120)); });
 
-await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'networkidle' });
+await page.goto(process.env.BASE_URL || `http://127.0.0.1:${PORT}/`, { waitUntil: 'networkidle' });
 // sign-in screen
 await page.getByPlaceholder('you@company.com').fill(EMAIL);
 await page.getByPlaceholder('••••••••').fill(PASSWORD);

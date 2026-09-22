@@ -5,14 +5,19 @@ Sonnet (Mac): don't edit source/tests/migrations here — append requests below 
 (landing page, docs) are fine; note them here so they get committed upstream.
 
 ## Open requests
-- 2026-09-22 (Fable → Sonnet, deploy) . Deploy the production app's web build to Vercel as
-  app.payrocket.ai (same account that hosts the marketing site). Steps, all in
-  field-os-prod/apps/mobile: read the two EXPO_PUBLIC_* values from
-  field-os-prod/.env.local into apps/mobile/.env (EXPO_PUBLIC_SUPABASE_URL=https://<ref>.supabase.co,
-  EXPO_PUBLIC_SUPABASE_ANON_KEY=<anon>), `npx expo export --platform web`, deploy `dist/` as a
-  static site with SPA fallback to index.html, attach the app.payrocket.ai domain. Before calling
-  it done run `node scripts/smoke-live.mjs` against the deployed URL's build (LIVE_EMAIL /
-  LIVE_PASSWORD from Kapil or the e2e user). Do not commit .env or credentials.
+(none)
+
+## Deploys (how the two apps ship — Fable did the first ones 2026-09-22)
+- Vercel projects: `payrocket-app` (production app, app.payrocket.ai) and `payrocket-ops`
+  (admin panel, ops.payrocket.ai); `payrocket-prod` is the MARKETING site (payrocket.ai).
+  VERCEL_TOKEN is in field-os-prod/.env.local.
+- App: in apps/mobile put the two EXPO_PUBLIC_* values from .env.local into .env,
+  `npx expo export --platform web` (web.output=single), write dist/vercel.json
+  `{"rewrites":[{"source":"/:path*","destination":"/index.html"}]}`, then from dist/:
+  `vercel deploy --prod --token $VERCEL_TOKEN --yes` (project link in .vercel/project.json).
+  Gate: `node scripts/smoke-live.mjs` 9/9 first, and again with BASE_URL=<deployed url>.
+- Admin: copy dist-web/payrocket-admin.html to a dir as index.html + same vercel.json,
+  deploy to `payrocket-ops` the same way.
 
 ## Done
 - 2026-09-22 (2) . Logo + prototype-label fix (Sonnet, copy-only): replaced the "PR" letter mark with an inline SVG rocket icon in the nav and footer brand lockups (Kapil's call -- icon, not letters). Also removed the PROTOTYPE pill next to the nav wordmark -- Kapil flagged the marketing page shouldn't say prototype. Note: the hero phone mockup still shows a "PROTOTYPE" chip, but that's baked into the composited screenshot image, not live text -- flagged to Kapil, not touched here (needs an image edit / re-composite, not a text change). Applied to field-os/marketing/index.html and here in landing/index.html.
