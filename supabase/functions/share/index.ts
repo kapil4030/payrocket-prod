@@ -6,6 +6,7 @@ import { sql } from '../_shared/db.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
 import { decideShare, loadShare, renderSharePage } from '../_shared/share.ts';
+import { ownJwtSecret } from '../_shared/jwt.ts';
 
 function html(body: string, status = 200): Response {
   return new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
@@ -15,7 +16,7 @@ const oops = (msg: string, status: number) =>
   html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><body style="font-family:sans-serif;background:#F6F3EC;padding:40px 16px;text-align:center"><h2 style="color:#16213A">${msg}</h2><p style="color:#5C6B7A">Ask the business to send you a fresh link.</p></body>`, status);
 
 Deno.serve(async (req: Request): Promise<Response> => {
-  const secret = Deno.env.get('SUPABASE_JWT_SECRET') ?? '';
+  const secret = ownJwtSecret((k) => Deno.env.get(k));
   if (!secret) return oops('This link is temporarily unavailable', 500);
   const code = new URL(req.url).pathname.split('/').filter(Boolean).pop() ?? '';
 

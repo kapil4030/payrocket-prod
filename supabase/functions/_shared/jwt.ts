@@ -40,6 +40,91 @@ export async function verifyJwt(token: string, secret: string, nowSec = Math.flo
   return claims;
 }
 
+// --- Supabase session tokens (asymmetric signing keys) ---------------------
+// New Supabase projects sign auth session tokens with ES256 (JWT signing
+// keys), verified against the project's JWKS — there is no shared secret to
+// hold. Our own invite/share codes stay HS256 with FIELD_OS_JWT_SECRET.
+
+export interface Jwk {
+  kty: string;
+  kid?: string;
+  crv?: string;
+  x?: string;
+  y?: string;
+  [k: string]: unknown;
+}
+
+let jwksCache: { url: string; keys: Jwk[]; at: number } | null = null;
+const JWKS_TTL_MS = 10 * 60 * 1000;
+
+async function fetchJwks(url: string): Promise<Jwk[]> {
+  if (jwksCache && jwksCache.url === url && Date.now() - jwksCache.at < JWKS_TTL_MS) return jwksCache.keys;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`jwks fetch failed: ${res.status}`);
+  const { keys } = (await res.json()) as { keys: Jwk[] };
+  jwksCache = { url, keys: keys ?? [], at: Date.now() };
+  return jwksCache.keys;
+}
+
+/**
+ * Verify a Supabase session token. ES256 tokens verify against the JWKS
+ * (opts.jwks for tests, opts.jwksUrl in production — with one cache-busting
+ * refetch on an unknown kid, so key rotation doesn't strand users for the
+ * cache TTL); HS256 tokens verify against opts.secret (legacy projects, and
+ * our HS256 unit tests). Returns the claims; throws on anything invalid.
+ */
+export async function verifySessionJwt(
+  token: string,
+  opts: { secret?: string; jwksUrl?: string; jwks?: Jwk[] },
+  nowSec = Math.floor(Date.now() / 1000),
+): Promise<JwtClaims> {
+  const parts = token.split('.');
+  if (parts.length !== 3) throw new Error('malformed token');
+  const [h, p, sig] = parts;
+  const header = JSON.parse(new TextDecoder().decode(b64urlToBytes(h))) as { alg?: string; kid?: string };
+
+  if (header.alg === 'HS256') {
+    if (!opts.secret) throw new Error('no HS256 secret configured');
+    return verifyJwt(token, opts.secret, nowSec);
+  }
+  if (header.alg !== 'ES256') throw new Error(`unsupported alg: ${header.alg}`);
+
+  let keys = opts.jwks ?? (opts.jwksUrl ? await fetchJwks(opts.jwksUrl) : []);
+  let jwk = keys.find((k) => k.kty === 'EC' && (!header.kid || k.kid === header.kid));
+  if (!jwk && opts.jwksUrl && !opts.jwks) {
+    jwksCache = null; // unknown kid: the keys may have rotated — refetch once
+    keys = await fetchJwks(opts.jwksUrl);
+    jwk = keys.find((k) => k.kty === 'EC' && (!header.kid || k.kid === header.kid));
+  }
+  if (!jwk) throw new Error('no matching signing key');
+
+  // The node TS lib set lacks the 'jwk' importKey overload (JsonWebKey is a
+  // dom type); the runtime supports it in both Deno and Node ≥20.
+  const importJwk = crypto.subtle.importKey.bind(crypto.subtle) as (
+    format: 'jwk', keyData: Jwk, alg: { name: string; namedCurve: string }, extractable: boolean, usages: string[],
+  ) => Promise<Parameters<typeof crypto.subtle.verify>[1]>;
+  const key = await importJwk('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  const ok = await crypto.subtle.verify(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    key,
+    b64urlToBytes(sig),
+    new TextEncoder().encode(`${h}.${p}`),
+  );
+  if (!ok) throw new Error('bad signature');
+
+  const claims = JSON.parse(new TextDecoder().decode(b64urlToBytes(p))) as JwtClaims;
+  if (typeof claims.exp === 'number' && claims.exp <= nowSec) throw new Error('token expired');
+  if (!claims.sub) throw new Error('token has no subject');
+  return claims;
+}
+
+/** The secret for OUR OWN HS256 codes (invites, share links) — independent of
+ * Supabase's auth signing keys. FIELD_OS_JWT_SECRET is set as a function
+ * secret; SUPABASE_JWT_SECRET remains as a fallback for legacy projects. */
+export function ownJwtSecret(env: (k: string) => string | undefined): string {
+  return env('FIELD_OS_JWT_SECRET') ?? env('SUPABASE_JWT_SECRET') ?? '';
+}
+
 /** Mint an HS256 token — used by tests/dev logins and by invite/share codes
  * (_shared/invites.ts, _shared/share.ts), never for auth session tokens. */
 export async function signJwt(claims: JwtClaims, secret: string): Promise<string> {

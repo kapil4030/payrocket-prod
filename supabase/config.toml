@@ -1,0 +1,27 @@
+# Per-function gateway config. Every function does its own auth in code
+# (commands: full JWT verify; ledger-post: service role; webhooks: signatures;
+# share/lead-intake: public by design) — so the platform JWT gate is off.
+project_id = "field-os"
+
+[functions.commands]
+verify_jwt = false
+[functions.ledger-post]
+verify_jwt = false
+[functions.agent-worker]
+verify_jwt = false
+[functions.detectors]
+verify_jwt = false
+[functions.stripe-webhook]
+verify_jwt = false
+[functions.inbound-sms]
+verify_jwt = false
+[functions.inbound-email]
+verify_jwt = false
+[functions.inbound-voice]
+verify_jwt = false
+[functions.lead-intake]
+verify_jwt = false
+[functions.share]
+verify_jwt = false
+[functions.ops]
+verify_jwt = false

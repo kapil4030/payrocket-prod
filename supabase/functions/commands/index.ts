@@ -14,7 +14,7 @@
 
 import { sql } from '../_shared/db.ts';
 import { json } from '../_shared/http.ts';
-import { verifyJwt } from '../_shared/jwt.ts';
+import { verifySessionJwt, ownJwtSecret } from '../_shared/jwt.ts';
 import { resolveActor } from '../_shared/auth.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
@@ -29,13 +29,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
   const name = new URL(req.url).pathname.split('/').filter(Boolean).pop() ?? '';
 
-  const secret = Deno.env.get('SUPABASE_JWT_SECRET') ?? '';
-  if (!secret) return json({ error: 'server missing JWT secret' }, 500);
+  const secret = ownJwtSecret((k) => Deno.env.get(k));
+  const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+  if (!secret && !supabaseUrl) return json({ error: 'server missing JWT config' }, 500);
   const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
 
   let sub: string;
   try {
-    sub = (await verifyJwt(token, secret)).sub;
+    sub = (await verifySessionJwt(token, {
+      secret,
+      jwksUrl: supabaseUrl ? `${supabaseUrl}/auth/v1/.well-known/jwks.json` : undefined,
+    })).sub;
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : 'unauthorized' }, 401);
   }
