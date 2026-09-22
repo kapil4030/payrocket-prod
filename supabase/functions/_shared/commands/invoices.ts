@@ -35,7 +35,7 @@ const NET_DAYS = 14;
  * path (the Edge wrapper and PGlite tests share it). Same shape as
  * ledger-write.ts: event + postings in the caller's transaction; the deferred
  * trigger re-proves balance at commit; idempotency key makes retries safe. */
-async function writeLedger(ctx: CommandCtx, ev: LedgerEvent, idempotencyKey: string): Promise<string> {
+export async function writeLedger(ctx: CommandCtx, ev: LedgerEvent, idempotencyKey: string): Promise<string> {
   const { rows: existing } = await ctx.db.query<{ id: string }>(
     `select id from ledger_event where tenant_id = $1 and idempotency_key = $2 limit 1`,
     [ctx.tenantId, idempotencyKey],

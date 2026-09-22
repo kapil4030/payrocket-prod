@@ -6,6 +6,7 @@ import { sql } from '../_shared/db.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
 import { decideShare, loadShare, renderSharePage } from '../_shared/share.ts';
+import { startSharePayment } from '../_shared/pay.ts';
 import { ownJwtSecret } from '../_shared/jwt.ts';
 
 function html(body: string, status = 200): Response {
@@ -45,6 +46,37 @@ Deno.serve(async (req: Request): Promise<Response> => {
         const form = await req.formData().catch(() => null);
         decision = form?.get('decision');
         note = typeof form?.get('note') === 'string' ? String(form.get('note')) : '';
+      }
+      if (decision === 'pay') {
+        // Customer self-pay. mock settles now; sandbox mints a Stripe
+        // test-mode PaymentIntent that the webhook settles.
+        const railsMode = Deno.env.get('FIELD_OS_RAILS') ?? 'mock';
+        const sk = Deno.env.get('STRIPE_SECRET_KEY') ?? '';
+        const { pay, view } = await sql.begin(async (tx) => {
+          const q = asQ(tx);
+          const pay = await startSharePayment(q, secret, code, {
+            railsMode,
+            publishableKey: Deno.env.get('STRIPE_PUBLISHABLE_KEY') ?? undefined,
+            createIntent: railsMode === 'mock' ? undefined : async (amountCents, metadata) => {
+              const body = new URLSearchParams({
+                amount: String(amountCents), currency: 'usd',
+                'automatic_payment_methods[enabled]': 'true',
+                ...Object.fromEntries(Object.entries(metadata).map(([k, v]) => [`metadata[${k}]`, v])),
+              });
+              const res = await fetch('https://api.stripe.com/v1/payment_intents', {
+                method: 'POST',
+                headers: { authorization: `Bearer ${sk}`, 'content-type': 'application/x-www-form-urlencoded' },
+                body,
+              });
+              const pi = await res.json();
+              if (!res.ok || !pi?.id) throw new Error(`stripe: ${pi?.error?.message ?? res.status}`);
+              return { id: pi.id, clientSecret: pi.client_secret };
+            },
+          });
+          return { pay, view: await loadShare(q, secret, code) };
+        });
+        if (wantsJson) return asJson({ ok: true, pay, view, message: pay.mode === 'mock_settled' ? 'Paid — thank you! A receipt is on its way.' : undefined });
+        return html(renderSharePage(view, { message: pay.mode === 'mock_settled' ? 'Paid — thank you!' : undefined }));
       }
       if (decision !== 'approve' && decision !== 'decline' && decision !== 'changes') return oops('That action is not available', 422);
       const { view, message } = await sql.begin(async (tx) => {

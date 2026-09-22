@@ -53,9 +53,9 @@ export async function createShareLink(
   return { code, kind, id, expiresAt: new Date(exp * 1000).toISOString() };
 }
 
-interface ShareClaims { sub: string; tid: string; st: ShareKind }
+export interface ShareClaims { sub: string; tid: string; st: ShareKind }
 
-async function verifyShare(secret: string, code: string, nowMs: number): Promise<ShareClaims> {
+export async function verifyShare(secret: string, code: string, nowMs: number): Promise<ShareClaims> {
   let claims: { sub: string; tid?: unknown; kind?: unknown; st?: unknown };
   try {
     claims = await verifyJwt(code.trim(), secret, Math.floor(nowMs / 1000));

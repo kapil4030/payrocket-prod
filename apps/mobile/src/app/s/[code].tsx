@@ -52,7 +52,7 @@ export default function CustomerSharePage() {
 
   useEffect(() => { void load(); }, [load]);
 
-  async function decide(decision: 'approve' | 'decline' | 'changes') {
+  async function decide(decision: 'approve' | 'decline' | 'changes' | 'pay') {
     if (busy) return;
     setBusy(true);
     try {
@@ -119,10 +119,13 @@ export default function CustomerSharePage() {
 
       {message ? <Text style={styles.message}>{message}</Text> : null}
 
-      {view.kind === 'invoice' && view.status !== 'paid' && (
-        <Text style={styles.payNote}>
-          Pay by check or cash with your technician, or card over the phone — {view.businessName} records it here. Online card payment is coming.
-        </Text>
+      {view.kind === 'invoice' && (view.status === 'sent' || view.status === 'overdue') && !message && (
+        <Card>
+          <Button label={busy ? 'One moment…' : `Pay ${fmtCents(view.totalCents)} by card`} onPress={() => void decide('pay')} disabled={busy} />
+          <Text style={styles.payNote}>
+            Or pay by check or cash with your technician — {view.businessName} records it either way.
+          </Text>
+        </Card>
       )}
 
       {view.decidable && !message && (

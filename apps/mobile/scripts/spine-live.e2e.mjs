@@ -136,16 +136,24 @@ ok('no page errors', pageErrors.length === 0, pageErrors.slice(0, 2).join(' | ')
 
 
 
-// ---- 8. collect the money: a check payment settles invoice 1 and moves the books
+// ---- 8. collect the money: the CUSTOMER pays by card from their own page
 if (inv) {
   const balBefore = await rest('balances?select=account,balance_cents');
-  r = await cmd('payment.record', { invoiceId: inv.id, method: 'check' });
-  ok('payment.record (check) settles the invoice', r.status === 200 && r.body?.result?.invoice?.status === 'paid', JSON.stringify(r.body).slice(0, 140));
-  r = await cmd('payment.record', { invoiceId: inv.id, method: 'check' });
-  ok('double collection refused', r.status !== 200 && /already_paid/.test(JSON.stringify(r.body)));
+  r = await cmd('share.link', { kind: 'invoice', id: inv.id });
+  const payUrl = `${BASE}/s/${r.body.result.code}`;
+  const payer = await (await browser.newContext()).newPage();
+  await payer.goto(payUrl, { waitUntil: 'networkidle' });
+  await payer.waitForTimeout(2500);
+  ok('customer invoice page shows the Pay button', await payer.getByText(/^Pay \$/).first().isVisible().catch(() => false));
+  await payer.getByText(/^Pay \$/).click({ timeout: 10000 }).catch(() => {});
+  await payer.waitForTimeout(3500);
+  ok('customer card payment settles (mock rail)', await payer.getByText(/Paid — thank you/i).first().isVisible().catch(() => false));
+  await payer.close();
   const bal = await rest('balances?select=account,balance_cents');
   const cash = (a) => Number((a.find?.((b) => b.account === 'business:cash') ?? {}).balance_cents ?? 0);
   ok('cash rose by the invoice amount', cash(bal) - cash(balBefore) === Number(inv.amount_cents), `cash ${cash(balBefore)} -> ${cash(bal)}`);
+  r = await cmd('payment.record', { invoiceId: inv.id, method: 'check' });
+  ok('owner double-collection refused after customer paid', r.status !== 200 && /already_paid/.test(JSON.stringify(r.body)));
 }
 
 // ---- 7. week-two live: a second job with words-draft, mid-job change order,
