@@ -34,6 +34,25 @@ including a Playwright click on Approve from a clean browser context.)
   deploy to `payrocket-ops` the same way.
 
 ## Done
+- 2026-09-22 (5) . **Block 3/3 of tonight's mobile assignment — Technician mode, DONE (Sonnet,
+  apps/mobile source, under the live exception above):** turned out most of this block was
+  already built — `job/[id].tsx` already had the status stepper (`job.advance`), clock in/out
+  (`job.clockIn`/`job.clockOut`), an expense logger (`expense.log`), and mid-job change orders
+  (`job.proposeChange`) — all keyed off whoever is actually assigned to the job (`myAssignment`),
+  not off role, so they already worked for an owner-as-tech. The one real gap, exactly where
+  Kapil's "test as a solo shop too" pointed: Home's "My day" section was gated on
+  `isTech = role === 'technician'`, so an owner who becomes assignable to a job (Block 2 made that
+  possible) never saw their own day even while on the visit themselves. Fixed in
+  `apps/mobile/src/app/(tabs)/home.tsx`: My day now shows whenever the signed-in actor has jobs on
+  today's board (`isTech || myJobs.length > 0`), stacked above — not instead of — the normal owner
+  dashboard, so a dispatcher/owner who isn't personally on a job today sees no change.
+  Gate: root `npm run check` (192 tests) green; `npm run typecheck` clean; `expo export --platform
+  web` builds clean; `apps/mobile/scripts/smoke.mjs` extended with a check right after Block 2's
+  confirm step (which puts the owner on job-1) that the owner's Home now shows My day with that
+  job, and that the rest of the dashboard still renders alongside it — 54/54 smoke checks pass.
+  No new command or view needed. **This closes out tonight's three-block assignment** (Agent
+  inbox, schedule/availability, technician mode) — all three pushed to main, all under the
+  2026-09-22 exception at the top of this file. Normal rule (no source edits here) resumes now.
 - 2026-09-22 (4) . **Block 2/3 of tonight's mobile assignment — Schedule board +
   availability (Sonnet, apps/mobile source, under the live exception above):** job detail's
   Dispatch section now shows the prototype's who's-free grid (`AvailabilityGrid`, ported into
