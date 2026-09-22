@@ -99,7 +99,7 @@ export async function convertLead(ctx: CommandCtx, leadId: string, input: Conver
     await ctx.db.query(
       `insert into estimate (id, tenant_id, customer_id, title, trade, line_items, total_cents, status)
        values ($1, $2, $3, $4, $5, $6, $7, 'draft')`,
-      [estimateId, ctx.tenantId, customerId, title, trade, JSON.stringify(items), totalCents],
+      [estimateId, ctx.tenantId, customerId, title, trade, items, totalCents],
     );
   }
 

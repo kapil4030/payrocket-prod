@@ -36,7 +36,7 @@ export async function markPaymentFailed(db: Q, rail: string, railRef: string, re
   };
   await db.query(
     `insert into domain_event_outbox (id, tenant_id, type, payload) values ($1, $2, 'payment.failed', $3)`,
-    [newId(), info.tenantId, JSON.stringify({ paymentId: info.paymentId, invoiceId: info.invoiceId, customerId: info.customerId, amountCents: info.amountCents, reason })],
+    [newId(), info.tenantId, { paymentId: info.paymentId, invoiceId: info.invoiceId, customerId: info.customerId, amountCents: info.amountCents, reason }],
   );
   return info;
 }

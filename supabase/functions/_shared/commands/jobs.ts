@@ -136,11 +136,15 @@ export async function assignTechnician(ctx: CommandCtx, jobId: string, technicia
   requireRole(ctx, ['owner', 'dispatcher']);
   const job = await getJob(ctx, jobId);
   if (job.status === 'invoiced' || job.status === 'paid') throw new CommandError('closed', 'this job is already closed out');
+  // Any working member can be put on a job — in a 1-person shop the OWNER is
+  // the technician (live-e2e finding, Sep 22): restricting to role='technician'
+  // made solo businesses unable to run a job at all.
   const { rows: tech } = await ctx.db.query(
-    `select id from app_user where tenant_id = $1 and id = $2 and role = 'technician'`,
+    `select id from app_user where tenant_id = $1 and id = $2 and role in ('technician', 'owner', 'dispatcher')`,
     [ctx.tenantId, technicianId],
   );
-  if (tech.length === 0) throw new CommandError('not_found', 'no such technician in this tenant');
+  if (tech.length === 0) throw new CommandError('not_found', 'no such team member in this tenant');
+  assertValidSlot(slot);
 
   await setAssignments(ctx, jobId, [technicianId], technicianId);
   const { rows } = await ctx.db.query<JobRow>(
@@ -255,7 +259,7 @@ export async function updateJobDetails(ctx: CommandCtx, jobId: string, patch: Up
        updated_at = now()
      where tenant_id = $1 and id = $2
      returning notes, checklist`,
-    [ctx.tenantId, jobId, patch.notes ?? null, checklist ? JSON.stringify(checklist) : null],
+    [ctx.tenantId, jobId, patch.notes ?? null, checklist ?? null],
   );
   const changed = [patch.notes !== undefined ? 'notes' : '', checklist ? 'checklist' : ''].filter(Boolean).join(' + ');
   await logActivity(ctx, 'job_updated', 'job', jobId, `Updated ${changed || 'details'}`);
@@ -263,9 +267,25 @@ export async function updateJobDetails(ctx: CommandCtx, jobId: string, patch: Up
 }
 
 /** Move a job to another day/slot — what the week planner's Apply posts. */
+/** startAt/endAt land in timestamptz columns; an unparseable value would crash
+ * the driver mid-transaction as a 500. Reject it as a 4xx instead. */
+function assertValidSlot(slot?: { date?: string; startAt?: string; endAt?: string }): void {
+  if (!slot) return;
+  for (const k of ['startAt', 'endAt'] as const) {
+    const v = slot[k];
+    if (v !== undefined && v !== null && Number.isNaN(new Date(v).getTime())) {
+      throw new CommandError('invalid_slot', `${k} must be a full timestamp (got "${v}")`);
+    }
+  }
+  if (slot.date !== undefined && slot.date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(slot.date)) {
+    throw new CommandError('invalid_slot', `date must be YYYY-MM-DD (got "${slot.date}")`);
+  }
+}
+
 export async function rescheduleJob(ctx: CommandCtx, jobId: string, slot: { date: string; startAt?: string; endAt?: string }): Promise<JobRow> {
   requireRole(ctx, ['owner', 'dispatcher']);
-  if (!slot.date) throw new CommandError('invalid_slot', 'a reschedule needs a date');
+  if (!slot?.date) throw new CommandError('invalid_slot', 'a reschedule needs a date');
+  assertValidSlot(slot);
   const { rows } = await ctx.db.query<JobRow>(
     `update job set date = $3, start_at = $4, end_at = $5,
        -- a job that now has a slot IS scheduled; a dated 'unscheduled' job

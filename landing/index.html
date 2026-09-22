@@ -940,7 +940,7 @@ footer{background:var(--navy-deep); color:#94A0B8; padding:56px 0 30px; font-siz
       <p class="lede">Add your card to start, then cancel within 14 days if it's not for you — risk-free. Bring your own customer list or start from scratch.</p>
       <div class="hero-ctas">
         <button class="btn btn-primary" onclick="openSignup()">Get started →</button>
-        <a href="./field-os.html?login=1" class="btn btn-ghost" style="color:#fff; border-color:#3A4670;">Open the live app demo</a>
+        <a href="https://payrocket-app.vercel.app/sign-in" class="btn btn-ghost" style="color:#fff; border-color:#3A4670;">Open the live app demo</a>
       </div>
     </div>
   </section>
@@ -957,7 +957,7 @@ footer{background:var(--navy-deep); color:#94A0B8; padding:56px 0 30px; font-siz
             <h5>Product</h5>
             <a href="#features" onclick="return goto(event)">Features</a>
             <a href="#pricing" onclick="return goto(event)">Pricing</a>
-            <a href="./field-os.html?login=1">Live demo</a>
+            <a href="https://payrocket-app.vercel.app/sign-in">Live demo</a>
           </div>
           <div class="footer-col">
             <h5>Company</h5>
@@ -1101,7 +1101,7 @@ footer{background:var(--navy-deep); color:#94A0B8; padding:56px 0 30px; font-siz
         <li><span class="num">3</span> Invite your team so technicians can clock in from their phones</li>
         <li><span class="num">4</span> Explore the Cash Flow Forecast on your Home screen</li>
       </ul>
-      <a href="./field-os.html?login=1" class="btn btn-primary btn-block">Open Payrocket →</a>
+      <a href="https://payrocket-app.vercel.app/sign-in" class="btn btn-primary btn-block">Open Payrocket →</a>
       <button class="btn btn-ghost btn-block" style="margin-top:10px;" onclick="closeOverlay('overlay-wizard')">Back to homepage</button>
     </div>
   </div>
@@ -1180,7 +1180,7 @@ function openSignup(planId){
 function closeOverlay(id){ document.getElementById(id).hidden = true; }
 
 // "Log in" just opens the prototype app.
-function goLogin(){ window.location.href = './field-os.html?login=1'; }
+function goLogin(){ window.location.href = 'https://payrocket-app.vercel.app/sign-in'; }
 
 function submitSignup(){
   var name = document.getElementById('su-name').value.trim();

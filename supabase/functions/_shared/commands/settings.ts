@@ -51,7 +51,7 @@ export async function tightenTrust(ctx: CommandCtx, input: TightenTrustInput): P
     const { rows } = await ctx.db.query<TrustDialRow>(
       `update tenant set trust_overrides = trust_overrides || $2::jsonb
        where id = $1 returning trust_overrides`,
-      [ctx.tenantId, JSON.stringify(overrides)],
+      [ctx.tenantId, overrides],
     );
     await logActivity(
       ctx, 'settings_updated', 'tenant', ctx.tenantId,

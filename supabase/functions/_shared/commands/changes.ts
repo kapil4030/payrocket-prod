@@ -68,7 +68,7 @@ export async function proposeChange(ctx: CommandCtx, input: ProposeChangeInput):
   const items = [...job.items, { description, qty, unit_cents: input.unitCents, approval: 'pending' as const }];
   await ctx.db.query(
     `update job set line_items = $3, updated_at = now() where tenant_id = $1 and id = $2`,
-    [ctx.tenantId, input.jobId, JSON.stringify(items)],
+    [ctx.tenantId, input.jobId, items],
   );
   await logActivity(ctx, 'job_updated', 'job', input.jobId,
     `Change order proposed on "${job.title}": ${description} ($${((qty * input.unitCents) / 100).toFixed(2)}) — waiting on the customer's OK`);
@@ -90,7 +90,7 @@ export async function decideJobChange(ctx: CommandCtx, jobId: string, approved: 
   const items = job.items.map((i) => (i.approval === 'pending' ? { ...i, approval: approved ? ('approved' as const) : ('declined' as const) } : i));
   await ctx.db.query(
     `update job set line_items = $3, updated_at = now() where tenant_id = $1 and id = $2`,
-    [ctx.tenantId, jobId, JSON.stringify(items)],
+    [ctx.tenantId, jobId, items],
   );
   const amountCents = pending.reduce((s, i) => s + i.qty * i.unit_cents, 0);
   await logActivity(ctx, 'job_updated', 'job', jobId,

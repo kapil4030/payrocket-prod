@@ -39,7 +39,7 @@ async function writeLedger(ctx: CommandCtx, ev: LedgerEvent, idempotencyKey: str
   await ctx.db.query(
     `insert into ledger_event (id, tenant_id, kind, at, amount_cents, memo, refs, idempotency_key)
      values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [eventId, ctx.tenantId, ev.kind, ev.at, ev.amountCents, ev.memo, JSON.stringify(refs), idempotencyKey],
+    [eventId, ctx.tenantId, ev.kind, ev.at, ev.amountCents, ev.memo, refs, idempotencyKey],
   );
   let seq = 0;
   for (const p of ev.postings) {

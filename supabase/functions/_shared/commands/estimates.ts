@@ -49,7 +49,7 @@ export async function createEstimate(ctx: CommandCtx, input: CreateEstimateInput
     `insert into estimate (id, tenant_id, customer_id, title, trade, line_items, notes, total_cents, financing_shown)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
      returning ${RETURNING}`,
-    [id, ctx.tenantId, input.customerId, title, trade, JSON.stringify(items), input.notes?.trim() ?? '', totalCents, input.financingShown ?? true],
+    [id, ctx.tenantId, input.customerId, title, trade, items, input.notes?.trim() ?? '', totalCents, input.financingShown ?? true],
   );
   await logActivity(ctx, 'estimate_created', 'estimate', id, `Estimate drafted: ${title}`);
   return rows[0];
@@ -76,7 +76,7 @@ export async function updateEstimate(ctx: CommandCtx, estimateId: string, patch:
      where tenant_id = $1 and id = $2 and status in ('draft', 'changes_requested')
      returning ${RETURNING}`,
     [ctx.tenantId, estimateId, patch.title?.trim() ?? null,
-     items === null ? null : JSON.stringify(items.rows), items === null ? null : items.totalCents,
+     items === null ? null : items.rows, items === null ? null : items.totalCents,
      patch.notes?.trim() ?? null],
   );
   if (rows.length === 0) throw new CommandError('not_draft', 'only a draft or changes-requested estimate can be edited');
@@ -146,7 +146,7 @@ export async function approveEstimate(ctx: CommandCtx, estimateId: string): Prom
   await ctx.db.query(
     `insert into job (id, tenant_id, customer_id, estimate_id, title, trade, status, address, line_items)
      values ($1, $2, $3, $4, $5, $6, 'unscheduled', $7, $8)`,
-    [jobId, ctx.tenantId, est.customer_id, estimateId, est.title, est.trade, customer[0]?.address ?? '', JSON.stringify(est.line_items)],
+    [jobId, ctx.tenantId, est.customer_id, estimateId, est.title, est.trade, customer[0]?.address ?? '', est.line_items],
   );
   const { rows: updated } = await ctx.db.query<EstimateRow>(
     `update estimate set status = 'approved', decided_at = $3, job_id = $4

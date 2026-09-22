@@ -49,7 +49,7 @@ async function writeLedger(ctx: CommandCtx, ev: LedgerEvent, idempotencyKey: str
   await ctx.db.query(
     `insert into ledger_event (id, tenant_id, kind, at, amount_cents, memo, refs, idempotency_key)
      values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [eventId, ctx.tenantId, ev.kind, ev.at, ev.amountCents, ev.memo, JSON.stringify(refs), idempotencyKey],
+    [eventId, ctx.tenantId, ev.kind, ev.at, ev.amountCents, ev.memo, refs, idempotencyKey],
   );
   let seq = 0;
   for (const p of ev.postings) {
@@ -86,7 +86,7 @@ export async function createInvoiceFromJob(ctx: CommandCtx, jobId: string): Prom
     `insert into invoice (id, tenant_id, customer_id, job_id, estimate_id, title, line_items, amount_cents, status)
      values ($1, $2, $3, $4, $5, $6, $7, $8, 'draft')
      returning ${RETURNING}`,
-    [id, ctx.tenantId, job.customer_id, jobId, job.estimate_id, job.title, JSON.stringify(items), amountCents],
+    [id, ctx.tenantId, job.customer_id, jobId, job.estimate_id, job.title, items, amountCents],
   );
   await logActivity(ctx, 'invoice_created', 'invoice', id, `Invoice drafted for ${job.title}`);
   return rows[0];
@@ -107,7 +107,7 @@ export async function createInvoice(ctx: CommandCtx, input: { customerId: string
     `insert into invoice (id, tenant_id, customer_id, title, line_items, amount_cents, status)
      values ($1, $2, $3, $4, $5, $6, 'draft')
      returning ${RETURNING}`,
-    [id, ctx.tenantId, input.customerId, title, JSON.stringify(items), totalCents],
+    [id, ctx.tenantId, input.customerId, title, items, totalCents],
   );
   await logActivity(ctx, 'invoice_created', 'invoice', id, `Invoice drafted: ${title}`);
   return rows[0];

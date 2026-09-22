@@ -143,3 +143,22 @@ test('a tech not on the job cannot advance it; reschedule only moves open jobs',
   for (let i = 0; i < 3; i++) await inTx((q) => advanceJobStatus(ctx(q, { actorId: DANA, actorRole: 'technician' }), jobId));
   await rejectsCommand(inTx((q) => rescheduleJob(ctx(q), jobId, { date: '2026-09-09' })), 'not_movable');
 });
+
+test('the OWNER can be assigned to a job (solo shop — live-e2e finding Sep 22)', async () => {
+  const jobId = await newJob('Solo owner job');
+  const job = await inTx((q) => assignTechnician(ctx(q), jobId, OWNER, { date: '2026-09-03' }));
+  assert.equal(job.technician_id, OWNER);
+  assert.equal(job.status, 'scheduled');
+});
+
+test('an unparseable startAt is a 4xx invalid_slot, never a driver crash', async () => {
+  const jobId = await newJob('Bad slot job');
+  await rejectsCommand(
+    inTx((q) => rescheduleJob(ctx(q), jobId, { date: '2026-09-03', startAt: '13:00' })),
+    'invalid_slot',
+  );
+  await rejectsCommand(
+    inTx((q) => assignTechnician(ctx(q), jobId, OWNER, { startAt: 'not-a-time' })),
+    'invalid_slot',
+  );
+});

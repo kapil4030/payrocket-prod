@@ -66,7 +66,7 @@ export async function emitOutbox(ctx: CommandCtx, type: string, payload: Record<
   const id = newId();
   await ctx.db.query(
     `insert into domain_event_outbox (id, tenant_id, type, payload) values ($1, $2, $3, $4)`,
-    [id, ctx.tenantId, type, JSON.stringify(payload)],
+    [id, ctx.tenantId, type, payload],
   );
   return id;
 }

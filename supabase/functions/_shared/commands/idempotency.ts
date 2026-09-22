@@ -24,7 +24,7 @@ export async function claimIdempotencyKey(db: Q, tenantId: string, key: string, 
 export async function storeIdempotentResult(db: Q, tenantId: string, key: string, result: unknown): Promise<void> {
   await db.query(
     `update command_execution set result = $3 where tenant_id = $1 and key = $2`,
-    [tenantId, key, JSON.stringify(result ?? null)],
+    [tenantId, key, result ?? null],
   );
 }
 

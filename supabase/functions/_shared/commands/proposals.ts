@@ -145,7 +145,7 @@ export async function recordProposalFailure(
   await db.query(
     `insert into proposal (id, tenant_id, event, action, trust, rationale, status)
      values ($1, $2, $3, $4, 'human', $5, 'pending')`,
-    [newId(), tenantId, JSON.stringify(p.event), JSON.stringify(notice),
+    [newId(), tenantId, p.event, notice,
      'The action ran at auto trust and the partner side failed — a person decides whether and how to retry.'],
   );
 }

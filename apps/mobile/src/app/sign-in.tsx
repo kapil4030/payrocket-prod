@@ -102,7 +102,7 @@ export default function SignInScreen() {
             <TextInput
               value={biz.ownerName}
               onChangeText={(t) => setBiz((b) => ({ ...b, ownerName: t }))}
-              placeholder="Kapil Bansal"
+              placeholder="Jordan Ellison"
               placeholderTextColor={Colors.gray}
               style={styles.input}
               accessibilityLabel="Your name"
