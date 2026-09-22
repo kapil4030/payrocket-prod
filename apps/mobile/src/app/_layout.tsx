@@ -26,7 +26,8 @@ function AppFrame({ children }: { children: React.ReactNode }) {
     pathname === '/sign-in' ||
     pathname === '/forgot-password' ||
     pathname === '/reset-password' ||
-    pathname.startsWith('/s/');
+    pathname.startsWith('/s/') ||
+    pathname.startsWith('/p/');
   const showSidebar = hasSidebar && !isPublic && session.status === 'signed_in';
 
   return (

@@ -28,6 +28,7 @@ export default function CustomerDetailScreen() {
   const estimates = useSelect<EstimateRow & { created_at: string }>('estimate', `customer_id=eq.${id}&order=created_at.desc`);
   const invoices = useSelect<InvoiceRow>('invoice', `customer_id=eq.${id}&order=issued_on.desc.nullslast`);
   const cmd = useCommand();
+  const [portalUrl, setPortalUrl] = useState<string | null>(null);
   const router = useRouter();
   const session = useSession();
   const canQuote = session.actor?.role !== 'technician';
@@ -190,6 +191,20 @@ export default function CustomerDetailScreen() {
         </Card>
       )}
 
+      <SectionLabel>Customer portal</SectionLabel>
+      <Card>
+        <Text style={{ color: Colors.slate }}>
+          {c.name.split(' ')[0]}'s own page — every quote and invoice, one tap to approve or pay. Texted automatically when you added them; grab it again any time.
+        </Text>
+        <Button
+          label={cmd.busy ? 'Working…' : portalUrl ? 'Get a fresh portal link' : "Get the portal link"}
+          variant="secondary"
+          onPress={() => { void cmd.run('customer.portalLink', { customerId: c.id }).then((r) => { if (r) setPortalUrl(r.url ?? null); }); }}
+          disabled={cmd.busy}
+        />
+        {portalUrl ? <Text selectable style={styles.portalUrl}>{portalUrl}</Text> : null}
+      </Card>
+
       <SectionLabel>{`Quotes · ${estimates.rows.length}`}</SectionLabel>
       {estimates.rows.length === 0 ? (
         <Empty message="No quotes yet." />
@@ -246,6 +261,7 @@ export default function CustomerDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  portalUrl: { color: Colors.info, marginTop: Spacing.sm, fontSize: FontSizes.sm },
   describe: { minHeight: 56, textAlignVertical: 'top' },
   draftMsg: { fontSize: FontSizes.xs, color: Colors.slate, fontWeight: '700', marginBottom: Spacing.sm },
   screen: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },

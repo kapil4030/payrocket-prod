@@ -69,6 +69,23 @@ const estimateId = r.body?.result?.estimate?.id ?? r.body?.result?.id;
 r = await cmd('estimate.send', { estimateId });
 ok('estimate.send (mock SMS)', r.status === 200, JSON.stringify(r.body).slice(0, 160));
 
+// ---- 2b. the customer's PORTAL: minted from the customer screen's command,
+// renders in a real browser, and its row opens the quote's own /s page
+r = await cmd('customer.portalLink', { customerId });
+ok('customer.portalLink mints a /p url', r.status === 200 && /\/p\//.test(r.body?.result?.url ?? ''), JSON.stringify(r.body).slice(0, 140));
+if (r.body?.result?.code) {
+  const portalUrl = `${BASE}/p/${r.body.result.code}`;
+  const pv = await (await browser.newContext()).newPage();
+  await pv.goto(portalUrl, { waitUntil: 'networkidle' });
+  await pv.waitForTimeout(2500);
+  ok('portal greets the customer by name', await pv.getByText(/Hi Dana/).first().isVisible().catch(() => false));
+  ok('portal lists the sent quote', await pv.getByText(/Replace condenser fan motor/).first().isVisible().catch(() => false));
+  await pv.getByText(/Replace condenser fan motor/).first().click().catch(() => {});
+  await pv.waitForTimeout(2500);
+  ok('portal row opens the quote /s page', await pv.getByText(/^Approve —/).first().isVisible().catch(() => false));
+  await pv.close();
+}
+
 r = await cmd('share.link', { kind: 'estimate', id: estimateId });
 ok('share.link mints a customer link', r.status === 200 && !!r.body?.result?.code, JSON.stringify(r.body).slice(0, 120));
 const shareUrl = r.body?.result?.code ? `${BASE}/s/${r.body.result.code}` : '';

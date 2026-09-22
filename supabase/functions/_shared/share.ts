@@ -16,7 +16,11 @@ import { signJwt, verifyJwt } from './jwt.ts';
 
 export const SHARE_DAYS = 30;
 
-export type ShareKind = 'estimate' | 'invoice' | 'job_change';
+export type ShareKind = 'estimate' | 'invoice' | 'job_change' | 'portal';
+
+/** Portal links live much longer than document links — they ARE the
+ * customer's bookmark ('my stuff with this business'). */
+export const PORTAL_DAYS = 365;
 
 export interface ShareLink {
   code: string;
@@ -38,13 +42,13 @@ export async function createShareLink(
   id: string,
   nowMs = Date.now(),
 ): Promise<ShareLink> {
-  const table = kind === 'estimate' ? 'estimate' : kind === 'job_change' ? 'job' : 'invoice';
+  const table = kind === 'estimate' ? 'estimate' : kind === 'job_change' ? 'job' : kind === 'portal' ? 'customer' : 'invoice';
   const { rows } = await db.query<{ id: string }>(
     `select id from ${table} where tenant_id = $1 and id = $2`,
     [actor.tenantId, id],
   );
   if (rows.length === 0) throw new CommandError('not_found', `no such ${kind} in this company`);
-  const exp = Math.floor(nowMs / 1000) + SHARE_DAYS * 86400;
+  const exp = Math.floor(nowMs / 1000) + (kind === 'portal' ? PORTAL_DAYS : SHARE_DAYS) * 86400;
   const code = await signJwt({ sub: id, tid: actor.tenantId, kind: 'share', st: kind, exp }, secret);
   if (actor.actorId) {
     const ctx: CommandCtx = { db, tenantId: actor.tenantId, actorId: actor.actorId, actorRole: actor.actorRole, now: () => new Date(nowMs).toISOString() };
@@ -62,7 +66,7 @@ export async function verifyShare(secret: string, code: string, nowMs: number): 
   } catch {
     throw new CommandError('invalid_link', 'this link is not valid or has expired');
   }
-  if (claims.kind !== 'share' || typeof claims.tid !== 'string' || (claims.st !== 'estimate' && claims.st !== 'invoice' && claims.st !== 'job_change')) {
+  if (claims.kind !== 'share' || typeof claims.tid !== 'string' || (claims.st !== 'estimate' && claims.st !== 'invoice' && claims.st !== 'job_change' && claims.st !== 'portal')) {
     throw new CommandError('invalid_link', 'this link is not valid');
   }
   return { sub: claims.sub, tid: claims.tid, st: claims.st };
@@ -86,6 +90,7 @@ export interface ShareView {
 /** Load what the customer sees. Read-only; scoped by the token's tenant. */
 export async function loadShare(db: Q, secret: string, code: string, nowMs = Date.now()): Promise<ShareView> {
   const c = await verifyShare(secret, code, nowMs);
+  if (c.st === 'portal') throw new CommandError('invalid_link', 'this is a portal link — open it as one');
   if (c.st === 'estimate') {
     const { rows } = await db.query<{ title: string; status: string; total_cents: string | number; line_items: ShareView['lineItems']; customer_name: string; business_name: string }>(
       `select e.title, e.status, e.total_cents, e.line_items, c.name as customer_name, t.name as business_name
@@ -261,4 +266,78 @@ export function renderSharePage(v: ShareView, opts: { message?: string } = {}): 
   </div>
   <p class="fine" style="text-align:center;margin-top:14px">Powered by Payrocket</p>
 </div></body></html>`;
+}
+
+// ---------------------------------------------------------------- portal
+
+export interface PortalDoc {
+  kind: 'estimate' | 'invoice' | 'job_change';
+  id: string;
+  title: string;
+  status: string;
+  totalCents: number;
+  date: string | null;
+  /** A fresh signed code for THIS document — the row links to /s/<code>. */
+  code: string;
+}
+
+export interface PortalView {
+  businessName: string;
+  customerName: string;
+  docs: PortalDoc[];
+}
+
+/**
+ * The customer's persistent page: every quote and invoice this business has
+ * for them, newest first, each row carrying its own signed /s code. Pending
+ * added-work asks appear too, so nothing waiting on the customer hides. The
+ * portal code's sub is the CUSTOMER id; scoping is tenant+customer, so one
+ * customer of one business — never a directory of anyone else.
+ */
+export async function loadPortal(db: Q, secret: string, code: string, nowMs = Date.now()): Promise<PortalView> {
+  const c = await verifyShare(secret, code, nowMs);
+  if (c.st !== 'portal') throw new CommandError('invalid_link', 'not a portal link');
+
+  const { rows: head } = await db.query<{ customer_name: string; business_name: string }>(
+    `select c.name as customer_name, t.name as business_name
+     from customer c join tenant t on t.id = c.tenant_id
+     where c.tenant_id = $1 and c.id = $2`,
+    [c.tid, c.sub],
+  );
+  if (head.length === 0) throw new CommandError('not_found', 'this page no longer exists');
+
+  const { rows: ests } = await db.query<{ id: string; title: string; status: string; total_cents: string | number; created_at: string }>(
+    `select id, title, status::text as status, total_cents, created_at::text as created_at
+     from estimate where tenant_id = $1 and customer_id = $2 and status <> 'draft'
+     order by created_at desc limit 25`,
+    [c.tid, c.sub],
+  );
+  const { rows: invs } = await db.query<{ id: string; title: string; status: string; amount_cents: string | number; issued_on: string | null }>(
+    `select id, title, status::text as status, amount_cents, issued_on::text as issued_on
+     from invoice where tenant_id = $1 and customer_id = $2 and status <> 'draft'
+     order by created_at desc limit 25`,
+    [c.tid, c.sub],
+  );
+  const { rows: changes } = await db.query<{ id: string; title: string; line_items: { qty: number; unit_cents: number; approval?: string }[] }>(
+    `select id, title, line_items from job
+     where tenant_id = $1 and customer_id = $2
+       and exists (select 1 from jsonb_array_elements(line_items) li where li->>'approval' = 'pending')
+     order by created_at desc limit 10`,
+    [c.tid, c.sub],
+  );
+
+  const mint = (kind: ShareKind, id: string) => signJwt(
+    { sub: id, tid: c.tid, kind: 'share', st: kind, exp: Math.floor(nowMs / 1000) + SHARE_DAYS * 86400 },
+    secret,
+  );
+  const docs: PortalDoc[] = [];
+  for (const j of changes) {
+    const pending = (j.line_items ?? []).filter((li) => li.approval === 'pending');
+    docs.push({ kind: 'job_change', id: j.id, title: `Added work: ${j.title}`, status: 'needs your OK',
+      totalCents: pending.reduce((s, li) => s + li.qty * li.unit_cents, 0), date: null, code: await mint('job_change', j.id) });
+  }
+  for (const e of ests) docs.push({ kind: 'estimate', id: e.id, title: e.title, status: e.status, totalCents: Number(e.total_cents), date: e.created_at?.slice(0, 10) ?? null, code: await mint('estimate', e.id) });
+  for (const i of invs) docs.push({ kind: 'invoice', id: i.id, title: i.title, status: i.status, totalCents: Number(i.amount_cents), date: i.issued_on, code: await mint('invoice', i.id) });
+
+  return { businessName: head[0].business_name, customerName: head[0].customer_name, docs };
 }

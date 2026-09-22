@@ -5,7 +5,7 @@
 
 import type { CommandCtx } from './context.ts';
 import { CommandError } from './context.ts';
-import { createCustomer, updateCustomer } from './customers.ts';
+import { createCustomer, customerPortalLink, updateCustomer } from './customers.ts';
 import { archiveLead, convertLead, createLead } from './leads.ts';
 import { approveEstimate, createEstimate, declineEstimate, sendEstimate, updateEstimate } from './estimates.ts';
 import { advanceJobStatus, assignCrew, assignTechnician, clockIn, clockOut, createCrew, deactivateCrew, rescheduleJob, updateCrew, updateJobDetails } from './jobs.ts';
@@ -34,6 +34,7 @@ export const COMMANDS: Record<string, Handler> = {
 
   'customer.create': (ctx, i) => createCustomer(ctx, i),
   'customer.update': (ctx, i) => updateCustomer(ctx, i?.customerId, i?.patch ?? {}),
+  'customer.portalLink': (ctx, i) => customerPortalLink(ctx, i?.customerId),
 
   'lead.create': (ctx, i) => createLead(ctx, i),
   'lead.convert': (ctx, i) => convertLead(ctx, i?.leadId, i ?? {}),

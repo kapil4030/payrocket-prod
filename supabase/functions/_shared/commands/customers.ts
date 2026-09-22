@@ -5,6 +5,7 @@ import { newId } from '@field-os/types';
 
 import type { CommandCtx } from './context.ts';
 import { CommandError, logActivity, requireRole } from './context.ts';
+import { createShareLink } from '../share.ts';
 
 export interface CustomerRow {
   id: string;
@@ -38,7 +39,34 @@ export async function createCustomer(ctx: CommandCtx, input: CreateCustomerInput
     [id, ctx.tenantId, name, phone, input.email?.trim() || null, input.address?.trim() ?? '', input.propertyNotes?.trim() ?? ''],
   );
   await logActivity(ctx, 'customer_created', 'customer', id, `${name} added as a customer`);
+
+  // Welcome text with their PORTAL link — the persistent "my stuff with this
+  // business" page (/p/<code>), minted the moment the customer exists. Mock
+  // rail logs it; Twilio sends it for real. Best-effort: a messaging failure
+  // never fails the create.
+  if (ctx.rails) {
+    try {
+      const link = await createShareLink(ctx.db, ctx.rails.shareSecret,
+        { tenantId: ctx.tenantId, actorRole: ctx.actorRole, actorId: ctx.actorId }, 'portal', id);
+      const { rows: t } = await ctx.db.query<{ name: string }>(`select name from tenant where id = $1`, [ctx.tenantId]);
+      const url = `${ctx.rails.shareBaseUrl.replace(/\/s\/$/, '/p/')}${link.code}`;
+      await ctx.rails.sendSms(phone, `Hi ${name.split(' ')[0]} — ${t[0]?.name ?? 'your service pro'} here. Your customer page (quotes, invoices, approvals, one tap to pay): ${url}`);
+    } catch { /* best-effort: never fail the create over messaging */ }
+  }
   return rows[0];
+}
+
+/** The owner-side handle on a customer's portal: mint (or re-mint) the link
+ * to copy/share from the customer screen. */
+export async function customerPortalLink(ctx: CommandCtx, customerId: string): Promise<{ code: string; url: string | null; expiresAt: string }> {
+  requireRole(ctx, ['owner', 'dispatcher']);
+  const { rows } = await ctx.db.query(`select id from customer where tenant_id = $1 and id = $2`, [ctx.tenantId, customerId]);
+  if (rows.length === 0) throw new CommandError('not_found', 'no such customer in this tenant');
+  const secret = ctx.rails?.shareSecret ?? '';
+  if (!secret) throw new CommandError('rails_unavailable', 'link signing is not configured');
+  const link = await createShareLink(ctx.db, secret, { tenantId: ctx.tenantId, actorRole: ctx.actorRole, actorId: ctx.actorId }, 'portal', customerId);
+  const url = ctx.rails ? `${ctx.rails.shareBaseUrl.replace(/\/s\/$/, '/p/')}${link.code}` : null;
+  return { code: link.code, url, expiresAt: link.expiresAt };
 }
 
 export interface UpdateCustomerInput {

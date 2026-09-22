@@ -5,7 +5,7 @@
 import { sql } from '../_shared/db.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
-import { decideShare, loadShare, renderSharePage } from '../_shared/share.ts';
+import { decideShare, loadPortal, loadShare, renderSharePage, verifyShare } from '../_shared/share.ts';
 import { startSharePayment } from '../_shared/pay.ts';
 import { ownJwtSecret } from '../_shared/jwt.ts';
 
@@ -29,6 +29,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   try {
     if (req.method === 'GET') {
+      // Portal codes render the customer's persistent page (JSON for the
+      // app's /p screen); document codes keep the existing view.
+      const claims = await verifyShare(secret, code, Date.now()).catch(() => null);
+      if (claims?.st === 'portal') {
+        const portal = await sql.begin(async (tx) => loadPortal(asQ(tx), secret, code));
+        return asJson({ ok: true, portal });
+      }
       const view = await sql.begin(async (tx) => loadShare(asQ(tx), secret, code));
       // Supabase's shared domain forces text/plain + a sandbox CSP onto HTML
       // responses, so browsers can never render these pages from *.supabase.co
