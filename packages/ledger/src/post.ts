@@ -76,6 +76,27 @@ export function paymentReceived(
 }
 
 /**
+ * A collected payment goes back (0019). The original pair was
+ * invoice_issued (receivables +, revenue -) then payment_received
+ * (cash +, receivables -): net cash + / revenue -. A full refund reverses
+ * that NET — cash out, revenue given back — so the books read as if the
+ * sale ultimately didn't hold, while both original events stay on record.
+ */
+export function refundIssued(
+  at: string,
+  dollars: number,
+  method: PaymentMethod,
+  refs: LedgerRefs,
+  memo = 'Refund issued',
+): LedgerEvent {
+  const c = toCents(dollars);
+  return build('refund_issued', at, dollars, memo, [
+    { account: 'business:cash', deltaCents: -c },
+    { account: 'business:revenue', deltaCents: c },
+  ], refs, method);
+}
+
+/**
  * A technician cashes out earned pay. Instant-to-card credits their Payrocket
  * card (an internal move); standard/instant-to-bank sends it outside. An
  * instant-to-bank fee is deducted from the tech's gross by default.

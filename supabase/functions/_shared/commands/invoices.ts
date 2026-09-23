@@ -9,7 +9,7 @@
 // Amounts are recomputed from line items in cents — never trusted.
 
 import { newId } from '@field-os/types';
-import { invoiceIssued, invoiceVoided, paymentReceived } from '@field-os/ledger';
+import { invoiceIssued, invoiceVoided, paymentReceived, refundIssued } from '@field-os/ledger';
 import type { PaymentMethod } from '@field-os/ledger';
 import type { LedgerEvent } from '@field-os/ledger';
 
@@ -305,4 +305,54 @@ export async function recordPayment(
   await emitOutbox(ctx, 'invoice.paid', { invoiceId: input.invoiceId, paymentId, amountCents, method, customerId: inv.customer_id });
   await logActivity(ctx, 'payment_received', 'invoice', input.invoiceId, `Paid (${method}): ${inv.title}`);
   return { invoice: updated[0], payment: payment[0] };
+}
+
+/**
+ * Full refund of a PAID invoice (0019, owner-only). The money reversal is a
+ * balanced refund_issued event (cash out, revenue given back); the payment
+ * row flips to 'refunded' and the invoice to 'refunded', so it can never be
+ * collected or refunded again and revenue reads exclude it. Card money that
+ * REALLY moved through Stripe refuses until the vendor refund call exists
+ * (docs/16 flip) — a mock-settled card payment (rail_ref pi_mock_*) and
+ * check/cash book directly.
+ */
+export async function refundInvoice(ctx: CommandCtx, invoiceId: string): Promise<InvoiceRow> {
+  requireRole(ctx, ['owner']);
+  const { rows: found } = await ctx.db.query<InvoiceRow>(
+    `select ${RETURNING} from invoice where tenant_id = $1 and id = $2 for update`,
+    [ctx.tenantId, invoiceId],
+  );
+  if (found.length === 0) throw new CommandError('not_found', 'no such invoice in this tenant');
+  const inv = found[0];
+  if (inv.status !== 'paid') {
+    throw new CommandError('not_refundable', 'only a paid invoice can be refunded');
+  }
+  const { rows: pays } = await ctx.db.query<{ id: string; method: string; rail: string; rail_ref: string }>(
+    `select id, method::text as method, rail::text as rail, rail_ref from payment
+     where tenant_id = $1 and invoice_id = $2 and status = 'succeeded'
+     order by settled_at desc limit 1`,
+    [ctx.tenantId, invoiceId],
+  );
+  if (pays.length === 0) throw new CommandError('not_refundable', 'no settled payment on this invoice');
+  const pay = pays[0];
+  if (pay.rail === 'stripe' && !pay.rail_ref.startsWith('pi_mock_')) {
+    throw new CommandError('rails_unavailable',
+      'this was a real card payment — card refunds go through Stripe and arrive with the card rail flip; refund by check for now');
+  }
+
+  const amountCents = Number(inv.amount_cents);
+  const ev = refundIssued(ctx.now(), amountCents / 100, pay.method as PaymentMethod, {
+    invoiceId, jobId: inv.job_id ?? undefined, customerId: inv.customer_id, paymentId: pay.id,
+  }, `Refund issued (${pay.method}): ${inv.title}`);
+  const eventId = await writeLedger(ctx, ev, `refund_issued:${invoiceId}`);
+
+  await ctx.db.query(`update payment set status = 'refunded' where tenant_id = $1 and id = $2`, [ctx.tenantId, pay.id]);
+  const { rows: updated } = await ctx.db.query<InvoiceRow>(
+    `update invoice set status = 'refunded' where tenant_id = $1 and id = $2 returning ${RETURNING}`,
+    [ctx.tenantId, invoiceId],
+  );
+  await logActivity(ctx, 'payment_refunded', 'invoice', invoiceId,
+    `Refunded $${(amountCents / 100).toFixed(2)} (${pay.method}): ${inv.title} — ledger ${eventId}`);
+  await notifyTeam(ctx, 'payments', `Refund issued: $${(amountCents / 100).toFixed(2)} for "${inv.title}".`);
+  return updated[0];
 }

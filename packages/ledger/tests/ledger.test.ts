@@ -5,6 +5,7 @@ import {
   invoiceIssued,
   invoiceVoided,
   paymentReceived,
+  refundIssued,
   payout,
   payrollRun,
   billPaid,
@@ -250,4 +251,24 @@ test('rollupProfits: sums are exact; the margin is recomputed, never averaged', 
   assert.equal(r.profitCents, 55000 - 18000 - 8500);
   assert.equal(r.marginPct, Math.round((28500 / 55000) * 100)); // 52 — not avg of margins
   assert.equal(rollupProfits([]).marginPct, null);
+});
+
+test('refundIssued (0019): balanced reversal of the settled net — cash out, revenue back', () => {
+  const ev = refundIssued('2026-09-01T12:00:00Z', 500, 'check', { invoiceId: 'i1', paymentId: 'p1' });
+  assert.equal(ev.kind, 'refund_issued');
+  assert.equal(ev.amountCents, 50000);
+  assert.equal(ev.postings.reduce((s, p) => s + p.deltaCents, 0), 0, 'balanced');
+  assert.deepEqual(ev.postings, [
+    { account: 'business:cash', deltaCents: -50000 },
+    { account: 'business:revenue', deltaCents: 50000 },
+  ]);
+  // A payment then its refund nets the books to where they stood before the
+  // sale: cash delta zero, revenue delta zero.
+  const paid = paymentReceived('2026-09-01T10:00:00Z', 500, 'check', { invoiceId: 'i1' });
+  const issued = invoiceIssued('2026-09-01T09:00:00Z', 500, { invoiceId: 'i1' });
+  const all = [...issued.postings, ...paid.postings, ...ev.postings];
+  const by = (acct: string) => all.filter((p) => p.account === acct).reduce((s, p) => s + p.deltaCents, 0);
+  assert.equal(by('business:cash'), 0);
+  assert.equal(by('business:revenue'), 0);
+  assert.throws(() => refundIssued('2026-09-01T12:00:00Z', -1, 'check', {}));
 });

@@ -162,6 +162,7 @@ export interface CommandContracts {
   'invoice.createFromJob': { input: { jobId: string }; result: InvoiceRow };
   'invoice.create': { input: { customerId: string; title: string; lineItems: LineItemIn[] }; result: InvoiceRow };
   'invoice.send': { input: { invoiceId: string }; result: InvoiceRow };
+  'invoice.refund': { input: { invoiceId: string }; result: InvoiceRow };
   'invoice.void': { input: { invoiceId: string }; result: InvoiceRow };
   'payment.record': { input: { invoiceId: string; method: 'card' | 'ach' | 'check' | 'cash' }; result: RecordPaymentResult };
 }
@@ -186,7 +187,7 @@ export const COMMAND_NAMES = [
   'job.clockIn', 'job.clockOut', 'job.assignCrew', 'job.assignTechnician', 'job.advance', 'job.reschedule',
   'schedule.planWeek', 'schedule.applyPlan',
   'proposal.approve', 'proposal.dismiss',
-  'invoice.createFromJob', 'invoice.create', 'invoice.send', 'invoice.void', 'payment.record',
+  'invoice.createFromJob', 'invoice.create', 'invoice.send', 'invoice.refund', 'invoice.void', 'payment.record',
 ] as const satisfies readonly CommandName[];
 
 // If a contract row exists with no entry above, this line refuses to compile.

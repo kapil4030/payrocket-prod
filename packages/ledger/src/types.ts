@@ -37,6 +37,7 @@ export type LedgerEventKind =
   | 'invoice_issued'
   | 'invoice_voided'
   | 'payment_received'
+  | 'refund_issued'
   | 'payout' // technician cash-out (instant to card, or standard to bank)
   | 'payroll_run'
   | 'bill_paid'
