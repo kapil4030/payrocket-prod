@@ -28,6 +28,14 @@ export interface CommandCtx {
   /** Messaging rails (_shared/messaging.ts) — only the executor's send actions
    * use them; commands that don't message never touch this. Absent → sends refuse. */
   rails?: Messaging;
+  /** Vendor money calls, INJECTED by the transport (commands/index.ts builds
+   * them from env) so this layer stays pure and PGlite-testable. Absent →
+   * the command refuses honestly rather than pretending. */
+  vendor?: {
+    /** Refund a Stripe PaymentIntent in full. Called LAST in the command's
+     * transaction: a vendor failure throws and rolls the books back. */
+    stripeRefund?: (paymentIntentId: string, amountCents: number, metadata: Record<string, string>) => Promise<{ id: string }>;
+  };
 }
 
 /** A command refusal the caller can map to a 4xx — as opposed to a bug. */

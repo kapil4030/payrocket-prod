@@ -24,6 +24,7 @@ import { signupTenant } from '../_shared/commands/signup.ts';
 import { acceptInvite, createInvite } from '../_shared/invites.ts';
 import { createShareLink } from '../_shared/share.ts';
 import { messagingFromEnv } from '../_shared/messaging.ts';
+import { vendorFromEnv } from '../_shared/vendor.ts';
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') return preflight();
@@ -112,6 +113,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           actorRole: actor.actorRole,
           now: () => new Date().toISOString(),
           rails: messagingFromEnv((k) => Deno.env.get(k)),
+          vendor: vendorFromEnv((k) => Deno.env.get(k)),
         }, input);
         if (idemKey) await storeIdempotentResult(q, actor.tenantId, idemKey, r ?? null);
         return r;

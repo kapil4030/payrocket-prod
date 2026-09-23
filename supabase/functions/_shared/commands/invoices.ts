@@ -335,7 +335,8 @@ export async function refundInvoice(ctx: CommandCtx, invoiceId: string): Promise
   );
   if (pays.length === 0) throw new CommandError('not_refundable', 'no settled payment on this invoice');
   const pay = pays[0];
-  if (pay.rail === 'stripe' && !pay.rail_ref.startsWith('pi_mock_')) {
+  const realStripe = pay.rail === 'stripe' && !pay.rail_ref.startsWith('pi_mock_');
+  if (realStripe && !ctx.vendor?.stripeRefund) {
     throw new CommandError('rails_unavailable',
       'this was a real card payment — card refunds go through Stripe and arrive with the card rail flip; refund by check for now');
   }
@@ -354,5 +355,10 @@ export async function refundInvoice(ctx: CommandCtx, invoiceId: string): Promise
   await logActivity(ctx, 'payment_refunded', 'invoice', invoiceId,
     `Refunded $${(amountCents / 100).toFixed(2)} (${pay.method}): ${inv.title} — ledger ${eventId}`);
   await notifyTeam(ctx, 'payments', `Refund issued: $${(amountCents / 100).toFixed(2)} for "${inv.title}".`);
+  // Vendor money moves LAST (playbook: sends last): if Stripe refuses, the
+  // throw rolls the whole transaction back and the invoice stays paid.
+  if (realStripe && ctx.vendor?.stripeRefund) {
+    await ctx.vendor.stripeRefund(pay.rail_ref, amountCents, { tenant_id: ctx.tenantId, invoice_id: invoiceId, payment_id: pay.id });
+  }
   return updated[0];
 }

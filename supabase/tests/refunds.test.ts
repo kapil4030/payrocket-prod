@@ -99,3 +99,26 @@ test('guards: only owners; unpaid refuses; real Stripe money refuses until the v
   await assert.rejects(inTx((q) => refundInvoice(ctx(q), inv.id)),
     (e: Error) => (e as CommandError).code === 'rails_unavailable', 'real card money needs the Stripe refund API');
 });
+
+test('with the vendor call injected, real Stripe money refunds — and a vendor failure rolls everything back', async () => {
+  // Books from the previous test: inv (AC job) is 'paid' with a real intent.
+  const { rows: paidInv } = await db.query<{ id: string }>(
+    `select id from invoice where tenant_id = '${T}' and title = 'AC job'`);
+  const invId = (paidInv[0] as { id: string }).id;
+
+  // Vendor refuses → the WHOLE refund rolls back: invoice still paid.
+  const failing = { stripeRefund: async () => { throw new Error('stripe: card network says no'); } };
+  await assert.rejects(
+    inTx((q) => refundInvoice({ ...ctx(q), vendor: failing }, invId)),
+    /card network says no/,
+  );
+  const still = await db.query<{ status: string }>(`select status::text as status from invoice where tenant_id = '${T}' and id = '${invId}'`);
+  assert.equal((still.rows[0] as { status: string }).status, 'paid', 'vendor failure keeps the books untouched');
+
+  // Vendor succeeds → refund completes, and it was called LAST with the intent.
+  const calls: [string, number][] = [];
+  const working = { stripeRefund: async (pi: string, amt: number) => { calls.push([pi, amt]); return { id: 're_1' }; } };
+  const out = await inTx((q) => refundInvoice({ ...ctx(q), vendor: working }, invId));
+  assert.equal(out.status, 'refunded');
+  assert.deepEqual(calls, [['pi_3RealIntent', 30000]]);
+});
