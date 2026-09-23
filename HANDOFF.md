@@ -744,3 +744,27 @@ view renders, tampered code refused), forgot-password signed-out. Soft (tracked 
 ## 2026-09-23 (Opus) — takeover log (Kapil: "get the web apps fully functioning for every persona")
 - Correction to the P0 note above: the website feature IS on `main` (`04a862b`); the Mac tree was just 6 commits
   behind. The live `commands` function still lacks `site.update` → redeploying it from `main`.
+
+### 2026-09-23 (Opus) — OPEN REQUESTS FOR FABLE from docs/17 (live walkthrough) + runbook review
+Backend P0s, in fix order (web-UI halves are Opus's; each names the file):
+1. **Mock rail pays invoices.** With `FIELD_OS_RAILS=mock`, `/s` "Pay by card" marks the invoice PAID with no money
+   moving; any link-holder can do it. Refuse `decision:'pay'` in `share/index.ts` unless the rail is sandbox/live
+   (Opus hides the button when `pay.mode !== 'stripe'`). Same for "texted" activity rows: never claim a send on mock.
+2. **Double charge is possible:** every Pay tap creates a new PaymentIntent and `stripe-webhook` books a second
+   success on an already-paid invoice; the webhook also returns 200 on its own errors (Stripe never retries). Idempotency
+   key per invoice, refuse settle on `status='paid'`, 5xx on internal failure, and a refund path.
+3. **Visit summary leaks internals:** `loadVisit` (`_shared/share.ts`) returns crew notes (a gate code) and owner
+   expenses ("City permit fee") and unchecked checklist steps to the customer. Customer-safe fields only.
+4. **Deposit can't be paid where it's approved:** return the deposit invoice's share code from approve so `/s` can show
+   "Pay your $X deposit now" (Opus renders it).
+5. **Techs read all money + all threads via PostgREST:** `invoice`/ledger reads and the `message` table are
+   tenant-only RLS. Add role-aware policies (tech: own jobs' rows; message: own `tech_user_id` thread only).
+6. **One Twilio number for every shop** (`TWILIO_FROM_NUMBER`): replies land in whichever tenant claimed it; no STOP /
+   HELP / START handling in code (carrier requirement). Per-tenant numbers (or a shared number + routing by last
+   outbound), and opt-out bookkeeping before any real texting.
+7. "Draft the invoice" after the agent already drafted one → raw 500 `invoice.createFromJob` (return the existing draft).
+8. Checklist saves overwrite each other (whole-list writes; a quick 3rd add was lost) — patch semantics or version check.
+Also: **FIELD_OS_OPS_SECRET was rotated by Opus (Sep 23 01:21 UTC)** for the ops console's `/api` routes — the value is in
+the Mac `field-os-prod/.env.local` and Vercel `payrocket-ops` env. `spine-live.e2e.mjs` still defaults to
+`payrocket-app.vercel.app`; HANDOFF "Deploys" still calls `payrocket-prod` the marketing site (it's `payrocket-web`).
+**Deploy the app only from the latest origin/main** — the 05:44 UTC deploy shipped a bundle without Messages/Time off.
