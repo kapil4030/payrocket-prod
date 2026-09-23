@@ -227,6 +227,7 @@ export default function WebsiteScreen() {
                 value={!h.closed}
                 onValueChange={(open) => { setDayHours(day, { closed: !open }); void cmd.run('site.update', { businessHours: { ...hours, [day]: { ...h, closed: !open } } }); }}
                 trackColor={{ true: Colors.accent, false: Colors.line }}
+                accessibilityLabel={`Open on ${DAY_NAMES[day]}`}
               />
               <Text style={styles.hoursDay}>{DAY_NAMES[day]}</Text>
               {h.closed ? (
@@ -236,6 +237,7 @@ export default function WebsiteScreen() {
                   <TextInput
                     style={styles.hoursInput} value={h.open}
                     onChangeText={(v) => setDayHours(day, { open: v })}
+                    accessibilityLabel={`${DAY_NAMES[day]} opening time`}
                     onBlur={() => void cmd.run('site.update', { businessHours: hours })}
                     placeholderTextColor={Colors.gray}
                   />
@@ -243,6 +245,7 @@ export default function WebsiteScreen() {
                   <TextInput
                     style={styles.hoursInput} value={h.close}
                     onChangeText={(v) => setDayHours(day, { close: v })}
+                    accessibilityLabel={`${DAY_NAMES[day]} closing time`}
                     onBlur={() => void cmd.run('site.update', { businessHours: hours })}
                     placeholderTextColor={Colors.gray}
                   />

@@ -426,7 +426,7 @@ export default function JobDetailScreen() {
         )}
       </Card>
 
-      {canDispatch && (
+      {canDispatch && !['completed', 'invoiced', 'paid'].includes(job.status) && (
         <>
           <SectionLabel>Dispatch — pick a day & time</SectionLabel>
           <Card>
@@ -494,7 +494,7 @@ const styles = StyleSheet.create({
   costLabel: { fontSize: FontSizes.sm, color: Colors.slate },
   costAmt: { fontSize: FontSizes.sm, color: Colors.ink, fontVariant: ['tabular-nums'] },
   costTotal: { borderTopWidth: 1, borderTopColor: Colors.line, marginTop: 4, paddingTop: 9 },
-  costWarn: { fontSize: FontSizes.xs, color: '#B35A00', lineHeight: 16, marginTop: Spacing.sm },
+  costWarn: { fontSize: FontSizes.xs, color: Colors.warning, lineHeight: 16, marginTop: Spacing.sm },
   screen: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
   head: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, marginBottom: Spacing.sm },
   title: { fontSize: FontSizes.lg, fontWeight: '900', color: Colors.ink },

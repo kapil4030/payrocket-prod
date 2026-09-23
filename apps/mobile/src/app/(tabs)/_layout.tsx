@@ -21,6 +21,7 @@ export default function TabsLayout() {
     <Tabs
       tabBar={hasSidebar ? () => null : undefined}
       screenOptions={{
+        tabBarLabelStyle: { fontSize: 10 }, // 7 tabs on a 390px phone: "Customers" was truncated
         headerStyle: { backgroundColor: Colors.navy },
         headerTintColor: Colors.white,
         tabBarActiveTintColor: Colors.accent,

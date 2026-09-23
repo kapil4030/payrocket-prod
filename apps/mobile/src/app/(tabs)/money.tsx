@@ -169,7 +169,7 @@ export default function MoneyScreen() {
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={styles.title}>{inv.title}</Text>
-                      <Text style={styles.meta}>{inv.due_on ? `Due ${fmtDay(inv.due_on)}` : 'No due date yet'}</Text>
+                      <Text style={styles.meta}>{inv.status === 'paid' ? 'Paid' : inv.status === 'void' ? 'Cancelled' : inv.due_on ? `Due ${fmtDay(inv.due_on)}` : 'No due date yet'}</Text>
                     </View>
                     <Text style={styles.amount}>{fmtCents(inv.amount_cents)}</Text>
                     <Badge label={inv.status} tone={tone} />

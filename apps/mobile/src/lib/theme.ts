@@ -4,15 +4,15 @@ export const Colors = {
   navyLight: '#2A3B5C',
   paper: '#F6F3EC',
   line: '#D9D2C0',
-  accent: '#D9631E',
+  accent: '#C0541A', // was #D9631E (3.6:1 with white text) — AA needs 4.5:1; same orange as www
   accentLight: '#FDF0DC',
   white: '#FFFFFF',
   ink: '#222222',
   slate: '#5C6B7A',
-  gray: '#8A8F98',
+  gray: '#6A6F78', // was #8A8F98 (2.9:1 on paper)
   success: '#1A7A3E',
   successBg: '#E7F5EC',
-  warning: '#B35A00',
+  warning: '#9A4A00', // was #B35A00 (4.3:1 on warningBg)
   warningBg: '#FDF0DC',
   danger: '#B3261E',
   dangerBg: '#FBEAE9',

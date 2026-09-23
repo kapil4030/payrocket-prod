@@ -92,7 +92,7 @@ export default function WorkScreen() {
             {estimates.rows.map((e, i) => (
               <View key={e.id} style={[styles.listRow, i < estimates.rows.length - 1 && styles.rowBorder]}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.rowTitle} onPress={() => router.push(`/estimate/${e.id}`)}>{e.title}</Text>
+                  <Text style={styles.rowTitle} accessibilityRole="link" onPress={() => router.push(`/estimate/${e.id}`)}>{e.title}</Text>
                   <Text style={styles.meta}>{customerName(e.customer_id)} · {fmtCents(e.total_cents)} · {e.trade}</Text>
                 </View>
                 <Badge label={e.status} tone={EST_TONE[e.status]} />
@@ -129,7 +129,7 @@ export default function WorkScreen() {
             {invoices.rows.map((inv, i) => (
               <View key={inv.id} style={[styles.listRow, i < invoices.rows.length - 1 && styles.rowBorder]}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.rowTitle} onPress={() => router.push(`/invoice/${inv.id}`)}>{inv.title}</Text>
+                  <Text style={styles.rowTitle} accessibilityRole="link" onPress={() => router.push(`/invoice/${inv.id}`)}>{inv.title}</Text>
                   <Text style={styles.meta}>{customerName(inv.customer_id)} · {fmtCents(inv.amount_cents)}{inv.due_on ? ` · due ${fmtDay(inv.due_on)}` : ''}</Text>
                 </View>
                 <Badge label={inv.status} tone={INV_TONE[inv.status]} />

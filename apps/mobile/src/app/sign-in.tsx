@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { useSession, useSessionStore } from '@/lib/session-context';
@@ -76,6 +76,7 @@ export default function SignInScreen() {
               value={password}
               onChangeText={setPassword}
               secureTextEntry
+              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
               placeholder="••••••••"
               placeholderTextColor={Colors.gray}
               style={styles.input}
@@ -109,6 +110,7 @@ export default function SignInScreen() {
               placeholderTextColor={Colors.gray}
               style={styles.input}
               accessibilityLabel="Business name"
+              autoComplete="organization"
             />
             <Text style={styles.label}>Your name</Text>
             <TextInput
@@ -118,6 +120,7 @@ export default function SignInScreen() {
               placeholderTextColor={Colors.gray}
               style={styles.input}
               accessibilityLabel="Your name"
+              autoComplete="name"
             />
             <Text style={styles.label}>Phone</Text>
             <TextInput
@@ -128,6 +131,7 @@ export default function SignInScreen() {
               keyboardType="phone-pad"
               style={styles.input}
               accessibilityLabel="Phone"
+              autoComplete="tel"
             />
           </>
         )}
@@ -149,12 +153,12 @@ export default function SignInScreen() {
           </>
         )}
 
-        {session.error ? <Text style={styles.error}>{session.error}</Text> : null}
+        {session.error ? <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="assertive">{session.error}</Text> : null}
 
         {/* Signup/join are gated on fields the marketing handoff doesn't always
             supply (e.g. phone) -- without this, an incomplete form just left
             the button inert with zero feedback (reported live 2026-09-22). */}
-        {mode === 'signup' && !signupReady && (
+        {mode === 'signup' && !signupReady && (email || biz.businessName || biz.ownerName) && (
           <Text style={styles.hint}>
             {!biz.businessName.trim() ? 'Add a business name to continue.'
               : !biz.ownerName.trim() ? 'Add your name to continue.'
@@ -170,6 +174,14 @@ export default function SignInScreen() {
             {busy ? 'Working…' : mode === 'signup' ? 'Create my business' : mode === 'join' ? 'Join the team' : 'Sign in'}
           </Text>
         </Pressable>
+        {mode === 'signup' || mode === 'join' ? (
+          <Text style={styles.hint}>
+            By continuing you agree to the{' '}
+            <Text style={styles.legalLink} accessibilityRole="link" onPress={() => void Linking.openURL('https://www.payrocket.ai/terms')}>Terms</Text>
+            {' '}and{' '}
+            <Text style={styles.legalLink} accessibilityRole="link" onPress={() => void Linking.openURL('https://www.payrocket.ai/privacy')}>Privacy Policy</Text>.
+          </Text>
+        ) : null}
 
         {mode === 'signin' && (
           <>
@@ -189,7 +201,7 @@ export default function SignInScreen() {
             <Text style={styles.devLink}>Back to sign in</Text>
           </Pressable>
         )}
-        {mode === 'signin' && (
+        {mode === 'signin' && __DEV__ && (
           <Pressable onPress={() => setMode('dev')} accessibilityRole="button">
             <Text style={styles.devLink}>Developer: sign in with a token</Text>
           </Pressable>
@@ -210,6 +222,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10, fontSize: FontSizes.base, color: Colors.ink, backgroundColor: Colors.paper,
   },
   error: { marginTop: Spacing.md, color: Colors.danger, fontSize: FontSizes.sm },
+  legalLink: { color: Colors.info, textDecorationLine: 'underline' },
   hint: { marginTop: Spacing.sm, color: Colors.slate, fontSize: FontSizes.xs, textAlign: 'center' },
   button: {
     marginTop: Spacing.xl, backgroundColor: Colors.accent, borderRadius: Radius.md,

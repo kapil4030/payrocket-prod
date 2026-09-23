@@ -10,7 +10,7 @@ export function Card({ children, style }: { children: React.ReactNode; style?: S
 }
 
 export function SectionLabel({ children }: { children: React.ReactNode }) {
-  return <Text style={styles.sectionLabel}>{children}</Text>;
+  return <Text style={styles.sectionLabel} accessibilityRole="header">{children}</Text>;
 }
 
 export function Button({
@@ -33,6 +33,18 @@ export function Button({
   );
 }
 
+// Raw enum values ("sent", "changes_requested", "void") never reach a person as-is (docs/17 P2).
+const STATUS_WORDS: Record<string, string> = {
+  void: 'Cancelled', changes_requested: 'Changes requested', en_route: 'On the way', in_progress: 'In progress',
+  unscheduled: 'Not scheduled', draft: 'Draft', sent: 'Sent', paid: 'Paid', overdue: 'Overdue', approved: 'Approved',
+  declined: 'Declined', expired: 'Expired', scheduled: 'Scheduled', completed: 'Done', invoiced: 'Invoiced',
+  new: 'New', contacted: 'Contacted', quoted: 'Quoted', won: 'Won', lost: 'Lost', pending: 'Waiting',
+};
+export function statusLabel(label: string): string {
+  if (STATUS_WORDS[label]) return STATUS_WORDS[label];
+  return /^[a-z_]+$/.test(label) ? label.charAt(0).toUpperCase() + label.slice(1).replace(/_/g, ' ') : label;
+}
+
 export function Badge({ label, tone = 'info' }: { label: string; tone?: 'info' | 'success' | 'warning' | 'danger' }) {
   const map = {
     info: { bg: Colors.infoBg, fg: Colors.info },
@@ -42,7 +54,7 @@ export function Badge({ label, tone = 'info' }: { label: string; tone?: 'info' |
   }[tone];
   return (
     <View style={[styles.badge, { backgroundColor: map.bg }]}>
-      <Text style={[styles.badgeText, { color: map.fg }]}>{label}</Text>
+      <Text style={[styles.badgeText, { color: map.fg }]}>{statusLabel(label)}</Text>
     </View>
   );
 }
@@ -76,11 +88,11 @@ export function Empty({ message }: { message: string }) {
 const styles = StyleSheet.create({
   card: { backgroundColor: Colors.white, borderRadius: Radius.lg, padding: Spacing.lg, marginBottom: Spacing.md },
   sectionLabel: { fontSize: FontSizes.xs, fontWeight: '800', color: Colors.slate, letterSpacing: 0.6, textTransform: 'uppercase', marginBottom: Spacing.sm, marginTop: Spacing.md },
-  button: { borderRadius: Radius.md, paddingVertical: Spacing.sm + 2, paddingHorizontal: Spacing.lg, alignItems: 'center', marginTop: Spacing.xs },
+  button: { borderRadius: Radius.md, paddingVertical: Spacing.sm + 2, paddingHorizontal: Spacing.lg, alignItems: 'center', justifyContent: 'center', minHeight: 44, marginTop: Spacing.xs },
   ghost: { borderWidth: 1, borderColor: Colors.line },
   buttonText: { fontWeight: '800', fontSize: FontSizes.sm },
   badge: { borderRadius: Radius.pill, paddingHorizontal: 8, paddingVertical: 3, alignSelf: 'flex-start' },
-  badgeText: { fontSize: 11, fontWeight: '800' },
+  badgeText: { fontSize: 12, fontWeight: '800' },
   loading: { padding: Spacing.xl, alignItems: 'center', gap: Spacing.sm },
   loadingText: { color: Colors.slate, fontSize: FontSizes.sm },
   errorText: { color: Colors.danger, fontSize: FontSizes.sm, marginBottom: Spacing.xs },

@@ -86,9 +86,9 @@ export default function TeamScreen() {
           <View key={p.id} style={[styles.row, i < staff.rows.length - 1 && styles.rowBorder]}>
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{p.name}</Text>
-              <Text style={styles.meta}>{p.phone}{p.auth_user_id ? '' : ' · no login yet'}</Text>
+              <Text style={styles.meta}>{fmtPhone(p.phone)}{p.auth_user_id ? '' : ' · no login yet'}</Text>
               {session.actor?.role === 'owner' && p.role === 'technician' && rateFor !== p.id && (
-                <Text style={styles.rateLink} onPress={() => { setRateFor(p.id); setRateDraft(Number(p.hourly_rate_cents) > 0 ? (Number(p.hourly_rate_cents) / 100).toFixed(2) : ''); }}>
+                <Text style={styles.rateLink} accessibilityRole="link" onPress={() => { setRateFor(p.id); setRateDraft(Number(p.hourly_rate_cents) > 0 ? (Number(p.hourly_rate_cents) / 100).toFixed(2) : ''); }}>
                   {Number(p.hourly_rate_cents) > 0 ? `Costs $${(Number(p.hourly_rate_cents) / 100).toFixed(2)}/h · change` : 'Set hourly cost (for job profit)'}
                 </Text>
               )}
@@ -228,4 +228,10 @@ const styles = StyleSheet.create({
 function inviteLink(code: string): string {
   const origin = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : 'https://app.payrocket.ai';
   return `${origin}/sign-in?mode=join&code=${encodeURIComponent(code)}`;
+}
+
+/** "5125550133" / "+15125550133" → "(512) 555-0133"; anything else as typed. */
+function fmtPhone(raw: string): string {
+  const d = raw.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : raw;
 }

@@ -200,7 +200,7 @@ const styles = StyleSheet.create({
   screen: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
   head: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, marginBottom: Spacing.md },
   title: { fontSize: FontSizes.lg, fontWeight: '900', color: Colors.ink },
-  changesNote: { fontSize: FontSizes.xs, color: '#B35A00', lineHeight: 17, marginBottom: Spacing.sm },
+  changesNote: { fontSize: FontSizes.xs, color: Colors.warning, lineHeight: 17, marginBottom: Spacing.sm },
   meta: { fontSize: FontSizes.xs, color: Colors.slate, marginTop: 2 },
   itemRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: Spacing.xs },
   itemDesc: { flex: 1, fontSize: FontSizes.sm, color: Colors.ink },
