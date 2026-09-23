@@ -10,13 +10,26 @@ import React from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
-import { useCommand } from '@/lib/data';
+import { useCommand, useSelect } from '@/lib/data';
 import { notify } from '@/lib/notice';
 import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Spacing } from '@/lib/theme';
 import { Button, Card, ErrorNote, SectionLabel } from '@/lib/ui';
 
 const SPLITS = ['hours', 'equal', 'role'] as const;
+
+// Mirror of the server's role defaults (commands/notify.ts) so the toggles
+// read true before anyone has ever saved a preference.
+const NOTIFY_ROLE_DEFAULTS: Record<string, Record<'leads' | 'payments' | 'failures', boolean>> = {
+  owner: { leads: true, payments: true, failures: true },
+  dispatcher: { leads: true, payments: false, failures: false },
+  technician: { leads: false, payments: false, failures: false },
+};
+const NOTIFY_ROWS = [
+  { key: 'leads' as const, label: 'New leads', sub: 'a text the moment work comes in' },
+  { key: 'payments' as const, label: 'Payments', sub: 'a text when money lands' },
+  { key: 'failures' as const, label: 'Failed automations', sub: 'a text when the assistant hits a wall' },
+];
 
 export default function MoreScreen() {
   const session = useSession();
@@ -25,6 +38,15 @@ export default function MoreScreen() {
   const cmd = useCommand();
   const me = session.actor;
   const isStaff = me?.role === 'owner' || me?.role === 'dispatcher';
+  // My notification switches (0015): stored overrides beat role defaults.
+  const myRow = useSelect<{ id: string; notify_prefs: Partial<Record<'leads' | 'payments' | 'failures', boolean>> | null }>(
+    'app_user', `id=eq.${me?.actorId ?? 'none'}&select=id,notify_prefs`,
+  );
+  const notifyOn = (k: 'leads' | 'payments' | 'failures'): boolean => {
+    const explicit = myRow.rows[0]?.notify_prefs?.[k];
+    if (typeof explicit === 'boolean') return explicit;
+    return NOTIFY_ROLE_DEFAULTS[me?.role ?? 'technician']?.[k] ?? false;
+  };
 
   async function signOut() {
     await store.signOut();
@@ -131,6 +153,28 @@ export default function MoreScreen() {
         <Button label="View my hours" variant="secondary" onPress={() => router.push('/timesheets')} />
       </Card>
 
+      <SectionLabel>My notifications</SectionLabel>
+      <Card>
+        <Text style={styles.meta}>Which texts reach your phone once the shop's number is live.</Text>
+        {NOTIFY_ROWS.map((row) => (
+          <View key={row.key} style={styles.notifyRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.notifyLabel}>{row.label}</Text>
+              <Text style={styles.meta}>{row.sub}</Text>
+            </View>
+            <Button
+              label={notifyOn(row.key) ? 'On' : 'Off'}
+              variant={notifyOn(row.key) ? 'secondary' : 'ghost'}
+              onPress={() => {
+                void cmd.run('user.setNotifyPrefs', { prefs: { [row.key]: !notifyOn(row.key) } })
+                  .then((r) => { if (r) myRow.refresh(); });
+              }}
+              disabled={cmd.busy}
+            />
+          </View>
+        ))}
+      </Card>
+
       <SectionLabel>Account</SectionLabel>
       <Card>
         {me && <Text style={styles.meta}>{me.name} · {me.role} · {me.tenantName}</Text>}
@@ -146,4 +190,6 @@ const styles = StyleSheet.create({
   meta: { fontSize: FontSizes.xs, color: Colors.slate, marginTop: 1, marginBottom: Spacing.xs },
   subhead: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.ink },
   splitRow: { flexDirection: 'row', gap: Spacing.xs, marginTop: Spacing.xs },
+  notifyRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: Spacing.xs },
+  notifyLabel: { fontSize: FontSizes.base, fontWeight: '700', color: Colors.ink },
 });
