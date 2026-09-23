@@ -6,7 +6,7 @@
 // render the function's own HTML (text/plain + sandbox CSP — Opus, Sep 22).
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { SUPABASE_URL } from '@/lib/config';
 import { fmtCents } from '@/lib/money';
@@ -41,6 +41,29 @@ interface VisitView {
 
 const KIND_LABEL = { estimate: 'Quote', invoice: 'Invoice', job_change: 'Added work' } as const;
 
+// ---- Stripe.js (web only): loaded on demand the moment a REAL card payment
+// starts (rails=sandbox/live return a clientSecret; the mock rail never gets
+// here). Kept untyped on purpose — the SDK is injected at runtime.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+interface StripeUi { stripe: any; elements: any }
+async function loadStripeUi(publishableKey: string, clientSecret: string, mountId: string): Promise<StripeUi> {
+  const w = window as any;
+  if (!w.Stripe) {
+    await new Promise<void>((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://js.stripe.com/v3';
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error('Could not load the card form — check your connection and try again.'));
+      document.head.appendChild(s);
+    });
+  }
+  const stripe = w.Stripe(publishableKey);
+  const elements = stripe.elements({ clientSecret });
+  elements.create('payment').mount(`#${mountId}`);
+  return { stripe, elements };
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
 export default function CustomerSharePage() {
   const { code } = useLocalSearchParams<{ code: string }>();
   const router = useRouter();
@@ -51,6 +74,9 @@ export default function CustomerSharePage() {
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState('');
+  const [cardUi, setCardUi] = useState<StripeUi | null>(null);
+  const [cardOpen, setCardOpen] = useState(false);
+  const [cardErr, setCardErr] = useState<string | null>(null);
 
   const url = `${SUPABASE_URL}/functions/v1/share/${code ?? ''}`;
 
@@ -80,11 +106,45 @@ export default function CustomerSharePage() {
       });
       const body = await res.json().catch(() => null);
       if (!res.ok || !body?.view) throw new Error('That did not go through — try again.');
+      // Real rails (sandbox/live) return a clientSecret instead of settling:
+      // mount Stripe's card form and let the customer confirm right here.
+      if (decision === 'pay' && body.pay?.mode === 'stripe' && body.pay.clientSecret && Platform.OS === 'web') {
+        setCardOpen(true);
+        setCardErr(null);
+        setTimeout(() => {
+          void loadStripeUi(body.pay.publishableKey ?? '', body.pay.clientSecret, 'stripe-pay-el')
+            .then(setCardUi)
+            .catch((e2) => setCardErr(e2 instanceof Error ? e2.message : 'Could not load the card form.'));
+        }, 50); // the mount node renders on the next frame
+        setBusy(false);
+        return;
+      }
       setView(body.view as ShareView);
       setMessage(typeof body.message === 'string' ? body.message : null);
       setAsking(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'That did not go through — try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmCard() {
+    if (!cardUi || busy) return;
+    setBusy(true);
+    setCardErr(null);
+    try {
+      const { error: e2 } = await cardUi.stripe.confirmPayment({
+        elements: cardUi.elements,
+        confirmParams: { return_url: window.location.href },
+        redirect: 'if_required',
+      });
+      if (e2) { setCardErr(e2.message ?? 'The card was not accepted.'); return; }
+      // Confirmed. The webhook settles the books; give it a beat, then reload.
+      setCardOpen(false);
+      setCardUi(null);
+      setMessage('Paid — thank you! A receipt is on its way.');
+      setTimeout(() => { void load(); }, 2500);
     } finally {
       setBusy(false);
     }
@@ -195,10 +255,23 @@ export default function CustomerSharePage() {
 
       {view.kind === 'invoice' && (view.status === 'sent' || view.status === 'overdue') && !message && (
         <Card>
-          <Button label={busy ? 'One moment…' : `Pay ${fmtCents(view.totalCents)} by card`} onPress={() => void decide('pay')} disabled={busy} />
-          <Text style={styles.payNote}>
-            Or pay by check or cash with your technician — {view.businessName} records it either way.
-          </Text>
+          {!cardOpen ? (
+            <>
+              <Button label={busy ? 'One moment…' : `Pay ${fmtCents(view.totalCents)} by card`} onPress={() => void decide('pay')} disabled={busy} />
+              <Text style={styles.payNote}>
+                Or pay by check or cash with your technician — {view.businessName} records it either way.
+              </Text>
+            </>
+          ) : (
+            <>
+              {/* Stripe's Payment Element mounts into this real DOM node (web only). */}
+              {Platform.OS === 'web' ? React.createElement('div', { id: 'stripe-pay-el' }) : null}
+              {!cardUi && !cardErr ? <ActivityIndicator color={Colors.accent} style={{ marginVertical: Spacing.md }} /> : null}
+              {cardErr ? <Text style={[styles.payNote, { color: Colors.danger }]}>{cardErr}</Text> : null}
+              <Button label={busy ? 'Paying…' : `Pay ${fmtCents(view.totalCents)}`} onPress={() => void confirmCard()} disabled={busy || !cardUi} />
+              <Button label="Never mind" variant="ghost" onPress={() => { setCardOpen(false); setCardUi(null); }} disabled={busy} />
+            </>
+          )}
         </Card>
       )}
 
