@@ -29,6 +29,14 @@ export default function CustomerDetailScreen() {
   const invoices = useSelect<InvoiceRow>('invoice', `customer_id=eq.${id}&order=issued_on.desc.nullslast`);
   const cmd = useCommand();
   const [portalUrl, setPortalUrl] = useState<string | null>(null);
+  // Maintenance plans (0014): the repeat-revenue engine, per customer.
+  const plans = useSelect<{ id: string; name: string; cadence_months: number; visit_price_cents: string | number; status: string; next_visit_on: string }>(
+    'service_plan', `customer_id=eq.${id}&status=neq.cancelled&order=next_visit_on`,
+  );
+  const [planning, setPlanning] = useState(false);
+  const [planName, setPlanName] = useState('');
+  const [planMonths, setPlanMonths] = useState('6');
+  const [planPrice, setPlanPrice] = useState('');
   const router = useRouter();
   const session = useSession();
   const canQuote = session.actor?.role !== 'technician';
@@ -208,6 +216,53 @@ export default function CustomerDetailScreen() {
         />
         {portalUrl ? <Text selectable style={styles.portalUrl}>{portalUrl}</Text> : null}
       </Card>
+
+      {canQuote && (
+        <>
+          <SectionLabel>Maintenance plan</SectionLabel>
+          <Card>
+            {plans.rows.length === 0 && !planning ? (
+              <Text style={{ color: Colors.slate }}>
+                Put {c.name.split(' ')[0]} on a recurring plan — each visit's job appears on the board automatically and your assistant staffs it.
+              </Text>
+            ) : null}
+            {plans.rows.map((p) => (
+              <View key={p.id} style={styles.listRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.rowTitle}>{p.name}</Text>
+                  <Text style={styles.meta}>every {p.cadence_months} mo · {fmtCents(p.visit_price_cents)}/visit · next {String(p.next_visit_on).slice(0, 10)}</Text>
+                </View>
+                <Button label="End" variant="ghost" onPress={() => { void cmd.run('plan.cancel', { planId: p.id }).then(() => plans.refresh()); }} disabled={cmd.busy} />
+              </View>
+            ))}
+            {planning ? (
+              <>
+                <TextInput style={styles.input} value={planName} onChangeText={setPlanName} placeholder="Plan name (e.g. Seasonal tune-up)" placeholderTextColor={Colors.gray} accessibilityLabel="Plan name" />
+                <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
+                  <TextInput style={[styles.input, { flex: 1 }]} value={planMonths} onChangeText={setPlanMonths} keyboardType="number-pad" placeholder="Every N months" placeholderTextColor={Colors.gray} accessibilityLabel="Cadence in months" />
+                  <TextInput style={[styles.input, { flex: 1 }]} value={planPrice} onChangeText={setPlanPrice} keyboardType="decimal-pad" placeholder="$ per visit" placeholderTextColor={Colors.gray} accessibilityLabel="Price per visit" />
+                </View>
+                <Button
+                  label={cmd.busy ? 'Saving…' : 'Start the plan'}
+                  onPress={() => {
+                    const cents = parseCents(planPrice);
+                    const months = parseInt(planMonths, 10);
+                    if (!planName.trim() || cents === null || !Number.isInteger(months)) return;
+                    void cmd.run('plan.create', {
+                      customerId: c.id, name: planName.trim(), cadenceMonths: months,
+                      lineItems: [{ description: planName.trim(), qty: 1, unitCents: cents }],
+                    }).then((r) => { if (r) { setPlanning(false); setPlanName(''); setPlanPrice(''); plans.refresh(); notify('Plan started — the first visit lands on the board a week before it\'s due.'); } });
+                  }}
+                  disabled={cmd.busy || !planName.trim() || !planPrice.trim()}
+                />
+                <Button label="Never mind" variant="ghost" onPress={() => setPlanning(false)} />
+              </>
+            ) : (
+              <Button label="+ New plan" variant="secondary" onPress={() => setPlanning(true)} />
+            )}
+          </Card>
+        </>
+      )}
 
       <SectionLabel>{`Quotes · ${estimates.rows.length}`}</SectionLabel>
       {estimates.rows.length === 0 ? (
