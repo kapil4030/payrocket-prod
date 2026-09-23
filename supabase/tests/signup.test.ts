@@ -59,3 +59,14 @@ test('slug collisions get a numeric suffix; junk names are refused', async () =>
     (e: unknown) => e instanceof CommandError && e.code === 'invalid_signup',
   );
 });
+
+test('reserved names refuse (docs/18 #9): the brand, official-sounding words — but honest trade names pass', async () => {
+  let uidN = 40;
+  const claim = (name: string) => signupTenant(q, `00000000-0000-4000-8000-0000000000${uidN++}`, { businessName: name, ownerName: 'X', phone: '+15125550000' });
+  for (const name of ['Payrocket', 'Payrocket Support', 'PayRocket HVAC', 'Admin', 'Support', 'Verified', 'Billing']) {
+    await assert.rejects(claim(name), (e: unknown) => e instanceof CommandError && e.code === 'reserved_name', `"${name}" must refuse`);
+  }
+  // Real business names that merely CONTAIN a generic word are fine.
+  const ok = await claim('Support Plumbing Co');
+  assert.equal(ok.slug, 'support-plumbing-co');
+});
