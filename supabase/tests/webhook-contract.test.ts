@@ -163,3 +163,47 @@ test('webhook contract: even if the guard were bypassed, the DB refuses a duplic
   );
   await db.exec('rollback').catch(() => {});
 });
+
+test('webhook contract (docs/17 P0-2): a stray settle on an already-PAID invoice is stamped failed, never booked', async () => {
+  const { settleStripePayment } = await import('../functions/_shared/rail-events.ts');
+  // Fresh invoice, paid by CHECK at the counter first.
+  const inv2 = newId(); const pay2 = newId();
+  await db.exec(`
+    insert into invoice (id, tenant_id, customer_id, title, line_items, amount_cents, status, paid_via, paid_at)
+      values ('${inv2}', '${T}', '${CUST}', 'Paid twice?', '[]'::jsonb, 12000, 'paid', 'check', now());
+    insert into payment (id, tenant_id, invoice_id, customer_id, method, amount_cents, fee_cents, status, rail, rail_ref, verified)
+      values ('${pay2}', '${T}', '${inv2}', '${CUST}', 'card', 12000, 0, 'pending', 'stripe', 'pi_stray_1', true);
+  `);
+  const before = await count('ledger_event', `1=1`);
+  const out = await db.transaction(async (tx) =>
+    settleStripePayment({ query: (t: string, p?: unknown[]) => (tx as unknown as { query: (t: string, p?: unknown[]) => Promise<{ rows: never[] }> }).query(t, p) }, 'pi_stray_1', 12000, 350, 'evt_stray_1'));
+  assert.equal(out, null, 'stray settle refuses');
+  assert.equal(await count('ledger_event', `1=1`), before, 'no money booked');
+  assert.equal(await count('payment', `id = '${pay2}' and status = 'failed'`), 1, 'stray payment stamped failed');
+  assert.equal(await count('invoice', `id = '${inv2}' and paid_via = 'check'`), 1, 'the check payment stands');
+});
+
+test('webhook contract: a real settle flips the JOB to paid too, and the fee lands in expenses', async () => {
+  const { settleStripePayment } = await import('../functions/_shared/rail-events.ts');
+  const job3 = newId(); const inv3 = newId(); const pay3 = newId();
+  await db.exec(`
+    insert into job (id, tenant_id, customer_id, title, trade, status, date)
+      values ('${job3}', '${T}', '${CUST}', 'Fee job', 'HVAC', 'invoiced', '2026-09-01');
+    insert into invoice (id, tenant_id, customer_id, job_id, title, line_items, amount_cents, status)
+      values ('${inv3}', '${T}', '${CUST}', '${job3}', 'Fee job', '[]'::jsonb, 20000, 'sent');
+    insert into payment (id, tenant_id, invoice_id, customer_id, method, amount_cents, fee_cents, status, rail, rail_ref, verified)
+      values ('${pay3}', '${T}', '${inv3}', '${CUST}', 'card', 20000, 0, 'pending', 'stripe', 'pi_fee_1', true);
+  `);
+  const inTxQ = <R>(fn: (q: { query: (t: string, p?: unknown[]) => Promise<{ rows: never[] }> }) => Promise<R>) =>
+    db.transaction(async (tx) => fn(tx as unknown as { query: (t: string, p?: unknown[]) => Promise<{ rows: never[] }> }));
+  const out = await inTxQ((q) => settleStripePayment(q, 'pi_fee_1', 20000, 610, 'evt_fee_1'));
+  assert.equal(out?.amountCents, 20000);
+  assert.equal(await count('job', `id = '${job3}' and status = 'paid'`), 1, 'job flipped to paid (the webhook path used to skip this)');
+  const { rows: fee } = await db.query<{ v: string }>(
+    `select coalesce(sum(delta_cents), 0)::text as v from ledger_posting where account = 'business:expenses' and tenant_id = '${T}'
+       and event_id in (select id from ledger_event where idempotency_key = 'stripe:evt_fee_1')`);
+  assert.equal(Number(fee[0].v), 610, 'processor fee posted to expenses');
+  // Replay: same event id again is a no-op.
+  const again = await inTxQ((q) => settleStripePayment(q, 'pi_fee_1', 20000, 610, 'evt_fee_1'));
+  assert.equal(again, null);
+});
