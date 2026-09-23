@@ -26,7 +26,7 @@ test('money fields are cents, ids are ULIDs (shape check)', () => {
   };
   const prop: ProposalRow = {
     id: newId(), tenantId: inv.tenantId,
-    event: { type: 'invoice.paid', at: inv.createdAt, invoiceId: inv.id, customerId: inv.customerId, amount: 340, method: 'card', customerName: 'Jane Doe', phone: '+15550100', reviewLink: '' },
+    event: { type: 'invoice.paid', at: inv.createdAt, invoiceId: inv.id, customerId: inv.customerId, amount: 340, method: 'card', customerName: 'Jane Doe', phone: '+15550100', reviewLink: '', title: 'Water heater' },
     action: { kind: 'notify_owner', title: 'Paid', body: 'Invoice paid' },
     trust: 'auto', rationale: 'informational', status: 'executed', decidedBy: null, executedAt: inv.createdAt, createdAt: inv.createdAt,
   };

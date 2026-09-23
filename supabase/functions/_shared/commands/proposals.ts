@@ -37,6 +37,7 @@ export function entityOf(action: AgentAction): { type: string; id: string } {
       return { type: 'lead', id: action.leadId };
     case 'send_reminder':
     case 'send_review_ask':
+    case 'send_receipt':
       return { type: 'invoice', id: action.invoiceId };
     case 'send_share_link':
       return { type: action.shareKind, id: action.id };
@@ -83,6 +84,12 @@ export async function executeAction(ctx: CommandCtx, action: AgentAction): Promi
       if (!rails) throw new CommandError('unsupported_action', 'no messaging rails configured');
       await rails.sendSms(action.phone, action.text);
       return { summary: `Review ask texted to ${action.phone} (${rails.mode})` };
+    }
+    case 'send_receipt': {
+      const rails = ctx.rails;
+      if (!rails) throw new CommandError('unsupported_action', 'no messaging rails configured');
+      await rails.sendSms(action.phone, action.text);
+      return { summary: `Receipt texted to ${action.phone} (${rails.mode})` };
     }
     case 'send_share_link': {
       const rails = ctx.rails;

@@ -103,8 +103,8 @@ export async function toDomainEvent(db: Q, tenantId: string, row: OutboxRow): Pr
       // thank and where reviews go (business_settings.review_link, 0008).
       const invoiceId = str(p.invoice_id) ?? str(p.invoiceId);
       if (!invoiceId) return null;
-      const { rows } = await db.query<{ customer_id: string; amount_cents: string | number; method: string | null; customer_name: string; phone: string; review_link: string }>(
-        `select i.customer_id, i.amount_cents, i.paid_via::text as method, c.name as customer_name, c.phone,
+      const { rows } = await db.query<{ customer_id: string; amount_cents: string | number; method: string | null; customer_name: string; phone: string; review_link: string; title: string }>(
+        `select i.customer_id, i.amount_cents, i.paid_via::text as method, i.title, c.name as customer_name, c.phone,
                 coalesce((select review_link from business_settings b where b.tenant_id = i.tenant_id), '') as review_link
          from invoice i join customer c on c.tenant_id = i.tenant_id and c.id = i.customer_id
          where i.tenant_id = $1 and i.id = $2`,
@@ -117,6 +117,7 @@ export async function toDomainEvent(db: Q, tenantId: string, row: OutboxRow): Pr
         amount: (num(p.amount_cents) ?? Number(r.amount_cents)) / 100,
         method: r.method ?? 'card',
         customerName: r.customer_name, phone: r.phone || null, reviewLink: r.review_link,
+        title: r.title,
       };
     }
 

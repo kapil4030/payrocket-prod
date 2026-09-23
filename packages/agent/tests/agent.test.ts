@@ -196,3 +196,20 @@ test('a job_change share link with a phone on file texts the OK request', () => 
   assert.equal(p.action.kind, 'send_share_link');
   if (p.action.kind === 'send_share_link') assert.match(p.action.text, /quick OK needed.*added work \(\$80\.00\).*\{link\}/s);
 });
+
+test('paymentReceipt: every settle texts a receipt; no phone, no send', () => {
+  const paid = {
+    type: 'invoice.paid' as const, at: NOW, invoiceId: 'inv1', customerId: 'c1',
+    amount: 450, method: 'card', customerName: 'Dana Fox', phone: '+12125550001',
+    reviewLink: '', title: 'Furnace swap',
+  };
+  const props = decide(paid, { now: NOW });
+  const receipt = props.find((p) => p.action.kind === 'send_receipt');
+  assert.ok(receipt, 'receipt proposed');
+  assert.equal(receipt.trust, 'auto');
+  assert.match((receipt.action as { text: string }).text, /\$450\.00.*by card.*Furnace swap/s);
+  // No review link → no review ask, but the receipt still goes.
+  assert.ok(!props.some((p) => p.action.kind === 'send_review_ask'));
+  // No phone → nothing to send.
+  assert.equal(decide({ ...paid, phone: null }, { now: NOW }).filter((p) => p.action.kind === 'send_receipt').length, 0);
+});

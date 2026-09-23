@@ -218,6 +218,21 @@ export const estimateApproved: Policy = (e, ctx) => {
  * feeling is fresh. AUTO by default (routine, post-payment, and the review
  * link is one the owner chose to set); the dial can tighten it. Fires only
  * when a review link is configured and the customer has a phone. */
+/** Money landed → the customer gets their receipt by text, every time,
+ * whatever the rail (card, check, cash — the ledger already knows). Pure
+ * confirmation of a fact, so AUTO. */
+export const paymentReceipt: Policy = (e, ctx) => {
+  if (e.type !== 'invoice.paid') return null;
+  if (!e.phone) return null;
+  const first = e.customerName.split(' ')[0] || 'there';
+  const how = e.method === 'card' ? 'by card' : e.method === 'ach' ? 'by bank transfer' : `by ${e.method}`;
+  return propose(e, {
+    kind: 'send_receipt', invoiceId: e.invoiceId, phone: e.phone,
+    text: `Receipt: ${money(e.amount)} received ${how}${e.title ? ` for "${e.title}"` : ''}. Thanks, ${first} — you're all set.`,
+  }, 'auto',
+    'A receipt states a fact the ledger already recorded — zero judgment involved, always sent.', ctx);
+};
+
 export const reviewAsk: Policy = (e, ctx) => {
   if (e.type !== 'invoice.paid') return null;
   if (!e.reviewLink || !e.phone) return null;
@@ -290,6 +305,7 @@ export const DEFAULT_POLICIES: Policy[] = [invoiceOnCompletion, autoAssign, remi
   changesRequested,
   changeProposed,
   changeDecided,
+  paymentReceipt,
   reviewAsk,
   estimateApproved,
   shareLinkTexter,
