@@ -28,6 +28,8 @@ const INV_TONE: Record<InvoiceRow['status'], 'info' | 'success' | 'warning' | 'd
 };
 
 type Segment = 'estimates' | 'jobs' | 'invoices';
+// Customer-facing word is "Quote" everywhere (docs/17 P1); the data model keeps `estimate`.
+const SEG_LABEL: Record<Segment, string> = { estimates: 'Quotes', jobs: 'Jobs', invoices: 'Invoices' };
 
 function dayLabel(date: string | null, today: string): string {
   if (!date) return 'Needs a slot';
@@ -72,7 +74,7 @@ export default function WorkScreen() {
         {(['estimates', 'jobs', 'invoices'] as Segment[]).map((s) => (
           <View key={s} style={{ flex: 1 }}>
             <Button
-              label={`${s[0].toUpperCase()}${s.slice(1)}${segment === s ? ' ✓' : ''}`}
+              label={`${SEG_LABEL[s]}${segment === s ? ' ✓' : ''}`}
               variant={segment === s ? 'secondary' : 'ghost'}
               onPress={() => setSegment(s)}
             />
