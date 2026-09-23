@@ -72,6 +72,23 @@ PayRocket. Two tiers, in order of cost:
   deploy to `payrocket-ops` the same way.
 
 ## Done
+- 2026-09-23 (9) . **Launch-hardening batch (Fable, overnight):** live gate now 65/65 —
+  the e2e proves EVERY feature end to end against production (new section 9: messaging
+  round-trip through the real inbound-sms door, plan → detector births tomorrow's job →
+  time off blocks dispatch → unblocks, visit summary with receipts in a real browser,
+  deposit asked → paid at the /s link → final bill credits it to the cent, reports,
+  search, import dryRun, notify prefs). Running it needs FIELD_OS_CRON_SECRET in the env.
+  Shipped around it: customer.import (CSV, deduped, never texts), search.query,
+  maintenance plans (service_plan 0014; detector generates visits; agent auto-staffs via
+  the new job.created enrichment), staff notification routing (0015: owner/dispatcher
+  pings for leads + payments, user.setNotifyPrefs), settings.update inboundNumber (the
+  tenant claims its texting number — multi-tenant inbound routing finally reachable from
+  the app), GET /ops/tenants (console book-of-business), request-size caps + Stripe
+  rails/key mismatch guard, docs/16 vendor flip kits. INFRA FIX that mattered: edge
+  functions moved to the Supavisor TRANSACTION pooler (new secret FIELD_OS_DB_POOL_URL,
+  db.ts prefers it) after the burst e2e exhausted the free tier's direct connection
+  slots; also fixed a latent stripe-webhook ReferenceError (asQ/markPaymentFailed never
+  imported — first card decline would have 500'd).
 - 2026-09-23 (8) . **Backend "next 10" batch (Fable):** all four open requests + the money
   chain, live and gated (43/43 e2e, 219 tests green, migrations 0011–0013 applied hosted,
   all functions + app deployed):

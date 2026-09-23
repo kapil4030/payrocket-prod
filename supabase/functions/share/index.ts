@@ -64,6 +64,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
         // test-mode PaymentIntent that the webhook settles.
         const railsMode = Deno.env.get('FIELD_OS_RAILS') ?? 'mock';
         const sk = Deno.env.get('STRIPE_SECRET_KEY') ?? '';
+        // Config sanity (docs/11, CLAUDE.md): a rails/key mismatch must
+        // refuse loudly BEFORE any vendor call — never charge live cards
+        // from a sandbox config or vice versa.
+        if (railsMode === 'sandbox' && sk && !sk.startsWith('sk_test_')) {
+          throw new CommandError('rails_unavailable', 'config error: FIELD_OS_RAILS=sandbox requires an sk_test_ key');
+        }
+        if (railsMode === 'live' && sk && !sk.startsWith('sk_live_')) {
+          throw new CommandError('rails_unavailable', 'config error: FIELD_OS_RAILS=live requires an sk_live_ key');
+        }
         const { pay, view } = await sql.begin(async (tx) => {
           const q = asQ(tx);
           const pay = await startSharePayment(q, secret, code, {

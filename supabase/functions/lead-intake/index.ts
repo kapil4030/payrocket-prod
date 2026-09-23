@@ -14,6 +14,7 @@
 //     — the original single-tenant path, kept for the main marketing site
 //     (landing/), which has no per-tenant slug of its own.
 import { sql } from '../_shared/db.ts';
+import { messagingFromEnv } from '../_shared/messaging.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import type { Q } from '../_shared/commands/context.ts';
 import { CommandError } from '../_shared/commands/context.ts';

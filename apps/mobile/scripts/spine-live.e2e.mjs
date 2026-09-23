@@ -217,6 +217,104 @@ if (est2) {
   ok('QBO journal export', r.status === 200, JSON.stringify(r.body).slice(0, 100));
 }
 
+// ---- 9. the Sep-23 features, live: messaging, plans + time off, visit
+//          summary, deposits, reports, search, import, notify prefs.
+// Requires FIELD_OS_CRON_SECRET in the env to tick the detectors for plans.
+const CRON = process.env.FIELD_OS_CRON_SECRET ?? '';
+
+// two-way messaging: office → customer, customer replies via the REAL
+// inbound-sms door (mock rails = no Twilio signature), thread holds both.
+r = await cmd('message.send', { customerId, body: 'On our way!' });
+ok('message.send (office → customer)', r.status === 200, JSON.stringify(r.body).slice(0, 120));
+// claim a texting number for THIS tenant so the multi-tenant inbound door
+// routes the reply here (settings.update inboundNumber, 0005's index)
+const myNumber = `+1512${String(stamp).slice(-7)}`;
+r = await cmd('settings.update', { inboundNumber: myNumber });
+ok('settings.update claims the texting number', r.status === 200, JSON.stringify(r.body).slice(0, 120));
+const inb = await fetch(`${SUPA}/functions/v1/inbound-sms`, { method: 'POST', body: new URLSearchParams({ From: '+15125551001', Body: 'How much do I owe you?', To: myNumber }) });
+ok('customer reply lands through inbound-sms', inb.ok);
+await new Promise((s) => setTimeout(s, 1500));
+r = await cmd('message.list', { customerId });
+const mbodies = (r.body?.result ?? []).map((m) => m.body);
+ok('the thread holds both sides', mbodies.some((b) => /On our way/.test(b)) && mbodies.some((b) => /owe/.test(b)), JSON.stringify(mbodies).slice(0, 140));
+
+// maintenance plan → the detector births tomorrow's job → time off blocks
+// assigning into it → clearing the block un-blocks.
+const tomorrow = new Date(Date.now() + 86400e3).toISOString().slice(0, 10);
+r = await cmd('plan.create', { customerId, name: 'Seasonal tune-up', trade: 'HVAC', cadenceMonths: 6, lineItems: [{ description: 'Tune-up', qty: 1, unitCents: 12900 }], firstVisitOn: tomorrow });
+ok('plan.create', r.status === 200, JSON.stringify(r.body).slice(0, 140));
+const tick = await fetch(`${SUPA}/functions/v1/detectors`, { method: 'POST', headers: { 'x-cron-secret': CRON } });
+ok('detector tick accepted (needs FIELD_OS_CRON_SECRET in env)', tick.ok, String(tick.status));
+let planJob = null;
+for (let i = 0; i < 6 && !planJob; i++) {
+  const js = await rest(`job?select=id,title,status&order=created_at.desc&limit=10`);
+  planJob = Array.isArray(js) ? js.find((j) => /maintenance visit/i.test(j.title)) : null;
+  if (!planJob) await new Promise((s) => setTimeout(s, 2000));
+}
+ok('the plan birthed tomorrow\'s job', !!planJob);
+r = await cmd('timeOff.add', { startDate: tomorrow, reason: 'PTO' });
+const offId = r.body?.result?.id;
+ok('timeOff.add', r.status === 200 && !!offId, JSON.stringify(r.body).slice(0, 120));
+r = await cmd('job.assignTechnician', { jobId: planJob?.id, technicianId: actorId });
+ok('dispatch refuses to book into time off', r.status !== 200 && /time_off/.test(JSON.stringify(r.body)), JSON.stringify(r.body).slice(0, 140));
+await cmd('timeOff.remove', { timeOffId: offId });
+r = await cmd('job.assignTechnician', { jobId: planJob?.id, technicianId: actorId });
+ok('cleared time off un-blocks the same assignment', r.status === 200, JSON.stringify(r.body).slice(0, 120));
+
+// visit summary: job 2 finished with a change order + expense — its visit
+// link tells the customer that whole story and links the bill.
+const j2rows = await rest(`job?select=id,title&order=created_at.desc&limit=10`);
+const job2row = Array.isArray(j2rows) ? j2rows.find((j) => /water heater/i.test(j.title)) : null;
+r = await cmd('share.link', { kind: 'visit', id: job2row?.id });
+ok('share.link mints a visit code', r.status === 200 && !!r.body?.result?.code, JSON.stringify(r.body).slice(0, 120));
+if (r.body?.result?.code) {
+  const vres = await fetch(`${SUPA}/functions/v1/share/${r.body.result.code}`, { headers: { accept: 'application/json' } });
+  const vbody = await vres.json().catch(() => null);
+  ok('visit JSON carries the receipts', !!vbody?.visit && (vbody.visit.expenses ?? []).some((e) => /Expansion tank/.test(e.memo)), JSON.stringify(vbody?.visit ?? {}).slice(0, 160));
+  const vp = await (await browser.newContext()).newPage();
+  await vp.goto(`${BASE}/s/${r.body.result.code}`, { waitUntil: 'networkidle' });
+  await vp.waitForTimeout(2500);
+  ok('visit summary renders for the customer', await vp.getByText(/Visit summary/i).first().isVisible().catch(() => false));
+  await vp.close();
+}
+
+// deposits: ask at the quote, invoice born SENT at the yes, customer pays
+// it, and the final bill credits it to the cent.
+r = await cmd('estimate.create', { customerId, title: 'Mini-split install', trade: 'HVAC', lineItems: [{ description: 'Mini-split', qty: 1, unitCents: 100000 }], depositCents: 30000 });
+const est3 = r.body?.result?.id;
+ok('quote with a deposit ask', r.status === 200 && !!est3, JSON.stringify(r.body).slice(0, 120));
+await cmd('estimate.send', { estimateId: est3 });
+r = await cmd('estimate.approve', { estimateId: est3 });
+const depInvId = r.body?.result?.depositInvoiceId;
+const job3 = r.body?.result?.jobId;
+ok('approval births the deposit invoice', r.status === 200 && !!depInvId, JSON.stringify(r.body).slice(0, 140));
+r = await cmd('share.link', { kind: 'invoice', id: depInvId });
+if (r.body?.result?.code) {
+  const payRes = await fetch(`${SUPA}/functions/v1/share/${r.body.result.code}`, {
+    method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' },
+    body: JSON.stringify({ decision: 'pay' }),
+  });
+  const payBody = await payRes.json().catch(() => null);
+  ok('customer pays the deposit (mock rail settles)', payRes.ok && payBody?.pay?.mode === 'mock_settled', JSON.stringify(payBody).slice(0, 120));
+}
+await cmd('job.reschedule', { jobId: job3, slot: { date: new Date().toISOString().slice(0, 10) } });
+await cmd('job.assignTechnician', { jobId: job3, technicianId: actorId });
+await cmd('job.advance', { jobId: job3 }); await cmd('job.advance', { jobId: job3 }); await cmd('job.advance', { jobId: job3 });
+r = await cmd('invoice.createFromJob', { jobId: job3 });
+ok('final bill credits the paid deposit ($1000 − $300)', r.status === 200 && Number(r.body?.result?.amount_cents) === 70000, JSON.stringify(r.body).slice(0, 160));
+
+// the rest of the batch, one live proof each
+r = await cmd('report.techPerformance', {});
+ok('report.techPerformance', r.status === 200 && Array.isArray(r.body?.result?.rows), JSON.stringify(r.body).slice(0, 120));
+r = await cmd('report.crewUtilization', {});
+ok('report.crewUtilization', r.status === 200, JSON.stringify(r.body).slice(0, 100));
+r = await cmd('search.query', { q: 'water heater' });
+ok('search finds the quote and the job', r.status === 200 && (r.body?.result?.hits ?? []).some((h) => h.type === 'job') && (r.body?.result?.hits ?? []).some((h) => h.type === 'estimate'), JSON.stringify(r.body?.result?.hits ?? []).slice(0, 160));
+r = await cmd('customer.import', { csv: 'Name,Phone\nImported One,+15125559901\nImported Two,+15125559902', dryRun: true });
+ok('customer.import dryRun previews 2', r.status === 200 && r.body?.result?.imported === 2, JSON.stringify(r.body).slice(0, 120));
+r = await cmd('user.setNotifyPrefs', { prefs: { payments: true } });
+ok('user.setNotifyPrefs', r.status === 200, JSON.stringify(r.body).slice(0, 100));
+
 await browser.close();
 console.log(`\n${pass} passed, ${fail} failed  (tenant: ${EMAIL})`);
 process.exit(fail ? 1 : 0);

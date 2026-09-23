@@ -48,6 +48,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
   let input: unknown = {};
   try {
     const text = await req.text();
+    // Abuse guard (docs/11): the biggest legitimate body is a CSV import
+    // (customer.import caps at 1MB itself) — anything past 2MB is not a
+    // client of ours.
+    if (text.length > 2_000_000) return json({ error: 'request too large' }, 413);
     input = text ? JSON.parse(text) : {};
   } catch {
     return json({ error: 'invalid JSON body' }, 422);

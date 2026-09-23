@@ -8,7 +8,7 @@
 import { sql } from '../_shared/db.ts';
 import { json } from '../_shared/http.ts';
 import { asQ } from '../_shared/q-adapter.ts';
-import { computeOpsSnapshot, computePlatformMetrics } from '../_shared/ops.ts';
+import { computeOpsSnapshot, computePlatformMetrics, computeTenantRows } from '../_shared/ops.ts';
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== 'GET') return json({ error: 'GET only' }, 405);
@@ -20,6 +20,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (leaf === 'metrics') {
     const metrics = await sql.begin(async (tx) => computePlatformMetrics(asQ(tx), new Date().toISOString()));
     return json(metrics, 200);
+  }
+  if (leaf === 'tenants') {
+    const tenants = await sql.begin(async (tx) => computeTenantRows(asQ(tx)));
+    return json({ tenants }, 200);
   }
   const snapshot = await sql.begin(async (tx) => computeOpsSnapshot(asQ(tx), new Date().toISOString()));
   return json(snapshot, snapshot.status === 'ok' ? 200 : 503);

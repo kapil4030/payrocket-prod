@@ -11,6 +11,7 @@ export interface SettingsRow {
   commission_split: 'hours' | 'equal' | 'role';
   any_member_can_close: boolean;
   review_link?: string;
+  inbound_number?: string;
 }
 
 export interface UpdateSettingsInput {
@@ -18,6 +19,8 @@ export interface UpdateSettingsInput {
   anyMemberCanClose?: boolean;
   /** where happy customers leave a review (Google/Yelp URL); '' disables the paid-invoice review ask */
   reviewLink?: string;
+  /** the shop's texting number (Twilio) — inbound SMS/voice on it route to this tenant (0005); '' releases it */
+  inboundNumber?: string;
 }
 
 export type TrustLevelName = 'auto' | 'draft' | 'human';
@@ -69,8 +72,11 @@ export async function tightenTrust(ctx: CommandCtx, input: TightenTrustInput): P
 
 export async function updateSettings(ctx: CommandCtx, patch: UpdateSettingsInput): Promise<SettingsRow> {
   requireRole(ctx, ['owner']);
-  if (patch.commissionSplit === undefined && patch.anyMemberCanClose === undefined && patch.reviewLink === undefined) {
+  if (patch.commissionSplit === undefined && patch.anyMemberCanClose === undefined && patch.reviewLink === undefined && patch.inboundNumber === undefined) {
     throw new CommandError('empty_patch', 'nothing to change');
+  }
+  if (patch.inboundNumber !== undefined && patch.inboundNumber.trim() !== '' && patch.inboundNumber.replace(/\D/g, '').length < 10) {
+    throw new CommandError('invalid_settings', 'inboundNumber needs at least 10 digits (or blank to release it)');
   }
   if (patch.commissionSplit !== undefined && !['hours', 'equal', 'role'].includes(patch.commissionSplit)) {
     throw new CommandError('invalid_settings', 'commissionSplit must be hours, equal, or role');
@@ -78,17 +84,29 @@ export async function updateSettings(ctx: CommandCtx, patch: UpdateSettingsInput
   if (patch.reviewLink !== undefined && patch.reviewLink.trim() !== '' && !/^https?:\/\//.test(patch.reviewLink.trim())) {
     throw new CommandError('invalid_settings', 'reviewLink must be an http(s) URL (or blank to turn review asks off)');
   }
-  const { rows } = await ctx.db.query<SettingsRow>(
-    `insert into business_settings (tenant_id, commission_split, any_member_can_close, review_link, updated_at)
-     values ($1, coalesce($2, 'hours'::commission_split), coalesce($3, false), coalesce($5, ''), $4)
-     on conflict (tenant_id) do update set
-       commission_split     = coalesce($2, business_settings.commission_split),
-       any_member_can_close = coalesce($3, business_settings.any_member_can_close),
-       review_link          = coalesce($5, business_settings.review_link),
-       updated_at           = $4
-     returning tenant_id, commission_split, any_member_can_close, review_link`,
-    [ctx.tenantId, patch.commissionSplit ?? null, patch.anyMemberCanClose ?? null, ctx.now(), patch.reviewLink === undefined ? null : patch.reviewLink.trim()],
-  );
+  let rows: SettingsRow[];
+  try {
+    ({ rows } = await ctx.db.query<SettingsRow>(
+      `insert into business_settings (tenant_id, commission_split, any_member_can_close, review_link, inbound_number, updated_at)
+       values ($1, coalesce($2, 'hours'::commission_split), coalesce($3, false), coalesce($5, ''), coalesce($6, ''), $4)
+       on conflict (tenant_id) do update set
+         commission_split     = coalesce($2, business_settings.commission_split),
+         any_member_can_close = coalesce($3, business_settings.any_member_can_close),
+         review_link          = coalesce($5, business_settings.review_link),
+         inbound_number       = coalesce($6, business_settings.inbound_number),
+         updated_at           = $4
+       returning tenant_id, commission_split, any_member_can_close, review_link, inbound_number`,
+      [ctx.tenantId, patch.commissionSplit ?? null, patch.anyMemberCanClose ?? null, ctx.now(),
+       patch.reviewLink === undefined ? null : patch.reviewLink.trim(),
+       patch.inboundNumber === undefined ? null : patch.inboundNumber.trim()],
+    ));
+  } catch (e) {
+    // 0005's unique index: one tenant per number.
+    if (e instanceof Error && /business_settings_inbound_number_key/.test(e.message)) {
+      throw new CommandError('number_taken', 'that texting number already belongs to another business');
+    }
+    throw e;
+  }
   const s = rows[0];
   await logActivity(
     ctx, 'settings_updated', 'business_settings', ctx.tenantId,

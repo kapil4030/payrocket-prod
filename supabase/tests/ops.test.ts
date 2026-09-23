@@ -81,3 +81,12 @@ test('platform metrics: cross-tenant counts an operator can chart', async () => 
   assert.equal(typeof m.money.outstandingCents, 'number');
   assert.ok(m.agent.pending >= 0);
 });
+
+test('tenant rows: the console book-of-business table', async () => {
+  const { computeTenantRows } = await import('../functions/_shared/ops.ts');
+  const rows = await computeTenantRows({ query: (t: string, p?: unknown[]) => db.query(t, p) } as unknown as Q);
+  const acme = rows.find((r) => r.slug === 'acme');
+  assert.ok(acme, 'seeded tenant listed');
+  assert.equal(typeof acme!.gpvCents, 'number');
+  assert.equal(typeof acme!.openJobs, 'number');
+});

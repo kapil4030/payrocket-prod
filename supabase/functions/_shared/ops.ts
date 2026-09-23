@@ -161,3 +161,41 @@ export async function computePlatformMetrics(db: Q, nowIso: string): Promise<Pla
     },
   };
 }
+
+/** One row per tenant for the console's book-of-business table. */
+export interface TenantRow {
+  id: string;
+  name: string;
+  slug: string;
+  createdAt: string;
+  users: number;
+  customers: number;
+  openJobs: number;
+  gpvCents: number;
+  outstandingCents: number;
+  lastActivityAt: string | null;
+}
+
+export async function computeTenantRows(db: Q, limit = 200): Promise<TenantRow[]> {
+  const { rows } = await db.query<{
+    id: string; name: string; slug: string; created_at: string;
+    users: number; customers: number; open_jobs: number;
+    gpv: string | number; outstanding: string | number; last_activity: string | null;
+  }>(
+    `select t.id, t.name, t.slug, t.created_at::text as created_at,
+            (select count(*)::int from app_user u where u.tenant_id = t.id and u.role <> 'customer') as users,
+            (select count(*)::int from customer c where c.tenant_id = t.id) as customers,
+            (select count(*)::int from job j where j.tenant_id = t.id and j.status in ('unscheduled', 'scheduled', 'en_route', 'in_progress')) as open_jobs,
+            (select coalesce(sum(e.amount_cents), 0) from ledger_event e where e.tenant_id = t.id and e.kind = 'payment_received') as gpv,
+            (select coalesce(sum(p.delta_cents), 0) from ledger_posting p where p.tenant_id = t.id and p.account = 'business:receivables') as outstanding,
+            (select max(a.created_at)::text from activity_log a where a.tenant_id = t.id) as last_activity
+     from tenant t order by t.created_at desc limit $1`,
+    [limit],
+  );
+  return rows.map((r) => ({
+    id: r.id, name: r.name, slug: r.slug, createdAt: r.created_at,
+    users: r.users, customers: r.customers, openJobs: r.open_jobs,
+    gpvCents: Number(r.gpv), outstandingCents: Number(r.outstanding),
+    lastActivityAt: r.last_activity,
+  }));
+}

@@ -4,17 +4,23 @@
 // browser/authenticated path.
 import postgres from 'postgres';
 
+// Prefer the TRANSACTION-MODE pooler (Supavisor :6543) when provisioned:
+// under a burst, each isolate holding direct backend connections exhausted
+// the free tier's slot budget ("remaining connection slots are reserved…",
+// live e2e, Sep 23). Transaction pooling multiplexes thousands of clients
+// over a few backends; prepare:false below is exactly what it requires.
 const url =
+  Deno.env.get('FIELD_OS_DB_POOL_URL') ??
   Deno.env.get('SUPABASE_DB_URL') ??
   Deno.env.get('DATABASE_URL') ??
   '';
 
 if (!url) {
   // Fail fast at cold start rather than mid-request.
-  console.error('SUPABASE_DB_URL / DATABASE_URL is not set');
+  console.error('FIELD_OS_DB_POOL_URL / SUPABASE_DB_URL is not set');
 }
 
-export const sql = postgres(url, { prepare: false, max: 3 });
+export const sql = postgres(url, { prepare: false, max: 2 });
 export type Sql = typeof sql;
 /** A transaction handle as passed to sql.begin(async (tx) => …). */
 export type Tx = Parameters<Parameters<Sql['begin']>[0]>[0];

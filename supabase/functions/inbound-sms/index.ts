@@ -8,6 +8,7 @@
 // single-tenant). Point the Twilio number's "A message comes in" webhook at
 // POST {project}/functions/v1/inbound-sms.
 import { sql } from '../_shared/db.ts';
+import { messagingFromEnv } from '../_shared/messaging.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
 import { TWIML_EMPTY, handleInboundSms, resolveInboundTenant, verifyTwilioSignature } from '../_shared/inbound-sms.ts';
