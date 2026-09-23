@@ -846,3 +846,10 @@ per-tenant `from` resolution in messaging.ts when a second tenant goes live on t
   calls the vendor LAST — a Stripe refusal rolls the whole tx back. The card flip needs zero refund code.
 Still queued for later: per-tenant `from` in messaging.ts (needed at the 2nd texting tenant, flagged inline).
 CI green through 7565944; gate last ran 68/68 at 12:55 UTC.
+- (Opus, 11:30 UTC) **docs/17 web-UI P1 pass live:** visit-summary link on finished jobs (staff), Reports waits for the
+  session (no false "no data" on refresh) + "Sep 2026" months + "Collected by month" + no 100% margin for unrated techs,
+  no raw policy keys / ledger jargon / "Crew rules" on owner screens, "Quotes · Jobs · Invoices", customer email at
+  creation, friendly dates everywhere (`lib/dates.ts`), deposit on create, Home button on deep links.
+  **Self-inflicted incident (~15 min):** the job page went blank — two `useState`s landed after an early return. Fixed
+  (8c11c33) and guarded: `apps/mobile/tests/hooks-order.test.ts` fails on any hook after a component's early return
+  (verified it catches the bad version). All three live e2e suites green after the fix.
