@@ -44,6 +44,7 @@ export default function CustomerDetailScreen() {
   const [quoting, setQuoting] = useState(false);
   const [title, setTitle] = useState('');
   const [trade, setTrade] = useState('');
+  const [deposit, setDeposit] = useState('');
   const [items, setItems] = useState<DraftItem[]>([{ description: '', qty: '1', price: '' }]);
   // Driveway estimating: plain words → price-book lines (estimate.draftFromWords).
   const [describe, setDescribe] = useState('');
@@ -133,11 +134,15 @@ export default function CustomerDetailScreen() {
   async function createQuote() {
     const lineItems = toLineItems();
     if (!title.trim() || !trade.trim() || !lineItems) return;
-    const est = await cmd.run('estimate.create', { customerId: c.id, title: title.trim(), trade: trade.trim(), lineItems });
+    // Deposit at creation (docs/17 P1: it was edit-mode only). Blank = none; "$" and commas are fine.
+    const depositCents = deposit.trim() ? parseCents(deposit) : undefined;
+    if (deposit.trim() && depositCents === null) { notify('Deposit should be an amount like 250 or $1,000.'); return; }
+    const est = await cmd.run('estimate.create', { customerId: c.id, title: title.trim(), trade: trade.trim(), lineItems, ...(depositCents ? { depositCents } : {}) });
     if (est) {
       setQuoting(false);
       setTitle('');
       setTrade('');
+      setDeposit('');
       setItems([{ description: '', qty: '1', price: '' }]);
       notify('Draft quote created — review it, then send it to the customer.');
       router.push(`/estimate/${est.id}`);
@@ -176,6 +181,7 @@ export default function CustomerDetailScreen() {
         <Card>
           <TextInput style={styles.input} placeholder="Title (e.g. Water heater replacement)" placeholderTextColor={Colors.gray} value={title} onChangeText={setTitle} accessibilityLabel="Quote title" />
           <TextInput style={styles.input} placeholder="Trade (HVAC, Plumbing…)" placeholderTextColor={Colors.gray} value={trade} onChangeText={setTrade} accessibilityLabel="Quote trade" />
+          <TextInput style={styles.input} placeholder="Deposit on approval ($ — optional)" placeholderTextColor={Colors.gray} keyboardType="decimal-pad" value={deposit} onChangeText={setDeposit} accessibilityLabel="Quote deposit" />
           <TextInput
             style={[styles.input, styles.describe]}
             placeholder="Describe the job in your own words — e.g. 'water heater is shot, needs a flush and a drain snake'"

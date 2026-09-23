@@ -1,7 +1,7 @@
-import { Stack, usePathname } from 'expo-router';
+import { Stack, usePathname, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React from 'react';
-import { View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { SidebarNav } from '@/components/SidebarNav';
 import { useLayout } from '@/lib/layout';
@@ -45,11 +45,14 @@ export default function RootLayout() {
       <StatusBar style="light" />
       <AppFrame>
         <Stack
-          screenOptions={{
+          screenOptions={({ navigation }) => ({
             headerStyle: { backgroundColor: Colors.navy },
             headerTintColor: Colors.white,
             contentStyle: { backgroundColor: Colors.paper },
-          }}
+            // A screen opened straight from a link (texted, bookmarked, refreshed) has no history, so
+            // the header had no way out (docs/17 P1). Offer Home instead of a dead end.
+            headerLeft: navigation.canGoBack() ? undefined : () => <HomeLink />,
+          })}
         >
           <Stack.Screen name="index" options={{ headerShown: false }} />
           <Stack.Screen name="sign-in" options={{ headerShown: false }} />
@@ -81,5 +84,14 @@ export default function RootLayout() {
       </AppFrame>
       <NoticeHost />
     </SessionProvider>
+  );
+}
+
+function HomeLink() {
+  const router = useRouter();
+  return (
+    <Pressable onPress={() => router.replace('/home' as never)} accessibilityRole="button" accessibilityLabel="Home" style={{ paddingHorizontal: 12, paddingVertical: 6 }}>
+      <Text style={{ color: Colors.white, fontWeight: '700' }}>‹ Home</Text>
+    </Pressable>
   );
 }
