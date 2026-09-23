@@ -9,6 +9,7 @@ import { newId } from '@field-os/types';
 
 import type { CommandCtx, LineItemIn } from './context.ts';
 import { CommandError, emitOutbox, logActivity, normalizeLineItems, requireRole } from './context.ts';
+import { notifyTeam } from './notify.ts';
 
 export type LeadSource = 'text' | 'email' | 'website' | 'phone' | 'referral' | 'other';
 
@@ -51,6 +52,11 @@ export async function createLead(ctx: CommandCtx, input: CreateLeadInput): Promi
   );
   await emitOutbox(ctx, 'lead.created', { leadId: id, source: input.source, trade: input.trade ?? '', name });
   await logActivity(ctx, 'lead_created', 'lead', id, `New ${input.source} request from ${name}`);
+  // Notification routing (0015): opted-in staff hear about new work without
+  // watching the app. Best-effort inside notifyTeam; the lead is committed
+  // regardless. The agent's in-app proposal still happens via the outbox.
+  await notifyTeam(ctx, 'leads',
+    `New lead: ${name}${input.trade?.trim() ? ` (${input.trade.trim()})` : ''} — ${(input.message?.trim() || 'no message').slice(0, 100)}`);
   return rows[0];
 }
 

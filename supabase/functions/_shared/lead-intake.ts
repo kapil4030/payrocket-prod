@@ -7,6 +7,7 @@
 // Pure logic here (Q only); Deno glue in functions/lead-intake.
 
 import type { CommandCtx, Q } from './commands/context.ts';
+import type { Messaging } from './messaging.ts';
 import { CommandError } from './commands/context.ts';
 import { createLead } from './commands/leads.ts';
 
@@ -46,6 +47,7 @@ export async function handleWebLead(
   input: WebLeadInput,
   now: () => string = () => new Date().toISOString(),
   source: 'website' | 'email' = 'website',
+  rails?: Messaging,
 ): Promise<WebLeadResult> {
   if (clean(input.company) !== '') return { leadId: '', appended: false, dropped: true };
 
@@ -83,7 +85,7 @@ export async function handleWebLead(
     [tenantId],
   );
   if (actors.length === 0) throw new CommandError('not_found', 'this company has no staff to receive leads');
-  const ctx: CommandCtx = { db, tenantId, actorId: actors[0].id, actorRole: actors[0].role, now };
+  const ctx: CommandCtx = { db, tenantId, actorId: actors[0].id, actorRole: actors[0].role, now, rails };
 
   // Known customer? Their name beats whatever they typed into the form.
   let leadName = name;

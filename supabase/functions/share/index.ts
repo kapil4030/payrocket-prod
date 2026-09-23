@@ -7,6 +7,7 @@ import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
 import { decideShare, loadPortal, loadShare, loadVisit, renderSharePage, verifyShare } from '../_shared/share.ts';
 import { startSharePayment } from '../_shared/pay.ts';
+import { messagingFromEnv } from '../_shared/messaging.ts';
 import { ownJwtSecret } from '../_shared/jwt.ts';
 
 function html(body: string, status = 200): Response {
@@ -67,6 +68,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           const q = asQ(tx);
           const pay = await startSharePayment(q, secret, code, {
             railsMode,
+            rails: messagingFromEnv((k) => Deno.env.get(k)),
             publishableKey: Deno.env.get('STRIPE_PUBLISHABLE_KEY') ?? undefined,
             createIntent: railsMode === 'mock' ? undefined : async (amountCents, metadata) => {
               const body = new URLSearchParams({

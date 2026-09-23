@@ -56,7 +56,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const tenantId = slug
         ? await resolveTenantBySlug(q, slug)
         : await resolveInboundTenant(q, Deno.env.get('FIELD_OS_INBOUND_TENANT') || undefined);
-      return handleWebLead(q, tenantId, input as WebLeadInput);
+      return handleWebLead(q, tenantId, input as WebLeadInput, undefined, 'website', messagingFromEnv((k) => Deno.env.get(k)));
     });
     // The honeypot path reads exactly like success — bots learn nothing.
     return json({ ok: true });

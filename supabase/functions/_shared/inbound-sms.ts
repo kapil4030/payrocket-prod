@@ -8,6 +8,7 @@
 // each appended as name+value)) in the X-Twilio-Signature header.
 
 import type { CommandCtx, Q } from './commands/context.ts';
+import type { Messaging } from './messaging.ts';
 import { CommandError } from './commands/context.ts';
 import { createLead } from './commands/leads.ts';
 import { recordInboundCustomerMessage } from './commands/messages.ts';
@@ -90,6 +91,7 @@ export async function handleInboundSms(
   tenantId: string,
   msg: { from: string; body: string },
   now: () => string = () => new Date().toISOString(),
+  rails?: Messaging,
 ): Promise<InboundResult> {
   const from = msg.from.trim();
   const body = msg.body.trim();
@@ -101,7 +103,7 @@ export async function handleInboundSms(
       [tenantId],
     );
     if (actors.length === 0) throw new CommandError('not_found', 'this company has no staff to receive messages');
-    return { db, tenantId, actorId: actors[0].id, actorRole: actors[0].role, now };
+    return { db, tenantId, actorId: actors[0].id, actorRole: actors[0].role, now, rails };
   };
 
   // Known customer? Their text is a REPLY, not a lead.

@@ -9,6 +9,10 @@ import { json } from '../_shared/http.ts';
 import { insertLedgerEvent } from '../_shared/ledger-write.ts';
 import { classifyStripeEvent, paymentReceivedPlan } from '../_shared/rails.ts';
 import { verifyStripeSignature } from '../_shared/stripe-sig.ts';
+import { messagingFromEnv } from '../_shared/messaging.ts';
+import { notifyTeam } from '../_shared/commands/notify.ts';
+import { asQ } from '../_shared/q-adapter.ts';
+import { markPaymentFailed } from '../_shared/rail-events.ts';
 
 const WEBHOOK_SECRET = Deno.env.get('STRIPE_WEBHOOK_SECRET') ?? '';
 
@@ -44,13 +48,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
   try {
     switch (intent.kind) {
       case 'payment_succeeded': {
-        await sql.begin(async (tx) => {
+        const settled = await sql.begin(async (tx) => {
           const rows = await tx`
             select id, tenant_id, invoice_id, customer_id, method, status
             from payment where rail = 'stripe' and rail_ref = ${intent.railRef} limit 1`;
-          if (!rows.length) return; // payment intent we never recorded; ignore (200)
+          if (!rows.length) return null; // payment intent we never recorded; ignore (200)
           const p = rows[0] as { id: string; tenant_id: string; invoice_id: string; method: string; status: string };
-          if (p.status === 'succeeded') return; // idempotent replay
+          if (p.status === 'succeeded') return null; // idempotent replay
 
           const plan = paymentReceivedPlan(intent.amountCents, intent.feeCents, p.method as 'card');
           const { eventId } = await insertLedgerEvent(tx, {
@@ -71,7 +75,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
             insert into domain_event_outbox (id, tenant_id, type, payload)
             values (${crypto.randomUUID().replace(/-/g, '').slice(0, 26).toUpperCase()}, ${p.tenant_id}, 'invoice.paid',
                     ${tx.json({ invoice_id: p.invoice_id, amount_cents: intent.amountCents })})`;
+          return { tenantId: p.tenant_id, amountCents: intent.amountCents };
         });
+        // Staff ping (0015), after the books are committed — best-effort.
+        if (settled) {
+          try {
+            const rails = messagingFromEnv((k) => Deno.env.get(k));
+            await sql.begin(async (tx) =>
+              notifyTeam({ db: asQ(tx), tenantId: settled.tenantId, actorId: '', actorRole: 'owner', now: () => new Date().toISOString(), rails },
+                'payments', `Payment received online: $${(settled.amountCents / 100).toFixed(2)}.`));
+          } catch (e) { console.warn('staff payment ping failed:', e); }
+        }
         break;
       }
       case 'payment_failed': {

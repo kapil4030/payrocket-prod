@@ -34,7 +34,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     await sql.begin(async (tx) => {
       const q = asQ(tx);
       const tenantId = await resolveInboundTenant(q, Deno.env.get('FIELD_OS_INBOUND_TENANT') || undefined, params.To);
-      return handleInboundSms(q, tenantId, { from: params.From ?? '', body: params.Body ?? '' });
+      return handleInboundSms(q, tenantId, { from: params.From ?? '', body: params.Body ?? '' }, undefined, messagingFromEnv((k) => Deno.env.get(k)));
     });
     return twiml();
   } catch (e) {

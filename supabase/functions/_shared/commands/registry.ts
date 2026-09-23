@@ -30,6 +30,7 @@ import { crewUtilization, techPerformance } from './reports.ts';
 import { importCustomers } from './import.ts';
 import { searchQuery } from './search.ts';
 import { cancelPlan, createPlan, listPlans } from './plans.ts';
+import { setNotifyPrefs } from './notify.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Handler = (ctx: CommandCtx, input: any) => Promise<unknown>;
@@ -38,6 +39,7 @@ export const COMMANDS: Record<string, Handler> = {
   'me.get': (ctx) => getMe(ctx),
   'tenant.seedExamples': (ctx) => seedExamples(ctx),
   'user.create': (ctx, i) => createUser(ctx, i),
+  'user.setNotifyPrefs': (ctx, i) => setNotifyPrefs(ctx, i ?? {}),
 
   'customer.create': (ctx, i) => createCustomer(ctx, i),
   'customer.update': (ctx, i) => updateCustomer(ctx, i?.customerId, i?.patch ?? {}),

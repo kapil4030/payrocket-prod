@@ -19,7 +19,9 @@ import { newId } from '@field-os/types';
 import type { CommandCtx, Q } from './commands/context.ts';
 import { CommandError } from './commands/context.ts';
 import { writeLedger } from './commands/invoices.ts';
+import { notifyTeam } from './commands/notify.ts';
 import { verifyShare } from './share.ts';
+import type { Messaging } from './messaging.ts';
 
 export interface PayStart {
   mode: 'mock_settled' | 'stripe';
@@ -32,6 +34,8 @@ export interface PayDeps {
   createIntent?: (amountCents: number, metadata: Record<string, string>) => Promise<{ id: string; clientSecret: string }>;
   publishableKey?: string;
   nowMs?: number;
+  /** Messaging rails: a mock-settled payment pings opted-in staff (0015). */
+  rails?: Messaging;
 }
 
 export async function startSharePayment(db: Q, secret: string, code: string, deps: PayDeps): Promise<PayStart> {
@@ -102,5 +106,11 @@ export async function startSharePayment(db: Q, secret: string, code: string, dep
      from app_user u where u.tenant_id = $2 order by u.created_at limit 1`,
     [newId(), inv.tenant_id, inv.id, `Customer paid online (mock): ${inv.title}`],
   );
+  // Staff ping (0015) — the customer's receipt goes via the invoice.paid
+  // outbox; this is the owner's "money just landed" buzz.
+  if (deps.rails) {
+    await notifyTeam({ ...ctx, rails: deps.rails }, 'payments',
+      `Payment received online: $${(amountCents / 100).toFixed(2)} for "${inv.title}".`);
+  }
   return { mode: 'mock_settled' };
 }

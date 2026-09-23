@@ -15,6 +15,7 @@ import type { LedgerEvent } from '@field-os/ledger';
 
 import type { CommandCtx, LineItemIn } from './context.ts';
 import { CommandError, emitOutbox, logActivity, normalizeLineItems, requireRole } from './context.ts';
+import { notifyTeam } from './notify.ts';
 
 export interface InvoiceRow {
   id: string;
@@ -283,6 +284,9 @@ export async function recordPayment(
     `update invoice set status = 'paid', paid_via = $3, paid_at = $4 where tenant_id = $1 and id = $2 returning ${RETURNING}`,
     [ctx.tenantId, input.invoiceId, method, ctx.now()],
   );
+  // Notification routing (0015): money landing is the buzz every owner wants.
+  await notifyTeam(ctx, 'payments',
+    `Payment received: $${(amountCents / 100).toFixed(2)} (${method}) for "${inv.title}".`);
   if (inv.job_id) {
     await ctx.db.query(
       `update job set status = 'paid', updated_at = now() where tenant_id = $1 and id = $2 and status = 'invoiced'`,

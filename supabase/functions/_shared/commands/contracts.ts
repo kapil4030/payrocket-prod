@@ -37,6 +37,7 @@ import type { CrewUtilizationRow, ReportRangeInput, TechPerformanceRow } from '.
 import type { ImportCustomersInput, ImportCustomersResult } from './import.ts';
 import type { SearchHit, SearchResult } from './search.ts';
 import type { CreatePlanInput, ServicePlanRow } from './plans.ts';
+import type { NotifyPrefs } from './notify.ts';
 
 export type {
   LineItemIn,
@@ -72,6 +73,7 @@ export type {
   ImportCustomersInput, ImportCustomersResult,
   SearchHit, SearchResult,
   CreatePlanInput, ServicePlanRow,
+  NotifyPrefs,
 };
 
 /** A calendar slot as the job commands take it. */
@@ -90,6 +92,7 @@ export interface CommandContracts {
   'me.get': { input: Record<string, never>; result: MeResult };
   'tenant.seedExamples': { input: Record<string, never>; result: SeedExamplesResult };
   'user.create': { input: CreateUserInput; result: StaffRow };
+  'user.setNotifyPrefs': { input: { userId?: string; prefs: NotifyPrefs }; result: { userId: string; prefs: NotifyPrefs } };
 
   'customer.create': { input: CreateCustomerInput; result: CustomerRow };
   'customer.update': { input: { customerId: string; patch: UpdateCustomerInput }; result: CustomerRow };
@@ -167,7 +170,7 @@ export type CommandName = keyof CommandContracts;
 /** Every command name, as data — the compiler holds this equal to the map's
  * keys, and commands-platform.test.ts holds it equal to the registry's. */
 export const COMMAND_NAMES = [
-  'me.get', 'user.create', 'tenant.seedExamples',
+  'me.get', 'user.create', 'user.setNotifyPrefs', 'tenant.seedExamples',
   'customer.create', 'customer.update', 'customer.portalLink', 'customer.import', 'search.query',
   'plan.create', 'plan.cancel', 'plan.list',
   'message.send', 'message.list', 'message.markRead',
