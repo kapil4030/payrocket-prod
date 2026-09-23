@@ -13,8 +13,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 
 import type { PlanWeekResult } from '@field-os/client';
 
-import { AvailabilityGrid, type GridPerson } from '@/components/AvailabilityGrid';
-import { addDaysStr, formatDayLabel, ymd } from '@/components/schedule-shared';
+import { DayBoard } from '@/components/DayBoard';
 import { useCommand, useSelect } from '@/lib/data';
 import { notify } from '@/lib/notice';
 import { useSession } from '@/lib/session-context';
@@ -94,10 +93,8 @@ export default function JobsScreen() {
   const [plan, setPlan] = useState<PlanWeekResult | null>(null);
   const today = new Date().toISOString().slice(0, 10);
   const [view, setView] = useState<'list' | 'board'>('list');
-  const [boardDate, setBoardDate] = useState(() => ymd(new Date()));
   // Board is who's-free across the WHOLE crew for a day, so it includes the
   // owner too — same solo-shop reasoning as the per-job dispatch grid.
-  const boardTechs = useSelect<GridPerson>('app_user', 'select=id,name,role&role=in.(technician,owner)&order=name');
 
   const active = jobs.rows.filter((j) => j.status !== 'paid');
   const groups = new Map<string, BoardRow[]>();
@@ -181,23 +178,7 @@ export default function JobsScreen() {
           ))
         )
       ) : (
-        <>
-          <View style={styles.dayNavRow}>
-            <Pressable onPress={() => setBoardDate((d) => addDaysStr(d, -1))} accessibilityRole="button" accessibilityLabel="Previous day" style={styles.dayNavBtn}>
-              <Text style={styles.dayNavText}>‹</Text>
-            </Pressable>
-            <Text style={styles.dayLabel}>{formatDayLabel(boardDate)}</Text>
-            <Pressable onPress={() => setBoardDate((d) => addDaysStr(d, 1))} accessibilityRole="button" accessibilityLabel="Next day" style={styles.dayNavBtn}>
-              <Text style={styles.dayNavText}>›</Text>
-            </Pressable>
-          </View>
-          {boardTechs.rows.length === 0 ? (
-            <Empty message={boardTechs.loading ? 'Loading the crew…' : 'No one schedulable yet — add a teammate under Team.'} />
-          ) : (
-            <AvailabilityGrid date={boardDate} people={boardTechs.rows} jobs={jobs.rows} onJobPress={(jobId) => router.push(`/job/${jobId}`)} />
-          )}
-          <Text style={styles.boardHint}>Tap a booked slot to open that job. Assign or reschedule from the job itself.</Text>
-        </>
+        <DayBoard jobs={jobs.rows} onJobPress={(jobId) => router.push(`/job/${jobId}`)} />
       )}
     </ScrollView>
   );
@@ -212,9 +193,4 @@ const styles = StyleSheet.create({
   planTitle: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.ink, marginBottom: Spacing.xs },
   planMove: { fontSize: FontSizes.xs, color: Colors.slate, lineHeight: 18 },
   viewToggleRow: { flexDirection: 'row', gap: Spacing.xs, marginBottom: Spacing.sm },
-  dayNavRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.md, marginBottom: Spacing.sm },
-  dayNavBtn: { paddingHorizontal: Spacing.md, paddingVertical: Spacing.xs },
-  dayNavText: { fontSize: FontSizes.lg, fontWeight: '900', color: Colors.navy },
-  dayLabel: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.ink, minWidth: 120, textAlign: 'center' },
-  boardHint: { fontSize: FontSizes.xs, color: Colors.slate, marginTop: Spacing.xs, textAlign: 'center' },
 });

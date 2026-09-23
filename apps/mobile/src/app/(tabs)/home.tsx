@@ -1,9 +1,11 @@
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useSelect } from '@/lib/data';
 import { useSession, useSessionStore } from '@/lib/session-context';
+import { fmtCents } from '@/lib/money';
+import type { BusinessPulse } from '@field-os/client';
 import { Colors, FontSizes, Spacing } from '@/lib/theme';
 import { Button, Card, Empty, SectionLabel } from '@/lib/ui';
 import { JobCard } from './jobs';
@@ -24,6 +26,16 @@ export default function HomeScreen() {
   const openQuotes = useSelect<{ id: string }>('estimate', 'select=id&status=eq.sent');
   // The technician's day: today's (and dateless in-flight) jobs where they're on the visit.
   const board = useSelect<BoardRow>('job_with_assignees', 'select=*&order=date.asc.nullsfirst');
+  // A tiny key-numbers band for owner/dispatcher -- same metrics.pulse
+  // command Money uses in full; here just cash-on-hand + pipeline, no
+  // crew-utilization figure (that data doesn't exist server-side yet).
+  const [pulse, setPulse] = useState<BusinessPulse | null>(null);
+  useEffect(() => {
+    if (isTech || session.status !== 'signed_in') return;
+    let on = true;
+    store.client().command('metrics.pulse', {}).then((p) => { if (on) setPulse(p); }).catch(() => {});
+    return () => { on = false; };
+  }, [store, session.status, isTech]);
   // Getting-started signals (one cheap existence probe each).
   const anyTeam = useSelect<{ id: string }>('app_user', 'select=id&role=neq.owner&limit=1');
   const anyCustomer = useSelect<{ id: string }>('customer', 'select=id&limit=1');
@@ -67,6 +79,21 @@ export default function HomeScreen() {
     <ScrollView contentContainerStyle={styles.screen}>
       <Text style={styles.hello}>{a ? `Hi, ${a.name.split(' ')[0]}` : 'Welcome'}</Text>
       {a && <Text style={styles.meta}>{a.tenantName} · {a.role}</Text>}
+
+      {pulse && !isTech && (
+        <View style={styles.keyRow}>
+          <KeyStat
+            label="Cash"
+            value={fmtCents(pulse.payments.collected30dCents + pulse.payments.outstandingCents)}
+            sub={`${fmtCents(pulse.payments.collected30dCents)} in · ${fmtCents(pulse.payments.outstandingCents)} out`}
+          />
+          <KeyStat
+            label="Revenue pipeline"
+            value={fmtCents(pulse.jobs.bookedNext28dCents + pulse.jobs.uninvoicedCents)}
+            sub={`${fmtCents(pulse.jobs.bookedNext28dCents)} booked · ${fmtCents(pulse.jobs.uninvoicedCents)} to invoice`}
+          />
+        </View>
+      )}
 
       {showMyDay && (
         <>
@@ -164,6 +191,16 @@ export default function HomeScreen() {
   );
 }
 
+function KeyStat({ label, value, sub }: { label: string; value: string; sub: string }) {
+  return (
+    <View style={{ flex: 1 }}>
+      <Text style={styles.keyLabel}>{label}</Text>
+      <Text style={styles.keyValue}>{value}</Text>
+      <Text style={styles.keySub}>{sub}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   seedText: {
     fontSize: FontSizes.sm,
@@ -172,6 +209,10 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
   screen: { padding: Spacing.lg },
+  keyRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.md },
+  keyLabel: { fontSize: FontSizes.xs, fontWeight: '700', color: Colors.slate },
+  keyValue: { fontSize: FontSizes.xl, fontWeight: '900', color: Colors.ink, marginTop: 2 },
+  keySub: { fontSize: 10, color: Colors.gray, marginTop: 1 },
   hello: { fontSize: FontSizes.xxl, fontWeight: '900', color: Colors.ink },
   meta: { fontSize: FontSizes.sm, color: Colors.slate, marginTop: 2, marginBottom: Spacing.sm },
   stat: { fontSize: FontSizes.sm, color: Colors.ink, marginBottom: Spacing.sm },

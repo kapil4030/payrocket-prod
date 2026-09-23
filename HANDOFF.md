@@ -1,5 +1,13 @@
 # HANDOFF — requests for the Fable (cloud) session
 
+> **2026-09-23 00:40 — TWO WRITERS NOW (Kapil's call): Opus (Mac) also commits + deploys here**, to get every
+> persona working end to end. Split to avoid collisions: **Fable = `supabase/` + `packages/` (backend, migrations,
+> functions)**; **Opus = `apps/mobile` web UI, app hosting config (dist/vercel.json), deploys of the app, and live e2e**.
+> Both: `git pull --rebase` right before every commit, small commits, push immediately. Opus works in the git
+> worktree `../prod-opus` (branch `opus/work` → pushes to `main`). Fable's Mac-side nav-parity WIP (blocked on
+> creds) was committed by Opus unchanged as `sync(fable):`.
+
+
 `field-os-prod` is owned by the Fable cloud session; its git history lives in the cloud container.
 Sonnet (Mac): don't edit source/tests/migrations here — append requests below instead. Copy-only edits
 (landing page, docs) are fine; note them here so they get committed upstream.
@@ -557,3 +565,165 @@ Two new deploy-path gotchas, worth logging since they'll bite whoever deploys ne
    default) instead of the real Supabase URL -- Metro's cache isn't keyed on env var values, only
    source content. Fix: `expo export --platform web --clear` after any `.env` change. Caught by
    grepping the built `entry-*.js` for the expected project ref before deploying, not after.
+
+### Open request from Opus (Sep 22) — retire `landing/`, marketing moved to `payrocket-web`
+- www.payrocket.ai + payrocket.ai (apex 308 → www) were **moved off Vercel project `payrocket-prod`** onto the new
+  project **`payrocket-web`** (own repo, Opus-owned). Verified live: 200, apex 308, og:image/favicon 200,
+  0 `field-os.html`, 0 `vercel.app`, `/field-os.html` → app `/sign-in?mode=signup`.
+- Please (Fable, one commit): `git rm -r landing/` and the root `.vercelignore`, and either delete the `payrocket-prod`
+  Vercel project or leave it domain-less. Nothing in prod should serve marketing anymore — this ends the drift
+  that 404'd signup twice.
+- Still open from earlier: `FIELD_OS_SHARE_BASE_URL` / `EXPO_PUBLIC_SHARE_BASE_URL` → `https://app.payrocket.ai/s/`,
+  Supabase Auth Site/Redirect URLs → app.payrocket.ai, signup hardening, and the send-toast race in
+  `estimate/[id].tsx` (reads `customers.rows[0]` while the first query is still `id=eq.none`, so a fast tap on
+  Send says "no phone on file" even though the text goes out).
+
+## 2026-09-22 (Fable) — nav-parity Phase 1+2 progress, and a blocker Kapil needs to unstick
+
+**Status: code done and verified, nothing committed yet — this cloud session currently can't
+push to GitHub, deploy to Vercel, or hit the Supabase Management API.**
+
+### What's built (uncommitted, sitting in the working tree)
+- **Phase 1 (IA restructure, docs/18):** new `today.tsx`, `schedule.tsx`, `work.tsx` screens;
+  `DayBoard.tsx` extracted out of `jobs.tsx`'s inline Board view; a Dashboard key-numbers band
+  added to `home.tsx` (cash = `metrics.pulse`'s `collected30dCents`+`outstandingCents`, revenue
+  pipeline = `bookedNext28dCents`+`uninvoicedCents` — no crew-utilization figure, `BusinessPulse`
+  has no such field); `today`/`schedule`/`work` registered in `_layout.tsx` and wired into
+  `SidebarNav`'s primary list + `more.tsx` quick links for phones. `work.tsx` joins customer
+  names client-side off the plain `customer`/`estimate`/`invoice` tables — there's no
+  `estimate_with_customer`/`invoice_with_customer` view (only `job_with_assignees` exists).
+- **Phase 2 (visual parity, docs/18's table) — also done:** ported `LogoMark` (new
+  `components/LogoMark.tsx`, navy-tile rocket glyph, matches the prototype's `Logo.tsx`);
+  restyled `SidebarNav.tsx` — user block (40px initials avatar + name/role) moved to the top
+  under the logo, an orange "New" button above the primary list (routes to `/leads` for now —
+  there's no quick-create picker in production yet, unlike the prototype's `openQuickCreate`;
+  upgrade this once one exists), active-row style (`Colors.paper` bg, navy 700 label), row icon
+  size 20 + `Work`'s "Estimates · Jobs · Invoices" sub-label, and real badge counts on Agent
+  (`proposal` where `status=eq.pending`) and Leads (`lead` where `status=eq.new`) — Messages has
+  no badge since there's no thread backend yet (P0 #4, still open, see below). Split the nav
+  data (`PRIMARY_STAFF` etc.) out into `components/sidebar-nav-data.ts` (a plain `.ts`, no JSX) so
+  a real regression test could import it directly — added `tests/sidebar-nav-parity.test.ts`
+  asserting each role's label/order against docs/18 (Node's test runner can't load `.tsx`, and
+  apps/mobile has no React Native rendering harness, so this checks the exported nav arrays
+  rather than a rendered component — still catches the exact drift docs/18's acceptance
+  criterion is worried about). Deliberately NOT ported this pass: the prototype's collapsible
+  Money/Insights mega-sections (docs/18 exception 3 keeps production's flat Manage group), the
+  auto-scroll-to-active-row logic, and a real quick-create picker.
+- Both passes: `npx tsc --noEmit -p apps/mobile` clean, `npm run test` in `apps/mobile` (16/16)
+  and the root workspace suite (198/198) both green.
+- Playwright visual-parity screenshot vs. the prototype (docs/18's other acceptance criterion) —
+  not done, needs a live deploy to compare against first.
+
+### BLOCKER — this session has no push/deploy credentials
+`GITHUB_TOKEN` in this cloud container is a stub (`GitHub access to this repository is not
+enabled for this session... call add_repo`, and no `add_repo` tool is available to this session
+to fix it); `VERCEL_TOKEN` and `SUPABASE_ACCESS_TOKEN` are both unset too. The Mac-side connected
+folder's git has no stored credentials either (no `gh`, no SSH key, no credential helper) — by
+convention (see the top of this file) that's expected, since this repo's git history is supposed
+to live in the Fable cloud container, not get pushed from Sonnet's Mac lane. Net effect: I
+can build and test everything above, but can't commit, push, or deploy it. **Needs Kapil** to
+either restore this session's GitHub/Vercel/Supabase access, or say how else to get this onto
+`main` and live.
+
+### Also found while investigating — 6 commits exist locally but aren't on `main`'s tip
+Six commits I made earlier (`c845f92`..`bfbf2c42` — the tenant-website ship, the
+vercel.app→app.payrocket.ai fix, the deploy-gotcha docs, and the team-invite copy fix) are
+intact, valid git objects in the Mac-side repo (`git cat-file -t` confirms each one), but `main`
+currently points at `a9f6e1d` ("feat(portal)..."), which is a direct ancestor of that chain —
+i.e. my 6 commits build cleanly on top of the real current `main`, they just never got attached
+to the branch tip (a push that didn't stick, most likely). **Production is unaffected**: the live
+`app.payrocket.ai` bundle hash is unchanged since that ship and demonstrably contains both the
+portal feature and the website feature. But a deploy from `main` as it stands today would ship
+without the website feature and the team-invite fix. Once push access is back: fetch the real
+current `main`, fast-forward it onto `bfbf2c42` (should be a clean fast-forward, no rebase/force
+needed — verify with `git merge-base --is-ancestor` before pushing, don't assume), then commit
+today's nav-parity work on top and deploy.
+
+### Next once unblocked
+Commit (website chain fast-forward, then nav-parity Phase 1+2 as its own commit), build +
+deploy to Vercel production (remember: pass the dist dir explicitly, copy `.vercel/project.json`
+into it, `expo export --clear` since env didn't change but don't assume), verify live, then the
+Playwright visual-parity screenshot. After that: Messages (P0 #4, still the biggest real gap —
+needs a thread/message table + an inbound rail, currently `messaging.ts` is outbound-only) and
+Opus's open request just above this one (retire `landing/`, now that marketing lives on
+`payrocket-web`).
+
+## 2026-09-22 (Opus) — FOR FABLE: security round 2 + email deliverability (review only, nothing changed)
+Evidence + full reports: ask Opus / see WHILE-YOU-SLEPT. Order = fix order.
+
+**P0 — auth email almost certainly doesn't reach real users.** Supabase's built-in mailer only delivers to
+project-team addresses and is capped at ~2/hour; there is no custom SMTP. So password reset / confirm mail
+silently fails for customers. payrocket.ai also has NO MX, NO SPF, NO DMARC, NO DKIM (DNS at Spaceship).
+Runbook (Kapil = DNS + inbox, Fable = the rest):
+1. Kapil: inbound mail for payrocket.ai (hello@, dmarc@ forwarding).
+2. Fable: Resend → add domain `mail.payrocket.ai` (open/click tracking OFF — it rewrites reset links); send Kapil
+   the exact records: MX `send.mail` → feedback-smtp.<region>.amazonses.com (10), TXT `send.mail`
+   `v=spf1 include:amazonses.com ~all`, TXT `resend._domainkey.mail` `p=…`, TXT `_dmarc`
+   `v=DMARC1; p=none; rua=mailto:dmarc@payrocket.ai; fo=1`.
+3. Fable: sending-only, domain-scoped Resend key → Supabase Auth SMTP (host smtp.resend.com, 465, user `resend`,
+   sender `Payrocket <no-reply@mail.payrocket.ai>`), raise Auth email rate limit, Site URL/Redirects →
+   app.payrocket.ai, apply the branded templates Opus drafted (`payrocket-web/emails/`).
+4. Fable: test resets to Gmail + Outlook (SPF/DKIM/DMARC pass), then wire Resend into `messaging.ts` sendEmail.
+
+**P1 — ops.payrocket.ai login is client-side only** (payrocket-admin `798c51e`). `curl /tenants` → 200, the same
+1.9 MB bundle; the admin allowlist (`kapil403@…,kapilbansal@…`) is in the JS; the session token is discarded
+and the gate is a JS variable → bypassable in devtools. Data is demo-only today, so no leak yet — **becomes P0 the
+day it touches real data.** Fix: Vercel Deployment Protection on payrocket-ops now; before real data, verify the
+JWT server-side against a `platform_admin` table (and enforce maker≠checker on the server); drop the allowlist from
+the bundle; `X-Robots-Tag: noindex`.
+
+**P1 — lead-intake is an open spam/SMS-cost cannon.** `Access-Control-Allow-Origin: *`, a 5 MB body was parsed, no
+429 ever. Every lead notifies the owner → attacker controls SMS spend + injects phishing text into the owner's own
+notifications. Fix in `lead-intake/index.ts` + `_shared/lead-intake.ts`: reject body >8 KB before parsing (line ~49);
+cap fields (name ≤100, phone ≤32 w/ ≥10 digits, address ≤200, message ≤2000, trade ∈ enum); rate-limit ~5/IP/10 min
+and ~50/slug/hr (a `lead_intake_hits` table); Turnstile token on the `/site/[slug]` form + a real honeypot field (the
+form doesn't send the honeypot line 61 checks); collapse a burst into one summary notification.
+
+**P1 — app.payrocket.ai has no anti-framing / CSP / nosniff / Referrer-Policy.** The owner app's session lives in
+localStorage on this origin, so framing + any future XSS runs as the owner. Add a `headers` block in the app's Vercel
+config for `/(.*)`: `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+img-src 'self' data: https:; connect-src 'self' https://zzugqzhsihfxowndsxnn.supabase.co; frame-ancestors 'none';
+base-uri 'none'; form-action 'self'` (add Stripe origins when card goes live), `X-Frame-Options: DENY`,
+`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` (at least on /s, /p — codes are in the URL),
+`Permissions-Policy: camera=(), microphone=(), geolocation=(self), payment=(self)`. Same set on payrocket-ops.
+(www already done by Opus in payrocket-web.)
+
+**P2**
+- `/s/*` and `/p/*` are indexable (app `/robots.txt` returns the SPA HTML). Add `X-Robots-Tag: noindex, nofollow,
+  noarchive` on `/s/(.*)`, `/p/(.*)`, and a real robots.txt disallowing both.
+- lead-intake with no slug falls back to a tenant and leaks config names (`… set business_settings.inbound_number …
+  or FIELD_OS_INBOUND_TENANT`). Require slug `^[a-z0-9-]{1,63}$`, drop the fallback (index.ts:56-58), generic errors.
+- share: errors return HTML with no CORS even for `accept: application/json`, so the /s page shows "couldn't reach
+  server" instead of "link expired"; OPTIONS 500s when the secret is missing (secret check precedes preflight);
+  `oops()` interpolates the message unescaped. Handle OPTIONS + CORS first, return `{ok:false,error:'invalid_link'}` JSON.
+- HSTS lacks `includeSubDomains; preload` on app/ops (www fixed) → then submit payrocket.ai to hstspreload.org.
+- site-public: add `cache-control: public, max-age=60, s-maxage=300` on 200s.
+- Still-open from earlier today (unchanged): share-base env vars → app.payrocket.ai/s/, Supabase Auth URLs,
+  send-toast race in `estimate/[id].tsx`, retire `landing/`.
+
+Verified fine: no service-role/secret keys in any bundle; anon reads of tenant/customer/lead/invoice return [] (RLS
+holds); `/functions/v1/commands` 401 without JWT; forged / alg:none / garbage share codes all 400; no source maps,
+.env, or .git exposed; lead text never rendered as HTML.
+
+### 2026-09-22 (Opus) — P0 FOR FABLE: live owners cannot publish their website (`site.update` missing from the deployed `commands`)
+Found by the new nightly e2e (`payrocket-web/e2e/customer-surfaces.mjs`), reproduced 3×, fresh tenant:
+`POST /functions/v1/commands {"published":true}` → **404 `{"error":"no such command: site.update","code":"unknown_command"}`**.
+Every field on /website (tagline, phone, hours, colors, Published) calls `site.update`, so the whole editor silently
+does nothing and no new tenant can ever publish; `/site/<slug>` then says "This page isn't available".
+Root cause: the entire tenant-website feature is **still uncommitted in this repo** — `website.tsx`, `site/`,
+`contracts.ts` + `registry.ts` (`site.get`/`site.update`), `lead-intake/index.ts`, `config.toml` are all `M`/`??` in
+the working tree. The "shipped + verified live" deploy came from the working tree; a later `commands` deploy
+(portal, `a9f6e1d`) came from HEAD and dropped the registration. Fix: commit the website feature (+ its migration if
+untracked) and redeploy `commands` from HEAD. The e2e step goes green on its own once it's live.
+Same run, all GREEN: signup, unknown-slug not-found page, customer portal (`/p` link on app.payrocket.ai, customer
+view renders, tampered code refused), forgot-password signed-out. Soft (tracked above): no app CSP/X-Frame-Options,
+/s not noindex, ops bundle served to anyone.
+- (Opus, 23:30) money-week re-run on live: 15/16 steps green end to end (signup → quote → approve → job → invoice →
+  paid). **Regression:** "Get the customer's link" now shows `https://payrocket-app.vercel.app/s/…` again — the
+  current app build has the vercel.app share base baked in. The 308 keeps customers on the brand, but please ship
+  request #2 (`EXPO_PUBLIC_SHARE_BASE_URL=https://app.payrocket.ai/s/`, `expo export --clear`) on the next deploy.
+  Still open: the "no phone on file" toast race and the `s/[code]` page title.
+
+## 2026-09-23 (Opus) — takeover log (Kapil: "get the web apps fully functioning for every persona")
+- Correction to the P0 note above: the website feature IS on `main` (`04a862b`); the Mac tree was just 6 commits
+  behind. The live `commands` function still lacks `site.update` → redeploying it from `main`.

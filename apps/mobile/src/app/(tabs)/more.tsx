@@ -35,6 +35,16 @@ export default function MoreScreen() {
     <ScrollView contentContainerStyle={styles.screen}>
       {cmd.error ? <ErrorNote message={cmd.error} onRetry={cmd.clearError} /> : null}
 
+      {/* Phone quick links -- these also live in the desktop sidebar
+          (docs/18-app-nav-parity.md); the bottom tab bar itself is
+          unchanged for now, so More is how a phone reaches them. */}
+      <SectionLabel>Quick links</SectionLabel>
+      <Card>
+        <Button label="Today" variant="secondary" onPress={() => router.push('/today')} />
+        <Button label="Schedule" variant="secondary" onPress={() => router.push('/schedule')} />
+        <Button label="Work" variant="secondary" onPress={() => router.push('/work')} />
+      </Card>
+
       {isStaff && (
         <>
           <SectionLabel>AI Assistant</SectionLabel>

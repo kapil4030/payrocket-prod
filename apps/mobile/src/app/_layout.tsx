@@ -66,6 +66,9 @@ export default function RootLayout() {
           <Stack.Screen name="activity" options={{ title: 'Activity' }} />
           <Stack.Screen name="timesheets" options={{ title: 'My hours' }} />
           <Stack.Screen name="reports" options={{ title: 'Reports' }} />
+          <Stack.Screen name="today" options={{ title: 'Today' }} />
+          <Stack.Screen name="schedule" options={{ title: 'Schedule' }} />
+          <Stack.Screen name="work" options={{ title: 'Work' }} />
           <Stack.Screen name="website" options={{ title: 'Website' }} />
           <Stack.Screen name="site/[slug]" options={{ headerShown: false }} />
         </Stack>
