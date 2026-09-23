@@ -7,6 +7,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { customerStatus } from '@/lib/customer-status';
 import { fmtDay } from '@/lib/dates';
 import { SUPABASE_URL } from '@/lib/config';
 import { fmtCents } from '@/lib/money';
@@ -81,7 +82,7 @@ export default function CustomerPortalPage() {
       </View>
       <View style={styles.docRight}>
         <Text style={styles.docAmt}>{fmtCents(d.totalCents)}</Text>
-        <Badge label={d.status} tone={toneFor(d.status)} />
+        <Badge label={customerStatus(d.kind, d.status)} tone={toneFor(d.status)} />
       </View>
     </Pressable>
   );

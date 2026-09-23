@@ -8,6 +8,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { customerStatus } from '@/lib/customer-status';
 import { fmtDay } from '@/lib/dates';
 import { SUPABASE_URL } from '@/lib/config';
 import { fmtCents } from '@/lib/money';
@@ -219,7 +220,7 @@ export default function CustomerSharePage() {
             <Text style={styles.kind}>{KIND_LABEL[view.kind]} for {view.customerName.split(' ')[0]}</Text>
             <Text style={styles.title}>{view.title}</Text>
           </View>
-          <Badge label={view.status} tone={tone} />
+          <Badge label={customerStatus(view.kind, view.status)} tone={tone} />
         </View>
 
         {view.lineItems.map((li, i) => (

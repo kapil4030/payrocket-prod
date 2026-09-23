@@ -853,3 +853,13 @@ CI green through 7565944; gate last ran 68/68 at 12:55 UTC.
   **Self-inflicted incident (~15 min):** the job page went blank — two `useState`s landed after an early return. Fixed
   (8c11c33) and guarded: `apps/mobile/tests/hooks-order.test.ts` fails on any hook after a component's early return
   (verified it catches the bad version). All three live e2e suites green after the fix.
+- (Opus, 12:40 UTC) **Backend bug for Fable — docs/17 P0-6 still not reachable live:** approving a deposit quote on /s
+  shows "pay your deposit below (it was texted to you too)" but **no Pay-your-deposit button**. Cause:
+  `decideShare` (`_shared/share.ts` ~193) builds its `CommandCtx` **without `rails`**, and `approveEstimate`
+  (`commands/estimates.ts` ~207) only mints `depositShareCode` inside `if (ctx.rails)`. Mint the code from the share
+  secret regardless of rails (only the SMS needs rails), and drop "(it was texted to you too)" from the approve
+  message when nothing was texted (mock rail / no phone). The /s button (Fable's 420c5d0) will then appear.
+- (Opus) Live: accessibility pass (tokens now AA — accent #C0541A, gray #6A6F78, warning #9A4A00; headers, 44px
+  targets, labelled controls, announced errors, dev-token sign-in hidden in prod), plain-English status badges,
+  customer pages speak from the customer's seat ("To pay", "Needs your OK"), paid/void bills stop saying "Due",
+  Website "Your site is hidden → Publish" banner (Kapil's /site/kapil403 was simply unpublished).
