@@ -13,18 +13,20 @@ export default function SignInScreen() {
   // the business/owner/email the visitor already typed there, so they land
   // straight in signup mode instead of the blank sign-in screen (was a 404
   // to a never-deployed file before this fix -- see WHILE-YOU-SLEPT 2026-09-22).
-  const params = useLocalSearchParams<{ mode?: string; business?: string; owner?: string; email?: string }>();
+  const params = useLocalSearchParams<{ mode?: string; business?: string; owner?: string; email?: string; code?: string }>();
   const initialSignup = params.mode === 'signup';
   const [email, setEmail] = useState(typeof params.email === 'string' ? params.email : '');
   const [password, setPassword] = useState('');
   const [devToken, setDevToken] = useState('');
-  const [mode, setMode] = useState<'signin' | 'signup' | 'join' | 'dev'>(initialSignup ? 'signup' : 'signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'join' | 'dev'>(initialSignup ? 'signup' : params.mode === 'join' ? 'join' : 'signin');
   const [biz, setBiz] = useState({
     businessName: typeof params.business === 'string' ? params.business : '',
     ownerName: typeof params.owner === 'string' ? params.owner : '',
     phone: '',
   });
-  const [inviteCode, setInviteCode] = useState('');
+  // An invite LINK (/sign-in?mode=join&code=…) arrives with the code filled in — nobody should
+  // have to paste a 200-character token by hand.
+  const [inviteCode, setInviteCode] = useState(typeof params.code === 'string' ? params.code : '');
   const [busy, setBusy] = useState(false);
   const showDev = mode === 'dev';
 

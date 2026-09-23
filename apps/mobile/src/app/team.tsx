@@ -4,7 +4,7 @@
  * pick the lead — crew.create is atomic server-side.
  */
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useCommand, useSelect } from '@/lib/data';
 import { notify } from '@/lib/notice';
@@ -18,17 +18,17 @@ interface CrewListRow { id: string; name: string; color: string; lead_user_id: s
 export default function TeamScreen() {
   const staff = useSelect<StaffListRow>('app_user', 'select=id,name,role,phone,auth_user_id,hourly_rate_cents&order=role,name');
   const store = useSessionStore();
-  const [invite, setInvite] = useState<{ name: string; code: string } | null>(null);
+  const [invite, setInvite] = useState<{ name: string; code: string; phone: string } | null>(null);
   const [inviteErr, setInviteErr] = useState<string | null>(null);
   // Hourly cost (owner-only): the job-costing input. Tap the rate to edit.
   const [rateFor, setRateFor] = useState<string | null>(null);
   const [rateDraft, setRateDraft] = useState('');
 
-  async function mintInvite(userId: string, name: string) {
+  async function mintInvite(userId: string, name: string, phone = '') {
     setInviteErr(null);
     try {
       const out = await store.client().invite(userId);
-      setInvite({ name, code: out.code });
+      setInvite({ name, code: out.code, phone });
     } catch (e) {
       setInviteErr(e instanceof Error ? e.message : 'Could not create the invite');
     }
@@ -107,7 +107,7 @@ export default function TeamScreen() {
               )}
             </View>
             {!p.auth_user_id && canManage && (
-              <Button label="Invite" variant="ghost" onPress={() => void mintInvite(p.id, p.name)} />
+              <Button label="Invite" variant="ghost" onPress={() => void mintInvite(p.id, p.name, p.phone)} />
             )}
             <Badge label={p.role} tone={p.role === 'owner' ? 'success' : p.role === 'dispatcher' ? 'info' : 'warning'} />
           </View>
@@ -117,9 +117,18 @@ export default function TeamScreen() {
         <Card>
           <Text style={styles.name}>Invite code for {invite.name}</Text>
           <Text style={styles.hint}>
-            Text this code to them. In the app they tap "Join your team", create a login, and paste it. Valid 7 days.
+            Send them this link — it opens Payrocket with the code already filled in; they just pick an email and password. Valid 7 days.
           </Text>
-          <Text selectable style={styles.code}>{invite.code}</Text>
+          <Text selectable style={styles.code} numberOfLines={2}>{inviteLink(invite.code)}</Text>
+          {invite.phone ? (
+            <Button label={`Text the link to ${invite.name.split(' ')[0]}`} variant="secondary" onPress={() => {
+              const body = `You're invited to join the team on Payrocket: ${inviteLink(invite.code)}`;
+              void Linking.openURL(`sms:${invite.phone.replace(/[^0-9+]/g, '')}${Platform.OS === 'ios' ? '&' : '?'}body=${encodeURIComponent(body)}`);
+            }} />
+          ) : null}
+          {Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard ? (
+            <Button label="Copy the link" variant="ghost" onPress={() => { void navigator.clipboard.writeText(inviteLink(invite.code)).then(() => notify('Invite link copied.')); }} />
+          ) : null}
           <Button label="Done" variant="ghost" onPress={() => setInvite(null)} />
         </Card>
       )}
@@ -214,3 +223,9 @@ const styles = StyleSheet.create({
   },
   pickRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
 });
+
+/** The join link a new teammate opens — sign-in reads ?mode=join&code= and pre-fills the code. */
+function inviteLink(code: string): string {
+  const origin = Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin : 'https://app.payrocket.ai';
+  return `${origin}/sign-in?mode=join&code=${encodeURIComponent(code)}`;
+}
