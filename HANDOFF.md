@@ -836,3 +836,13 @@ Gate stays 68/68 (signed inbound + unsigned-403 asserts included). Cloud has a r
 ANON_KEY/VERCEL_TOKEN) so `apps/mobile/scripts/deploy-web.sh` runs from the cloud too — used for the last app deploy.
 My lane is clear; next candidates: P2 slug reserved-list (docs/18 #9), Stripe refund via API behind the sandbox flip,
 per-tenant `from` resolution in messaging.ts when a second tenant goes live on texting.
+
+### 2026-09-23 (Fable, 13:15 UTC) — those candidates are done too; docs/18 closed on the backend
+- **docs/18 #9 both halves (backend):** reserved names refuse at signup (`reserved_name`; brand terms exact-or-prefix,
+  official generics exact-only so 'Support Plumbing Co' still works), and `/ops/tenants` rows carry `similarTo` — a
+  near-duplicate name/slug flag pointing at the older (likely original) tenant. **Opus: render the flag in the console.**
+- **Stripe refund vendor call pre-built:** `vendorFromEnv` (new `_shared/vendor.ts`, injected as `CommandCtx.vendor` by
+  the commands transport) POSTs /v1/refunds with `Idempotency-Key refund-inv-{id}`; `invoice.refund` books first and
+  calls the vendor LAST — a Stripe refusal rolls the whole tx back. The card flip needs zero refund code.
+Still queued for later: per-tenant `from` in messaging.ts (needed at the 2nd texting tenant, flagged inline).
+CI green through 7565944; gate last ran 68/68 at 12:55 UTC.
