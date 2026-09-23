@@ -189,7 +189,7 @@ export default function CustomerDetailScreen() {
           {draftMsg ? <Text style={styles.draftMsg}>{draftMsg}</Text> : null}
           {items.map((it, i) => (
             <View key={i} style={styles.itemRow}>
-              <TextInput style={[styles.input, { flex: 2, marginBottom: 0 }]} placeholder="Line item" placeholderTextColor={Colors.gray} value={it.description} onChangeText={(t) => setItems((arr) => arr.map((x, j) => (j === i ? { ...x, description: t } : x)))} accessibilityLabel={`Item ${i + 1} description`} />
+              <TextInput style={[styles.input, { flex: 2, minWidth: 0, marginBottom: 0 }]} placeholder="Line item" placeholderTextColor={Colors.gray} value={it.description} onChangeText={(t) => setItems((arr) => arr.map((x, j) => (j === i ? { ...x, description: t } : x)))} accessibilityLabel={`Item ${i + 1} description`} />
               <TextInput style={[styles.input, styles.small]} placeholder="Qty" placeholderTextColor={Colors.gray} keyboardType="number-pad" value={it.qty} onChangeText={(t) => setItems((arr) => arr.map((x, j) => (j === i ? { ...x, qty: t } : x)))} accessibilityLabel={`Item ${i + 1} quantity`} />
               <TextInput style={[styles.input, styles.small]} placeholder="$ each" placeholderTextColor={Colors.gray} keyboardType="decimal-pad" value={it.price} onChangeText={(t) => setItems((arr) => arr.map((x, j) => (j === i ? { ...x, price: t } : x)))} accessibilityLabel={`Item ${i + 1} unit price`} />
             </View>
@@ -291,7 +291,7 @@ export default function CustomerDetailScreen() {
           <TextInput style={styles.input} placeholder="Title (e.g. Spring maintenance plan)" placeholderTextColor={Colors.gray} value={invTitle} onChangeText={setInvTitle} accessibilityLabel="Invoice title" />
           {invItems.map((it, i) => (
             <View key={i} style={styles.itemRow}>
-              <TextInput style={[styles.input, { flex: 2, marginBottom: 0 }]} placeholder="Line item" placeholderTextColor={Colors.gray} value={it.description} onChangeText={(t) => setInvItems((arr) => arr.map((x, j) => (j === i ? { ...x, description: t } : x)))} accessibilityLabel={`Invoice item ${i + 1} description`} />
+              <TextInput style={[styles.input, { flex: 2, minWidth: 0, marginBottom: 0 }]} placeholder="Line item" placeholderTextColor={Colors.gray} value={it.description} onChangeText={(t) => setInvItems((arr) => arr.map((x, j) => (j === i ? { ...x, description: t } : x)))} accessibilityLabel={`Invoice item ${i + 1} description`} />
               <TextInput style={[styles.input, styles.small]} placeholder="Qty" placeholderTextColor={Colors.gray} keyboardType="number-pad" value={it.qty} onChangeText={(t) => setInvItems((arr) => arr.map((x, j) => (j === i ? { ...x, qty: t } : x)))} accessibilityLabel={`Invoice item ${i + 1} quantity`} />
               <TextInput style={[styles.input, styles.small]} placeholder="$ each" placeholderTextColor={Colors.gray} keyboardType="decimal-pad" value={it.price} onChangeText={(t) => setInvItems((arr) => arr.map((x, j) => (j === i ? { ...x, price: t } : x)))} accessibilityLabel={`Invoice item ${i + 1} unit price`} />
             </View>
@@ -331,7 +331,8 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: Colors.line, borderRadius: Radius.md, paddingHorizontal: Spacing.md,
     paddingVertical: 9, fontSize: FontSizes.sm, color: Colors.ink, backgroundColor: Colors.paper, marginBottom: Spacing.sm,
   },
-  small: { flex: 1, marginBottom: 0 },
+  // minWidth 0: RN-web inputs have an intrinsic ~20ch width, so three in a row overflowed a 390px phone.
+  small: { flex: 1, minWidth: 0, marginBottom: 0 },
   itemRow: { flexDirection: 'row', gap: Spacing.xs, marginBottom: Spacing.sm },
   listRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingVertical: Spacing.sm, paddingHorizontal: Spacing.xs },
   rowBorder: { borderBottomWidth: 1, borderBottomColor: Colors.line },

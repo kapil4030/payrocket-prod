@@ -145,7 +145,7 @@ export default function EstimateDetailScreen() {
                 <TextInput style={styles.input} value={editTitle} onChangeText={setEditTitle} placeholder="Quote title" placeholderTextColor={Colors.gray} accessibilityLabel="Quote title" />
                 {editItems.map((it, i) => (
                   <View key={i} style={styles.itemEditRow}>
-                    <TextInput style={[styles.input, { flex: 2, marginBottom: 0 }]} value={it.description} onChangeText={(t) => setEditItems((arr) => arr.map((x, j) => (j === i ? { ...x, description: t } : x)))} placeholder="Line item" placeholderTextColor={Colors.gray} accessibilityLabel={`Item ${i + 1} description`} />
+                    <TextInput style={[styles.input, { flex: 2, minWidth: 0, marginBottom: 0 }]} value={it.description} onChangeText={(t) => setEditItems((arr) => arr.map((x, j) => (j === i ? { ...x, description: t } : x)))} placeholder="Line item" placeholderTextColor={Colors.gray} accessibilityLabel={`Item ${i + 1} description`} />
                     <TextInput style={[styles.input, styles.small]} value={it.qty} onChangeText={(t) => setEditItems((arr) => arr.map((x, j) => (j === i ? { ...x, qty: t } : x)))} keyboardType="number-pad" placeholder="Qty" placeholderTextColor={Colors.gray} accessibilityLabel={`Item ${i + 1} quantity`} />
                     <TextInput style={[styles.input, styles.small]} value={it.price} onChangeText={(t) => setEditItems((arr) => arr.map((x, j) => (j === i ? { ...x, price: t } : x)))} keyboardType="decimal-pad" placeholder="$ each" placeholderTextColor={Colors.gray} accessibilityLabel={`Item ${i + 1} unit price`} />
                   </View>
@@ -214,7 +214,8 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: Colors.line, borderRadius: Radius.md, paddingHorizontal: Spacing.md,
     paddingVertical: 9, fontSize: FontSizes.sm, color: Colors.ink, backgroundColor: Colors.paper, marginBottom: Spacing.sm,
   },
-  small: { flex: 1, marginBottom: 0 },
+  // minWidth 0: RN-web inputs have an intrinsic ~20ch width, so three in a row overflowed a 390px phone.
+  small: { flex: 1, minWidth: 0, marginBottom: 0 },
   itemEditRow: { flexDirection: 'row', gap: Spacing.xs, marginBottom: Spacing.sm },
   shareUrl: {
     fontSize: FontSizes.xs, color: Colors.ink, backgroundColor: Colors.paper, borderWidth: 1,

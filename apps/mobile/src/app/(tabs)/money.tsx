@@ -70,6 +70,16 @@ export default function MoneyScreen() {
   const receivables = balances.rows.find((b) => b.account === 'business:receivables');
   const revenue = balances.rows.find((b) => b.account === 'business:revenue');
 
+  // The business's books are the office's, not the crew's (docs/17 P0-7). The tab is already hidden
+  // for techs; this closes the direct link. (Row-level policies are Fable's — HANDOFF.)
+  if (session.actor?.role === 'technician') {
+    return (
+      <ScrollView contentContainerStyle={styles.screen}>
+        <Empty message="Money is for the office. Your hours and jobs are under Today and My hours." />
+      </ScrollView>
+    );
+  }
+
   return (
     <ScrollView
       contentContainerStyle={styles.screen}

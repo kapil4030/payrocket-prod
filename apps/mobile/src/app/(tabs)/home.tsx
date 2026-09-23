@@ -83,9 +83,9 @@ export default function HomeScreen() {
       {pulse && !isTech && (
         <View style={styles.keyRow}>
           <KeyStat
-            label="Cash"
-            value={fmtCents(pulse.payments.collected30dCents + pulse.payments.outstandingCents)}
-            sub={`${fmtCents(pulse.payments.collected30dCents)} in · ${fmtCents(pulse.payments.outstandingCents)} out`}
+            label="Collected, 30 days"
+            value={fmtCents(pulse.payments.collected30dCents)}
+            sub={`${fmtCents(pulse.payments.outstandingCents)} still owed to you`}
           />
           <KeyStat
             label="Revenue pipeline"

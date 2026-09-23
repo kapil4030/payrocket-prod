@@ -192,7 +192,7 @@ export default function JobDetailScreen() {
             label={cmd.busy ? 'Working…' : nextLabel}
             onPress={() => void cmd.run('job.advance', { jobId: job.id }).then((out) => {
               if (!out) return;
-              if (out.status === 'completed') notify('Job closed. The assistant is drafting the invoice — it will wait for approval under More → AI Assistant.');
+              if (out.status === 'completed') notify('Job closed. The assistant is drafting the invoice — it will wait for your OK in the Agent tab.');
               else notify(`Status updated: ${STATUS_LABEL[out.status as BoardRow['status']] ?? out.status}.`);
             })}
             disabled={cmd.busy}
