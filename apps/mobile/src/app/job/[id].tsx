@@ -64,6 +64,10 @@ export default function JobDetailScreen() {
   const [expDesc, setExpDesc] = useState('');
   const [expAmt, setExpAmt] = useState('');
   const store = useSessionStore();
+  // Declared with the other hooks — never after an early return (hooks must run in the same order).
+  // After-visit summary (docs/17 P0-5): it was only ever texted, so on the mock rail nobody could reach it.
+  const [visitUrl, setVisitUrl] = useState<string | null>(null);
+  const [visitErr, setVisitErr] = useState<string | null>(null);
   // Job costing (owner/dispatcher): price − clocked labor − expenses,
   // computed in the ledger package server-side. Refreshes with the job.
   const [costing, setCosting] = useState<JobCostingResult | null>(null);
@@ -94,9 +98,6 @@ export default function JobDetailScreen() {
 
   const myAssignment = job.assignees.find((a) => a.user_id === me?.actorId);
   const canDispatch = me?.role === 'owner' || me?.role === 'dispatcher';
-  // After-visit summary (docs/17 P0-5): it was only ever texted, so on the mock rail nobody could reach it.
-  const [visitUrl, setVisitUrl] = useState<string | null>(null);
-  const [visitErr, setVisitErr] = useState<string | null>(null);
   const canWork = canDispatch || Boolean(myAssignment);
   const seesPrices = canDispatch;
   const nextLabel = NEXT_ACTION[job.status];
