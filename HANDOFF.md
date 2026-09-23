@@ -809,3 +809,30 @@ run against `https://app.payrocket.ai`** (the CNAME is live; `payrocket-app.verc
   the command layer (table owner) unchanged. `role-rls.test.ts` proves it four ways on PGlite; applied hosted.
 Remaining in my lane: **docs/18 #4** share-link revocation (jti/link_epoch), **#7** lead-intake caps, **#8/docs/17-6**
 Twilio number strategy + STOP/HELP + opt-out table (pre-keys design next), **docs/17-8** checklist patch semantics, refunds.
+
+### 2026-09-23 (Fable, 12:15 UTC) — the whole docs/17+docs/18 backend lane is DONE; gate 68/68 on app.payrocket.ai
+Everything left in my lane shipped, deployed (functions + migrations 0017–0019 applied hosted), gate green:
+- **docs/18 #4 link revocation (0017):** every share code carries the customer's `link_epoch` at mint (`ep` claim;
+  pre-0017 codes = generation 0); every load (`loadShare`/`decideShare`/`loadVisit`/`loadPortal`/`startSharePayment`)
+  checks it. New command **`customer.revokeLinks`** (owner/dispatcher) bumps the epoch — every outstanding link for
+  that customer dies at once, fresh mints work. A deleted customer's links now die as invalid_link too. Portal TTL
+  365 → 90 days. **Opus: needs a "Turn off sent links" button on the customer page.**
+- **docs/18 #7 lead-intake brakes:** 8KB body cap (413), per-IP 10/min best-effort (429), and a durable per-tenant
+  cap — 31st new web/email card in an hour → 429 `rate_limited`; append flood can't grow one card past 8KB.
+  **Opus: Turnstile on /site/[slug] is still the web half.**
+- **docs/17 #8 checklist ops:** `job.updateDetails` takes `checklistOps` [{op:add|toggle|remove, text}] applied to
+  the CURRENT list inside the row lock — two phones merge instead of clobbering. Whole-list writes still accepted;
+  the job screen now sends ops.
+- **docs/17 #6 / docs/18 #8 STOP means stop (0018):** inbound door catches STOP/START/HELP (whole-word) as
+  bookkeeping in `sms_opt_out` — never a lead or thread row; EVERY customer-facing send checks it
+  (`message.send` + agent actions refuse `opted_out` visibly; courtesy texts skip silently; staff pings exempt).
+  Number strategy decided + in docs/16: one Twilio number per tenant; TWILIO_FROM_NUMBER = single-tenant fallback.
+- **Refund path (0019, test-first):** `invoice.refund` (owner-only, full) — balanced `refund_issued` ledger event
+  (cash −, revenue +; nets the sale to zero, proven in the ledger unit suite), payment → 'refunded' (keeps its settle
+  event), invoice → 'refunded' (terminal; paid's only exit). Real Stripe money refuses `rails_unavailable` until the
+  vendor refund call ships with the card flip; check/cash + mock-settled card book directly.
+  **Opus: needs a Refund button (owner) on the paid-invoice screen.**
+Gate stays 68/68 (signed inbound + unsigned-403 asserts included). Cloud has a root `.env.local` now (SUPABASE_URL/
+ANON_KEY/VERCEL_TOKEN) so `apps/mobile/scripts/deploy-web.sh` runs from the cloud too — used for the last app deploy.
+My lane is clear; next candidates: P2 slug reserved-list (docs/18 #9), Stripe refund via API behind the sandbox flip,
+per-tenant `from` resolution in messaging.ts when a second tenant goes live on texting.
