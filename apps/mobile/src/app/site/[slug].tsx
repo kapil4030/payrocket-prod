@@ -8,11 +8,12 @@
  * "every tenant should be able to build their website."
  */
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { SUPABASE_URL } from '@/lib/config';
+import { useSession } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 
 const MaxContentWidth = 640;
@@ -95,6 +96,8 @@ export default function PublicBusinessSiteScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const [site, setSite] = useState<PublicSite | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const session = useSession();
+  const router = useRouter();
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [name, setName] = useState('');
@@ -158,6 +161,12 @@ export default function PublicBusinessSiteScreen() {
         <Ionicons name="globe-outline" size={40} color={Colors.gray} />
         <Text style={styles.notFoundTitle}>This page isn't available</Text>
         <Text style={styles.notFoundBody}>This business hasn't published a site at this address.</Text>
+        {session.status === 'signed_in' && session.actor?.role === 'owner' ? (
+          // The owner hitting their own unpublished site got the same dead end as a stranger (Kapil, Sep 23).
+          <Pressable onPress={() => router.push('/website' as never)} accessibilityRole="button" style={styles.ownerHint}>
+            <Text style={styles.ownerHintText}>Is this your site? It isn't published yet — open Website and switch on Published.</Text>
+          </Pressable>
+        ) : null}
       </View>
     );
   }
@@ -362,6 +371,8 @@ const styles = StyleSheet.create({
   notFoundWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.xxl, gap: Spacing.sm, minHeight: 400 },
   notFoundTitle: { fontSize: FontSizes.lg, fontWeight: '800', color: Colors.ink, marginTop: Spacing.sm },
   notFoundBody: { fontSize: FontSizes.sm, color: Colors.slate, textAlign: 'center' },
+  ownerHint: { marginTop: Spacing.md, backgroundColor: Colors.navy, borderRadius: Radius.md, paddingVertical: Spacing.md, paddingHorizontal: Spacing.lg, maxWidth: 420 },
+  ownerHintText: { color: Colors.white, fontWeight: '700', fontSize: FontSizes.sm, textAlign: 'center' },
 
   hero: { paddingTop: Spacing.xxl, paddingBottom: Spacing.xxl, alignItems: 'center', paddingHorizontal: Spacing.lg },
   heroInner: { width: '100%', maxWidth: MaxContentWidth, alignItems: 'center' },

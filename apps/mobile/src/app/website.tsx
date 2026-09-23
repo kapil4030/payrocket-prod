@@ -156,6 +156,13 @@ export default function WebsiteScreen() {
       <Pressable onPress={() => Linking.openURL(url)} accessibilityRole="button">
         <Text style={styles.copyLink}>Open the live link ↗</Text>
       </Pressable>
+      {!published ? (
+        // Unpublished is the default after signup; say so up top, not only in the last card.
+        <Card style={{ backgroundColor: Colors.warningBg }}>
+          <Text style={{ color: Colors.ink, fontWeight: '700' }}>Your site is hidden — visitors see "This page isn't available".</Text>
+          <Button label={cmd.busy ? 'Publishing…' : 'Publish my site'} onPress={() => void togglePublish(true)} disabled={cmd.busy} />
+        </Card>
+      ) : null}
 
       <SectionLabel>Business details</SectionLabel>
       <Card>
