@@ -99,3 +99,24 @@ test('the trust dial tightens — and the database refuses any loosening', async
   assert.equal(log.length, 2);
   assert.match(log[1].description, /send_reminder → human/);
 });
+
+test('checklist ops (docs/17 #8): concurrent adds and toggles MERGE instead of clobbering', async () => {
+  type Out = { checklist: { text: string; done: boolean }[] };
+  // Baseline list (whole-list write, the old path, still allowed).
+  await run('job.updateDetails', { jobId: 'j1', patch: { checklist: [{ text: 'A', done: false }, { text: 'B', done: false }] } });
+
+  // Phone 1 adds C while phone 2 toggles A — the second write no longer
+  // erases the first's item, which is the exact docs/17 walkthrough loss.
+  await run('job.updateDetails', { jobId: 'j1', patch: { checklistOps: [{ op: 'add', text: 'C' }] } });
+  const merged = await run<Out>('job.updateDetails', { jobId: 'j1', patch: { checklistOps: [{ op: 'toggle', text: 'A', done: true }] } });
+  assert.deepEqual(merged.checklist, [{ text: 'A', done: true }, { text: 'B', done: false }, { text: 'C', done: false }]);
+
+  // remove; duplicate add is a no-op; toggling a vanished item is a no-op.
+  const afterRemove = await run<Out>('job.updateDetails', { jobId: 'j1', patch: { checklistOps: [{ op: 'remove', text: 'B' }, { op: 'add', text: 'C' }, { op: 'toggle', text: 'B', done: true }] } });
+  assert.deepEqual(afterRemove.checklist, [{ text: 'A', done: true }, { text: 'C', done: false }]);
+
+  // Junk refuses: both shapes at once, unknown op, blank text.
+  await rejects(run('job.updateDetails', { jobId: 'j1', patch: { checklist: [], checklistOps: [] } }), 'invalid_checklist');
+  await rejects(run('job.updateDetails', { jobId: 'j1', patch: { checklistOps: [{ op: 'rename', text: 'A' }] } }), 'invalid_checklist');
+  await rejects(run('job.updateDetails', { jobId: 'j1', patch: { checklistOps: [{ op: 'add', text: '  ' }] } }), 'invalid_checklist');
+});

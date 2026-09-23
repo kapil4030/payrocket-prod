@@ -115,16 +115,19 @@ export default function JobDetailScreen() {
     conflict = hit ?? null;
   }
 
+  // Item-level ops (docs/17 #8): the server merges into the CURRENT list, so
+  // two phones editing at once can't clobber each other's items the way
+  // whole-list writes did.
   async function toggleItem(index: number) {
     if (!det) return;
-    const checklist = det.checklist.map((c, i) => (i === index ? { ...c, done: !c.done } : c));
-    await cmd.run('job.updateDetails', { jobId: job.id, patch: { checklist } });
+    const item = det.checklist[index];
+    if (!item) return;
+    await cmd.run('job.updateDetails', { jobId: job.id, patch: { checklistOps: [{ op: 'toggle', text: item.text, done: !item.done }] } });
   }
 
   async function addItem() {
     if (!det || !newItem.trim()) return;
-    const checklist = [...det.checklist, { text: newItem.trim(), done: false }];
-    const ok = await cmd.run('job.updateDetails', { jobId: job.id, patch: { checklist } });
+    const ok = await cmd.run('job.updateDetails', { jobId: job.id, patch: { checklistOps: [{ op: 'add', text: newItem.trim() }] } });
     if (ok) setNewItem('');
   }
 

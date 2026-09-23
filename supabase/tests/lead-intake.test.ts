@@ -106,3 +106,33 @@ test('email-only is enough — the shop can still reply', async () => {
   assert.equal(rows[0].email, 'jane@example.com');
   assert.equal(rows[0].name, 'jane@example.com');
 });
+
+test('spam brake (docs/18 #7): the 31st new card in an hour is refused; appends still land', async () => {
+  // Fill the hour's budget with distinct numbers (each makes a NEW card).
+  // Some cards already exist from the tests above — top up to the cap.
+  const { rows } = await db.query<{ n: number }>(
+    `select count(*)::int as n from lead where tenant_id = '${T}' and source in ('website','email') and created_at > now() - interval '1 hour'`);
+  for (let i = (rows[0] as { n: number }).n; i < 30; i++) {
+    await inTx((q2) => handleWebLead(q2, T, { name: `Caller ${i}`, phone: `+1512777${String(1000 + i)}`, message: 'help' }));
+  }
+  await assert.rejects(
+    inTx((q2) => handleWebLead(q2, T, { name: 'One more', phone: '+15127779999', message: 'help' })),
+    (e: Error) => (e as CommandError).code === 'rate_limited',
+  );
+  // A repeat from a number with an OPEN card appends — no new card, no refusal.
+  // (Jane's card from the first test is still open.)
+  const again = await inTx((q2) => handleWebLead(q2, T, { phone: '+15125550300', message: 'still waiting' }));
+  assert.equal(again.appended, true);
+});
+
+test('append flood cannot balloon one card past the cap', async () => {
+  const { rows } = await db.query<{ id: string; message: string }>(
+    `select id, message from lead where tenant_id = '${T}' and right(regexp_replace(phone, '\\D', '', 'g'), 10) = '5125550300'`);
+  const lead = rows[0] as { id: string };
+  const big = 'x'.repeat(1900);
+  for (let i = 0; i < 8; i++) {
+    await inTx((q2) => handleWebLead(q2, T, { phone: '+15125550300', message: big }));
+  }
+  const after8 = await db.query<{ len: number }>(`select length(message)::int as len from lead where tenant_id = '${T}' and id = '${lead.id}'`);
+  assert.ok((after8.rows[0] as { len: number }).len <= 8000, `card stopped at the cap (got ${(after8.rows[0] as { len: number }).len})`);
+});

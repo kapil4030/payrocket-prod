@@ -32,6 +32,13 @@ export interface WebLeadResult {
 
 const MAX_MESSAGE = 2000;
 const MAX_FIELD = 200;
+/** A lead card's message stops growing here — endless appends from one
+ * number can't balloon a row (docs/18 #7). */
+const MAX_CARD = 8000;
+/** Per-tenant creation cap (docs/18 #7): more web/email leads than this in
+ * an hour is a spam run, not a busy day — each one pings staff (0015), so
+ * this also caps the SMS bill the day texting is real. */
+const MAX_LEADS_PER_HOUR = 30;
 
 const clean = (s: string | undefined, max = MAX_FIELD): string => (s ?? '').trim().slice(0, max);
 
@@ -72,11 +79,25 @@ export async function handleWebLead(
     );
     if (open.length > 0) {
       await db.query(
-        `update lead set message = case when message = '' then $3 else message || E'\n' || $3 end where tenant_id = $1 and id = $2`,
+        `update lead set message = left(case when message = '' then $3 else message || E'\n' || $3 end, ${MAX_CARD})
+         where tenant_id = $1 and id = $2`,
         [tenantId, open[0].id, message],
       );
       return { leadId: open[0].id, appended: true };
     }
+  }
+
+  // Spam brake: cap NEW cards per tenant per hour (appends above don't count
+  // — they make no noise). Durable and multi-instance-correct because it
+  // reads the lead table itself; the transport adds a best-effort per-IP
+  // limiter in front.
+  const { rows: recent } = await db.query<{ n: number }>(
+    `select count(*)::int as n from lead
+     where tenant_id = $1 and source in ('website', 'email') and created_at > now() - interval '1 hour'`,
+    [tenantId],
+  );
+  if (Number(recent[0]?.n ?? 0) >= MAX_LEADS_PER_HOUR) {
+    throw new CommandError('rate_limited', 'too many requests right now — please call the shop directly');
   }
 
   // The system actor (worker convention): attributable, FK-safe.

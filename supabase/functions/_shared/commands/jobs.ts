@@ -241,9 +241,23 @@ export interface ChecklistItem {
   done: boolean;
 }
 
+/**
+ * Item-level checklist edits (docs/17 #8). Two phones each sending the WHOLE
+ * list races: the second write silently drops the first's added item. Ops are
+ * applied to the CURRENT list inside the row lock, so concurrent adds and
+ * toggles merge instead of clobbering. Items are keyed by their text (they
+ * have no ids); a toggle/remove whose text is gone is a no-op — a teammate
+ * removed it first, and the returned list tells the client the truth.
+ */
+export type ChecklistOp =
+  | { op: 'add'; text: string }
+  | { op: 'toggle'; text: string; done: boolean }
+  | { op: 'remove'; text: string };
+
 export interface UpdateJobDetailsInput {
   notes?: string;
   checklist?: ChecklistItem[];
+  checklistOps?: ChecklistOp[];
 }
 
 /**
@@ -253,8 +267,14 @@ export interface UpdateJobDetailsInput {
  */
 export async function updateJobDetails(ctx: CommandCtx, jobId: string, patch: UpdateJobDetailsInput): Promise<{ notes: string; checklist: ChecklistItem[] }> {
   requireRole(ctx, ['owner', 'dispatcher', 'technician']);
-  if (patch.notes === undefined && patch.checklist === undefined) {
+  if (patch.notes === undefined && patch.checklist === undefined && patch.checklistOps === undefined) {
     throw new CommandError('empty_patch', 'nothing to change');
+  }
+  if (patch.checklist !== undefined && patch.checklistOps !== undefined) {
+    throw new CommandError('invalid_checklist', 'send checklist OR checklistOps, not both');
+  }
+  if (patch.checklistOps !== undefined && (!Array.isArray(patch.checklistOps) || patch.checklistOps.length > 50)) {
+    throw new CommandError('invalid_checklist', 'checklistOps must be a list of at most 50 operations');
   }
   let checklist: ChecklistItem[] | null = null;
   if (patch.checklist !== undefined) {
@@ -282,6 +302,31 @@ export async function updateJobDetails(ctx: CommandCtx, jobId: string, patch: Up
     if (mine.length === 0) throw new CommandError('forbidden', 'only assignees update a job they are not staff on');
   }
 
+  // Ops path: read the CURRENT list under the lock and apply item edits to it.
+  if (patch.checklistOps !== undefined) {
+    const { rows: cur } = await ctx.db.query<{ checklist: ChecklistItem[] }>(
+      `select checklist from job where tenant_id = $1 and id = $2`,
+      [ctx.tenantId, jobId],
+    );
+    const list: ChecklistItem[] = Array.isArray(cur[0]?.checklist) ? [...cur[0].checklist] : [];
+    for (const raw of patch.checklistOps) {
+      const text = typeof raw?.text === 'string' ? raw.text.trim().slice(0, 200) : '';
+      if (!text) throw new CommandError('invalid_checklist', 'every operation needs item text');
+      const i = list.findIndex((it) => it.text === text);
+      if (raw.op === 'add') {
+        if (i === -1) list.push({ text, done: false });
+      } else if (raw.op === 'toggle') {
+        if (i !== -1) list[i] = { text, done: raw.done === true };
+      } else if (raw.op === 'remove') {
+        if (i !== -1) list.splice(i, 1);
+      } else {
+        throw new CommandError('invalid_checklist', `unknown checklist op "${(raw as { op?: string })?.op}"`);
+      }
+    }
+    if (list.length > 50) throw new CommandError('invalid_checklist', 'checklist must stay at 50 items or fewer');
+    checklist = list;
+  }
+
   const { rows } = await ctx.db.query<{ notes: string; checklist: ChecklistItem[] }>(
     `update job set
        notes = coalesce($3, notes),
@@ -291,7 +336,7 @@ export async function updateJobDetails(ctx: CommandCtx, jobId: string, patch: Up
      returning notes, checklist`,
     [ctx.tenantId, jobId, patch.notes ?? null, checklist ?? null],
   );
-  const changed = [patch.notes !== undefined ? 'notes' : '', checklist ? 'checklist' : ''].filter(Boolean).join(' + ');
+  const changed = [patch.notes !== undefined ? 'notes' : '', checklist !== null ? 'checklist' : ''].filter(Boolean).join(' + ');
   await logActivity(ctx, 'job_updated', 'job', jobId, `Updated ${changed || 'details'}`);
   return rows[0];
 }

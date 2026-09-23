@@ -43,11 +43,34 @@ async function resolveTenantBySlug(db: Q, slug: string): Promise<string> {
   return rows[0].id;
 }
 
+// Best-effort per-IP brake (docs/18 #7): in-memory, so it resets on cold
+// start and doesn't span instances — the durable per-tenant cap lives in
+// _shared/lead-intake.ts. This one just blunts a naive single-IP flood.
+const MAX_BODY = 8 * 1024;
+const IP_LIMIT = 10; // per minute
+const ipHits = new Map<string, { n: number; resetAt: number }>();
+function ipAllowed(ip: string, nowMs: number): boolean {
+  const cur = ipHits.get(ip);
+  if (!cur || nowMs > cur.resetAt) {
+    if (ipHits.size > 10_000) ipHits.clear(); // bound memory under a spoofed-IP flood
+    ipHits.set(ip, { n: 1, resetAt: nowMs + 60_000 });
+    return true;
+  }
+  cur.n += 1;
+  return cur.n <= IP_LIMIT;
+}
+
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
 
-  const body = (await req.json().catch(() => null)) as (WebLeadInput & { slug?: string }) | null;
+  const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown';
+  if (!ipAllowed(ip, Date.now())) return json({ error: 'too many requests — please call us instead' }, 429);
+
+  const raw = await req.text().catch(() => '');
+  if (raw.length > MAX_BODY) return json({ error: 'request too large' }, 413);
+  let body: (WebLeadInput & { slug?: string }) | null = null;
+  try { body = JSON.parse(raw); } catch { /* handled below */ }
   if (!body || typeof body !== 'object') return json({ error: 'bad request' }, 400);
   const { slug, ...input } = body;
 
@@ -62,7 +85,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // The honeypot path reads exactly like success — bots learn nothing.
     return json({ ok: true });
   } catch (e) {
-    if (e instanceof CommandError) return json({ error: e.message, code: e.code }, e.code === 'not_found' ? 404 : 400);
+    if (e instanceof CommandError) {
+      const status = e.code === 'not_found' ? 404 : e.code === 'rate_limited' ? 429 : 400;
+      return json({ error: e.message, code: e.code }, status);
+    }
     console.error('lead-intake failed:', e);
     return json({ error: 'something went wrong — please call us instead' }, 500);
   }
