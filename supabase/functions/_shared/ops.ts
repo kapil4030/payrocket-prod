@@ -174,6 +174,10 @@ export interface TenantRow {
   gpvCents: number;
   outstandingCents: number;
   lastActivityAt: string | null;
+  /** Another tenant this one's name near-duplicates (docs/18 #9): same
+   * normalized name, or a numeric-suffix slug of an earlier slug. Null when
+   * the name is its own. The console shows it as an impersonation flag. */
+  similarTo: { id: string; name: string; slug: string } | null;
 }
 
 export async function computeTenantRows(db: Q, limit = 200): Promise<TenantRow[]> {
@@ -192,10 +196,26 @@ export async function computeTenantRows(db: Q, limit = 200): Promise<TenantRow[]
      from tenant t order by t.created_at desc limit $1`,
     [limit],
   );
+  // Near-duplicate flag (docs/18 #9): normalized-name collisions and
+  // numeric-suffix slugs point at the OLDER tenant — the likely original.
+  const norm = (n: string) => n.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const asc = [...rows].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const byName = new Map<string, { id: string; name: string; slug: string }>();
+  const bySlug = new Map<string, { id: string; name: string; slug: string }>();
+  const similar = new Map<string, { id: string; name: string; slug: string }>();
+  for (const r of asc) {
+    const key = norm(r.name);
+    const suffix = /^(.*)-\d+$/.exec(r.slug)?.[1];
+    const hit = byName.get(key) ?? (suffix ? bySlug.get(suffix) : undefined);
+    if (hit && hit.id !== r.id) similar.set(r.id, hit);
+    if (!byName.has(key)) byName.set(key, { id: r.id, name: r.name, slug: r.slug });
+    if (!bySlug.has(r.slug)) bySlug.set(r.slug, { id: r.id, name: r.name, slug: r.slug });
+  }
   return rows.map((r) => ({
     id: r.id, name: r.name, slug: r.slug, createdAt: r.created_at,
     users: r.users, customers: r.customers, openJobs: r.open_jobs,
     gpvCents: Number(r.gpv), outstandingCents: Number(r.outstanding),
     lastActivityAt: r.last_activity,
+    similarTo: similar.get(r.id) ?? null,
   }));
 }

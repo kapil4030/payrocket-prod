@@ -90,3 +90,18 @@ test('tenant rows: the console book-of-business table', async () => {
   assert.equal(typeof acme!.gpvCents, 'number');
   assert.equal(typeof acme!.openJobs, 'number');
 });
+
+test('near-duplicate names are flagged toward the older tenant (docs/18 #9)', async () => {
+  const { computeTenantRows } = await import('../functions/_shared/ops.ts');
+  await db.exec(`
+    insert into tenant (id, name, slug, created_at) values
+      ('t-dupe-1', 'ACME  HVAC!', 'acme-hvac-2', now() + interval '1 hour'),
+      ('t-honest', 'Bluebird Plumbing', 'bluebird-plumbing', now() + interval '1 hour');
+  `);
+  const rows = await computeTenantRows({ query: (t: string, p?: unknown[]) => db.query(t, p) } as unknown as Q);
+  const dupe = rows.find((r) => r.id === 't-dupe-1');
+  const honest = rows.find((r) => r.id === 't-honest');
+  // 'ACME  HVAC!' normalizes to the seeded 'Acme HVAC' (slug 'acme').
+  assert.equal(dupe!.similarTo?.slug, 'acme', 'same normalized name points at the original');
+  assert.equal(honest!.similarTo, null, 'a unique name carries no flag');
+});
