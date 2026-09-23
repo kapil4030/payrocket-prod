@@ -5,13 +5,13 @@
 // the fully-automated SMS flow, and hears one honest sentence of TwiML.
 // Logic in _shared/inbound-voice.ts, contract-tested on PGlite.
 //
-// Env: TWILIO_AUTH_TOKEN (signature; REQUIRED unless FIELD_OS_RAILS=mock),
+// Env: TWILIO_AUTH_TOKEN (signature; REQUIRED except FIELD_OS_ENV=local),
 // FIELD_OS_INBOUND_TENANT (tenant pin while single-tenant), Twilio sender
 // config for the text-back (rails.ts).
 import { sql } from '../_shared/db.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
-import { resolveInboundTenant, verifyTwilioSignature } from '../_shared/inbound-sms.ts';
+import { inboundAuthPolicy, resolveInboundTenant, verifyTwilioSignatureLenientScheme } from '../_shared/inbound-sms.ts';
 import { TWIML_MISSED, handleMissedCall } from '../_shared/inbound-voice.ts';
 import { messagingFromEnv } from '../_shared/messaging.ts';
 
@@ -26,12 +26,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const params: Record<string, string> = {};
   for (const [k, v] of form.entries()) if (typeof v === 'string') params[k] = v;
 
+  // Signature policy is rail-INDEPENDENT (docs/18 P0-1): a set token always
+  // verifies; a missing one refuses unless FIELD_OS_ENV=local.
   const authToken = Deno.env.get('TWILIO_AUTH_TOKEN') ?? '';
   const rails = messagingFromEnv((k) => Deno.env.get(k));
-  if (rails.mode !== 'mock') {
-    if (!authToken) return new Response('server missing TWILIO_AUTH_TOKEN', { status: 500 });
-    const ok = await verifyTwilioSignature(authToken, req.url, params, req.headers.get('x-twilio-signature') ?? '');
-    if (!ok) return new Response('bad signature', { status: 403 });
+  const auth = inboundAuthPolicy(authToken, (k) => Deno.env.get(k));
+  if (auth.mode === 'refuse') {
+    console.warn('inbound-voice refused: no TWILIO_AUTH_TOKEN configured and not local');
+    return new Response('forbidden', { status: 403 });
+  }
+  if (auth.mode === 'verify') {
+    const ok = await verifyTwilioSignatureLenientScheme(authToken, req.url, params, req.headers.get('x-twilio-signature') ?? '');
+    if (!ok) {
+      console.warn('inbound-voice rejected bad signature (From:', params.From ?? '?', ')');
+      return new Response('bad signature', { status: 403 });
+    }
   }
 
   try {

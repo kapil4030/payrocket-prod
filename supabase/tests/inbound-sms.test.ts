@@ -12,7 +12,7 @@ import { decide } from '@field-os/agent';
 
 import type { Q } from '../functions/_shared/commands/context.ts';
 import { CommandError } from '../functions/_shared/commands/context.ts';
-import { handleInboundSms, resolveInboundTenant, twilioSignature, verifyTwilioSignature } from '../functions/_shared/inbound-sms.ts';
+import { handleInboundSms, inboundAuthPolicy, resolveInboundTenant, twilioSignature, verifyTwilioSignature, verifyTwilioSignatureLenientScheme } from '../functions/_shared/inbound-sms.ts';
 import { toDomainEvent } from '../functions/_shared/domain-events.ts';
 import type { OutboxRow } from '../functions/_shared/domain-events.ts';
 
@@ -125,4 +125,28 @@ test('Twilio signatures: genuine accepts; tampered body, wrong token, and reorde
   assert.equal(await verifyTwilioSignature('wrong-token', url, params, sig), false);
   assert.equal(await verifyTwilioSignature('auth-token', 'https://evil.example/hook', params, sig), false);
   assert.equal(await verifyTwilioSignature('auth-token', url, params, ''), false);
+});
+
+test('door policy (docs/18 P0-1): secret verifies whatever the rail; no secret refuses unless local', async () => {
+  const env = (vars: Record<string, string>) => (k: string) => vars[k];
+  // A configured secret ALWAYS verifies — even on the mock rail.
+  assert.deepEqual(inboundAuthPolicy('tok', env({ FIELD_OS_RAILS: 'mock' })), { mode: 'verify' });
+  assert.deepEqual(inboundAuthPolicy('tok', env({ FIELD_OS_RAILS: 'live' })), { mode: 'verify' });
+  // No secret: only an explicit local env may skip; production refuses.
+  assert.deepEqual(inboundAuthPolicy('', env({ FIELD_OS_ENV: 'local' })), { mode: 'skip' });
+  assert.deepEqual(inboundAuthPolicy('', env({ FIELD_OS_RAILS: 'mock' })), { mode: 'refuse' });
+  assert.deepEqual(inboundAuthPolicy('', env({})), { mode: 'refuse' });
+
+  // Scheme-lenient verify: a proxy that hands the runtime http:// still
+  // verifies a signature minted over https:// — and a bad one still fails.
+  const url = 'https://example.supabase.co/functions/v1/inbound-sms';
+  const params = { From: '+15125550201', Body: 'hi' };
+  const sig = await twilioSignature('tok', url, params);
+  assert.equal(await verifyTwilioSignatureLenientScheme('tok', url.replace('https:', 'http:'), params, sig), true);
+  assert.equal(await verifyTwilioSignatureLenientScheme('tok', url, params, sig), true);
+  // Supabase's gateway strips /functions/v1 AND flips the scheme (measured
+  // live) — the signature over the public URL must still verify.
+  assert.equal(await verifyTwilioSignatureLenientScheme('tok', 'http://example.supabase.co/inbound-sms', params, sig), true);
+  assert.equal(await verifyTwilioSignatureLenientScheme('wrong', url.replace('https:', 'http:'), params, sig), false);
+  assert.equal(await verifyTwilioSignatureLenientScheme('wrong', 'http://example.supabase.co/inbound-sms', params, sig), false);
 });

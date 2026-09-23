@@ -31,6 +31,48 @@ export async function verifyTwilioSignature(authToken: string, url: string, para
   return diff === 0;
 }
 
+// ---------------------------------------------------------------- door policy
+
+export type InboundAuthVerdict = { mode: 'verify' } | { mode: 'skip' } | { mode: 'refuse' };
+
+/**
+ * Whether a webhook door verifies, skips, or refuses (docs/18 P0-1).
+ * Verification is decoupled from the RAIL: production ran on the mock rail
+ * with the doors wide open — anyone who guessed a shop's number could POST a
+ * fake customer text into its Messages and trigger the agent. Now: a
+ * configured secret always verifies; no secret refuses (403) unless
+ * FIELD_OS_ENV=local says this is a laptop.
+ */
+export function inboundAuthPolicy(secret: string, env: (k: string) => string | undefined): InboundAuthVerdict {
+  if (secret) return { mode: 'verify' };
+  if ((env('FIELD_OS_ENV') ?? '') === 'local') return { mode: 'skip' };
+  return { mode: 'refuse' };
+}
+
+/**
+ * Twilio signs the EXACT configured URL, but Supabase's gateway hands the
+ * runtime a rewritten one — measured live: `http://{ref}.supabase.co/inbound-sms`
+ * for a request signed over `https://{ref}.supabase.co/functions/v1/inbound-sms`
+ * (scheme flipped AND the /functions/v1 prefix stripped). Verify against the
+ * URL as seen plus its public reconstructions — each candidate is still a
+ * full HMAC over the whole URL + sorted params, never looser.
+ */
+export async function verifyTwilioSignatureLenientScheme(authToken: string, url: string, params: Record<string, string>, signature: string): Promise<boolean> {
+  const candidates = [url];
+  const httpsUrl = url.replace(/^http:/, 'https:');
+  if (httpsUrl !== url) candidates.push(httpsUrl);
+  try {
+    const u = new URL(httpsUrl);
+    if (!u.pathname.startsWith('/functions/v1/')) {
+      candidates.push(`${u.origin}/functions/v1${u.pathname}${u.search}`);
+    }
+  } catch { /* unparseable — the plain candidates stand */ }
+  for (const c of candidates) {
+    if (await verifyTwilioSignature(authToken, c, params, signature)) return true;
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------- routing
 
 /**

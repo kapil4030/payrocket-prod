@@ -5,11 +5,12 @@
 //
 // Auth: the provider can't sign like Twilio, so the webhook URL carries a
 // shared secret — set INBOUND_EMAIL_SECRET and configure the provider to POST
-// to .../inbound-email?secret=<value>. Mock mode skips the check for local runs.
+// to .../inbound-email?secret=<value>. Only FIELD_OS_ENV=local may skip the
+// check (docs/18 P0-1) — the rail no longer decides.
 import { sql } from '../_shared/db.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
-import { resolveInboundTenant } from '../_shared/inbound-sms.ts';
+import { inboundAuthPolicy, resolveInboundTenant } from '../_shared/inbound-sms.ts';
 import { handleWebLead } from '../_shared/lead-intake.ts';
 
 const json = (body: unknown, status = 200) =>
@@ -34,11 +35,17 @@ function parseEmail(p: Record<string, unknown>): { fromEmail: string; fromName: 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
 
+  // Secret policy is rail-INDEPENDENT (docs/18 P0-1): a set secret always
+  // verifies; a missing one refuses unless FIELD_OS_ENV=local.
   const secret = Deno.env.get('INBOUND_EMAIL_SECRET') ?? '';
-  const mock = (Deno.env.get('FIELD_OS_RAILS') ?? 'mock') === 'mock';
-  if (!mock) {
-    if (!secret) return json({ error: 'server missing INBOUND_EMAIL_SECRET' }, 500);
-    if (new URL(req.url).searchParams.get('secret') !== secret) return json({ error: 'forbidden' }, 403);
+  const auth = inboundAuthPolicy(secret, (k) => Deno.env.get(k));
+  if (auth.mode === 'refuse') {
+    console.warn('inbound-email refused: no INBOUND_EMAIL_SECRET configured and not local');
+    return json({ error: 'forbidden' }, 403);
+  }
+  if (auth.mode === 'verify' && new URL(req.url).searchParams.get('secret') !== secret) {
+    console.warn('inbound-email rejected: bad secret');
+    return json({ error: 'forbidden' }, 403);
   }
 
   const payload = (await req.json().catch(() => null)) as Record<string, unknown> | null;

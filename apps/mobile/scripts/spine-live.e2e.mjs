@@ -231,7 +231,9 @@ if (est2) {
 const CRON = process.env.FIELD_OS_CRON_SECRET ?? '';
 
 // two-way messaging: office → customer, customer replies via the REAL
-// inbound-sms door (mock rails = no Twilio signature), thread holds both.
+// inbound-sms door — SIGNED like Twilio signs (docs/18 P0-1: the door
+// verifies whatever the rail; unsigned must bounce). Needs TWILIO_AUTH_TOKEN
+// in the env (the same secret set on the Supabase project).
 r = await cmd('message.send', { customerId, body: 'On our way!' });
 ok('message.send (office → customer)', r.status === 200, JSON.stringify(r.body).slice(0, 120));
 // claim a texting number for THIS tenant so the multi-tenant inbound door
@@ -239,8 +241,20 @@ ok('message.send (office → customer)', r.status === 200, JSON.stringify(r.body
 const myNumber = `+1512${String(stamp).slice(-7)}`;
 r = await cmd('settings.update', { inboundNumber: myNumber });
 ok('settings.update claims the texting number', r.status === 200, JSON.stringify(r.body).slice(0, 120));
-const inb = await fetch(`${SUPA}/functions/v1/inbound-sms`, { method: 'POST', body: new URLSearchParams({ From: '+15125551001', Body: 'How much do I owe you?', To: myNumber }) });
-ok('customer reply lands through inbound-sms', inb.ok);
+const TWILIO_TOKEN = process.env.TWILIO_AUTH_TOKEN ?? '';
+const twilioSign = async (url, params) => {
+  const data = url + Object.keys(params).sort().map((k) => k + params[k]).join('');
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(TWILIO_TOKEN), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(data)));
+  return btoa(String.fromCharCode(...sig));
+};
+const inbUrl = `${SUPA}/functions/v1/inbound-sms`;
+const inbParams = { From: '+15125551001', Body: 'How much do I owe you?', To: myNumber };
+// unsigned first: the door must refuse it (403), not thread it.
+const forged = await fetch(inbUrl, { method: 'POST', body: new URLSearchParams(inbParams) });
+ok('an UNSIGNED inbound POST is refused', forged.status === 403, String(forged.status));
+const inb = await fetch(inbUrl, { method: 'POST', headers: { 'x-twilio-signature': await twilioSign(inbUrl, inbParams) }, body: new URLSearchParams(inbParams) });
+ok('customer reply lands through inbound-sms (signed)', inb.ok, String(inb.status));
 await new Promise((s) => setTimeout(s, 1500));
 r = await cmd('message.list', { customerId });
 const mbodies = (r.body?.result ?? []).map((m) => m.body);
