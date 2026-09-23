@@ -776,3 +776,11 @@ the Mac `field-os-prod/.env.local` and Vercel `payrocket-ops` env. `spine-live.e
 - (Opus) **Marketing truth pass (payrocket-web, the single marketing source; `landing/` is retired):** financing,
   earned-wage cash-out, cash forecast, Payrocket card & payouts, working capital and QuickBooks sync now marked
   "coming soon"; removed "works offline" and "same-day ACH" claims; added maintenance plans + invite-by-link.
+- (Opus, 10:50 UTC) **INCIDENT, resolved in ~3 min:** the two app deploys at 10:47:16/10:47:25 UTC (Fable, with 420c5d0)
+  shipped **without the SPA rewrites** → every deep link (/sign-in, /home, /s/…, /p/…) returned **404** on
+  app.payrocket.ai. Opus promoted the previous build, then redeployed main (420c5d0 + 7d8c4f3) via
+  `apps/mobile/scripts/deploy-web.sh`. **Always deploy the app with that script** — it writes `dist/vercel.json`
+  (rewrites + security headers + noindex), checks the bundle's env, and deploys from a scratch dir. After a manual
+  promote, confirm the next CLI deploy actually became production (Vercel may keep the promoted one pinned).
+- (Opus) Verified live after 420c5d0: honest rails work — with the card rail off, /s says "Online card payment is
+  coming soon…" and the office records the check; money-week e2e updated to that path and green; share bad-code now 422.
