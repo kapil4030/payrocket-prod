@@ -15,6 +15,7 @@
 import { newId } from '@field-os/types';
 
 import type { CommandCtx } from './context.ts';
+import { assertSmsAllowed } from '../optout.ts';
 import { CommandError, emitOutbox, logActivity, requireRole } from './context.ts';
 
 export interface MessageRow {
@@ -93,7 +94,12 @@ export async function sendMessage(ctx: CommandCtx, input: ThreadKey & { body?: s
     (t.customerId ?? t.techUserId)!, `Message sent: ${body.slice(0, 80)}`);
 
   // Send last (customer threads only) — a failed SMS rolls the row back too.
-  if (phone && ctx.rails) await ctx.rails.sendSms(phone, body);
+  // STOP means stop (0018): a deliberate send to an opted-out customer is
+  // refused visibly, and the throw rolls the message row back with it.
+  if (phone && ctx.rails) {
+    await assertSmsAllowed(ctx.db, ctx.tenantId, phone);
+    await ctx.rails.sendSms(phone, body);
+  }
   return inserted[0];
 }
 

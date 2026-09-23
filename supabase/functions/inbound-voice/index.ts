@@ -12,6 +12,7 @@ import { sql } from '../_shared/db.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
 import { inboundAuthPolicy, resolveInboundTenant, verifyTwilioSignatureLenientScheme } from '../_shared/inbound-sms.ts';
+import { isOptedOut } from '../_shared/optout.ts';
 import { TWIML_MISSED, handleMissedCall } from '../_shared/inbound-voice.ts';
 import { messagingFromEnv } from '../_shared/messaging.ts';
 
@@ -44,15 +45,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   try {
-    const { out, businessName } = await sql.begin(async (tx) => {
+    const { out, businessName, tenantId } = await sql.begin(async (tx) => {
       const q = asQ(tx);
       const tenantId = await resolveInboundTenant(q, Deno.env.get('FIELD_OS_INBOUND_TENANT') || undefined, params.To);
       const { rows } = await q.query<{ name: string }>(`select name from tenant where id = $1`, [tenantId]);
-      return { out: await handleMissedCall(q, tenantId, params.From ?? ''), businessName: rows[0]?.name ?? 'us' };
+      return { out: await handleMissedCall(q, tenantId, params.From ?? ''), businessName: rows[0]?.name ?? 'us', tenantId };
     });
-    // Text back AFTER the lead is committed — a failed send never loses the lead.
+    // Text back AFTER the lead is committed — a failed send never loses the
+    // lead. STOP means stop (0018): an opted-out caller gets no text-back.
     try {
-      await rails.sendSms(params.From ?? '', out.textBack);
+      const optedOut = await sql.begin(async (tx) => isOptedOut(asQ(tx), tenantId, params.From ?? ''));
+      if (!optedOut) await rails.sendSms(params.From ?? '', out.textBack);
     } catch (e) {
       console.error('inbound-voice text-back failed (lead saved):', e);
     }

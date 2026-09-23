@@ -10,6 +10,7 @@
 import { newId } from '@field-os/types';
 
 import type { CommandCtx } from './context.ts';
+import { assertSmsAllowed } from '../optout.ts';
 import { CommandError, emitOutbox, logActivity, requireRole } from './context.ts';
 import { createShareLink } from '../share.ts';
 import { isOff } from './timeoff.ts';
@@ -225,6 +226,7 @@ export async function advanceJobStatus(ctx: CommandCtx, jobId: string): Promise<
           [ctx.tenantId, job.customer_id],
         );
         if (cust[0]?.phone) {
+          await assertSmsAllowed(ctx.db, ctx.tenantId, cust[0].phone);
           const link = await createShareLink(ctx.db, ctx.rails.shareSecret,
             { tenantId: ctx.tenantId, actorRole: ctx.actorRole }, 'visit', jobId);
           await ctx.rails.sendSms(cust[0].phone,

@@ -12,6 +12,7 @@ import type { Messaging } from './messaging.ts';
 import { CommandError } from './commands/context.ts';
 import { createLead } from './commands/leads.ts';
 import { recordInboundCustomerMessage } from './commands/messages.ts';
+import { classifySmsKeyword, clearOptOut, recordOptOut } from './optout.ts';
 
 // ---------------------------------------------------------------- signature
 
@@ -117,6 +118,9 @@ export interface InboundResult {
   messageId?: string;
   /** true when the text joined an already-open lead instead of creating a duplicate. */
   appended: boolean;
+  /** Set when the text was a carrier keyword (STOP/START/HELP) and was
+   * handled as bookkeeping (0018) — no lead, no thread row. */
+  keyword?: 'stop' | 'start' | 'help';
 }
 
 /**
@@ -138,6 +142,23 @@ export async function handleInboundSms(
   const from = msg.from.trim();
   const body = msg.body.trim();
   if (!from) throw new CommandError('invalid_sms', 'no sender number');
+
+  // Carrier keywords FIRST (docs/17 #6): STOP is bookkeeping, never a lead —
+  // texting a STOP-sender again is a carrier/TCPA violation, so the row in
+  // sms_opt_out (0018) gates every later send. START clears it. HELP is
+  // answered by Twilio's own service reply; we just don't make it a lead.
+  const kw = classifySmsKeyword(body);
+  if (kw === 'stop') {
+    await recordOptOut(db, tenantId, from);
+    return { appended: false, keyword: 'stop' };
+  }
+  if (kw === 'start') {
+    await clearOptOut(db, tenantId, from);
+    return { appended: false, keyword: 'start' };
+  }
+  if (kw === 'help') {
+    return { appended: false, keyword: 'help' };
+  }
 
   const systemActor = async (): Promise<CommandCtx> => {
     const { rows: actors } = await db.query<{ id: string; role: 'owner' | 'dispatcher' | 'technician' }>(

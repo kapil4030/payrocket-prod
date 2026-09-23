@@ -79,6 +79,10 @@ export function messagingFromEnv(env: (k: string) => string | undefined, fetchIm
     ?? `${(env('SUPABASE_URL') ?? 'http://127.0.0.1:54321').replace(/\/+$/, '')}/functions/v1/share/`;
   const shareSecret = env('FIELD_OS_JWT_SECRET') ?? env('SUPABASE_JWT_SECRET') ?? '';
   const base = { mode, shareBaseUrl, shareSecret };
+  // TWILIO_FROM_NUMBER is the single-tenant/dev fallback. The decided
+  // multi-tenant strategy (docs/16, docs/17 #6) is one number PER TENANT:
+  // when messaging goes live with >1 tenant, resolve `from` from
+  // business_settings.inbound_number for the sending tenant here.
   const sid = env('TWILIO_ACCOUNT_SID'), token = env('TWILIO_AUTH_TOKEN'), from = env('TWILIO_FROM_NUMBER');
   if (mode !== 'mock' && sid && token && from) {
     return twilioMessaging({ accountSid: sid, authToken: token, fromNumber: from }, base, fetchImpl);

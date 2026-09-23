@@ -9,6 +9,7 @@
 import { newId } from '@field-os/types';
 
 import type { CommandCtx, LineItemIn } from './context.ts';
+import { assertSmsAllowed } from '../optout.ts';
 import { CommandError, emitOutbox, logActivity, normalizeLineItems, requireRole } from './context.ts';
 import { sendInvoice } from './invoices.ts';
 // share.ts imports this module, so the deposit pay link is signed directly
@@ -214,6 +215,7 @@ export async function approveEstimate(ctx: CommandCtx, estimateId: string): Prom
           { sub: depositInvoiceId, tid: ctx.tenantId, kind: 'share', st: 'invoice', exp, ep: Number(cust[0]?.link_epoch ?? 0) },
           ctx.rails.shareSecret);
         if (cust[0]?.phone) {
+          await assertSmsAllowed(ctx.db, ctx.tenantId, cust[0].phone);
           await ctx.rails.sendSms(cust[0].phone,
             `Thanks for approving "${est.title}"! One tap to pay your ${money(deposit)} deposit and lock in your spot: ${ctx.rails.shareBaseUrl}${depositShareCode}`);
         }

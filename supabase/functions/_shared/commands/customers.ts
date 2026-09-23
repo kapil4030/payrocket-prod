@@ -4,6 +4,7 @@
 import { newId } from '@field-os/types';
 
 import type { CommandCtx } from './context.ts';
+import { assertSmsAllowed } from '../optout.ts';
 import { CommandError, logActivity, requireRole } from './context.ts';
 import { createShareLink } from '../share.ts';
 
@@ -50,6 +51,7 @@ export async function createCustomer(ctx: CommandCtx, input: CreateCustomerInput
         { tenantId: ctx.tenantId, actorRole: ctx.actorRole, actorId: ctx.actorId }, 'portal', id);
       const { rows: t } = await ctx.db.query<{ name: string }>(`select name from tenant where id = $1`, [ctx.tenantId]);
       const url = `${ctx.rails.shareBaseUrl.replace(/\/s\/$/, '/p/')}${link.code}`;
+      await assertSmsAllowed(ctx.db, ctx.tenantId, phone);
       await ctx.rails.sendSms(phone, `Hi ${name.split(' ')[0]} — ${t[0]?.name ?? 'your service pro'} here. Your customer page (quotes, invoices, approvals, one tap to pay): ${url}`);
     } catch { /* best-effort: never fail the create over messaging */ }
   }
