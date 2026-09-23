@@ -43,6 +43,8 @@ export default function MoreScreen() {
         <Button label="Today" variant="secondary" onPress={() => router.push('/today')} />
         <Button label="Schedule" variant="secondary" onPress={() => router.push('/schedule')} />
         <Button label="Work" variant="secondary" onPress={() => router.push('/work')} />
+        <Button label="Messages" variant="secondary" onPress={() => router.push('/messages')} />
+        <Button label="Time off" variant="secondary" onPress={() => router.push('/time-off')} />
       </Card>
 
       {isStaff && (

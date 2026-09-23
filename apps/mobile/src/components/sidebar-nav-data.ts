@@ -17,9 +17,8 @@ export interface Item {
 
 // Order + icons match docs/18-app-nav-parity.md's target sidebar list and
 // its visual-parity icon column (Kapil's decision: the prototype's IA and
-// look are the target). Messages and Pay are on that list too but have no
-// screen yet (gap-audit P0 #4 / not built) -- left off rather than linking
-// to nothing; Jobs folds into Work per the doc's delta table (the (tabs)
+// look are the target). Messages shipped Sep 23 (thread backend 0011); Pay
+// has no screen yet -- left off rather than linking to nothing; Jobs folds into Work per the doc's delta table (the (tabs)
 // mobile tab bar keeps its own Jobs tab unchanged for now).
 export const PRIMARY_STAFF: Item[] = [
   { label: 'Dashboard', icon: 'home', path: '/home' },
@@ -29,6 +28,7 @@ export const PRIMARY_STAFF: Item[] = [
   { label: 'Schedule', icon: 'calendar', path: '/schedule' },
   { label: 'Work', icon: 'layers', path: '/work', sub: 'Estimates · Jobs · Invoices' },
   { label: 'Customers', icon: 'person-circle', path: '/customers' },
+  { label: 'Messages', icon: 'chatbubbles', path: '/messages' },
   { label: 'Money', icon: 'cash', path: '/money' },
 ];
 export const PRIMARY_TECH: Item[] = [
@@ -37,6 +37,8 @@ export const PRIMARY_TECH: Item[] = [
   { label: 'Schedule', icon: 'calendar', path: '/schedule' },
   { label: 'Work', icon: 'layers', path: '/work', sub: 'Estimates · Jobs · Invoices' },
   { label: 'Time', icon: 'time-outline', path: '/timesheets' },
+  { label: 'Time off', icon: 'airplane-outline', path: '/time-off' },
+  { label: 'Messages', icon: 'chatbubbles', path: '/messages' },
 ];
 
 export const MANAGE_STAFF: Item[] = [
@@ -53,4 +55,5 @@ export const MANAGE_OWNER: Item[] = [
 ];
 export const MANAGE_EVERYONE: Item[] = [
   { label: 'My hours', icon: 'time-outline', path: '/timesheets' },
+  { label: 'Time off', icon: 'airplane-outline', path: '/time-off' },
 ];

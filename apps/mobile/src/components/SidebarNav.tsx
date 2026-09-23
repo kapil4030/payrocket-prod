@@ -62,16 +62,19 @@ export function SidebarNav() {
     ? []
     : [...(isOwner ? MANAGE_OWNER : []), ...MANAGE_STAFF, ...MANAGE_EVERYONE];
 
-  // Badge counts (docs/18: Agent = pending, Leads = new). Messages has no
-  // badge yet -- there's no thread backend to count from (gap-audit P0 #4).
+  // Badge counts (docs/18: Agent = pending, Leads = new, Messages = unread).
   // Cheap enough to run unconditionally: this rail mounts once and stays
   // mounted for the whole signed-in session.
   const newLeads = useSelect<{ id: string }>('lead', 'select=id&status=eq.new');
   const pendingAgent = useSelect<{ id: string }>('proposal', 'select=id&status=eq.pending');
+  // Unread = the other side's rows: staff read 'in', a tech reads the office's 'out' on their own line.
+  const unread = useSelect<{ id: string }>('message', isTech
+    ? `select=id&direction=eq.out&read_at=is.null&tech_user_id=eq.${session.actor?.actorId ?? 'none'}`
+    : 'select=id&direction=eq.in&read_at=is.null');
 
   const isActive = (path: string) => pathname === path || pathname.startsWith(`${path}/`);
   const badgeFor = (label: string) =>
-    label === 'Leads' ? newLeads.rows.length : label === 'Agent' ? pendingAgent.rows.length : undefined;
+    label === 'Leads' ? newLeads.rows.length : label === 'Agent' ? pendingAgent.rows.length : label === 'Messages' ? unread.rows.length : undefined;
 
   async function signOut() {
     await store.signOut();

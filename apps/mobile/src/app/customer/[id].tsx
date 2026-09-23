@@ -191,6 +191,10 @@ export default function CustomerDetailScreen() {
         </Card>
       )}
 
+      {session.actor?.role !== 'technician' ? (
+        <Button label="Message" variant="secondary" onPress={() => router.push(`/thread?customerId=${encodeURIComponent(c.id)}` as never)} />
+      ) : null}
+
       <SectionLabel>Customer portal</SectionLabel>
       <Card>
         <Text style={{ color: Colors.slate }}>
