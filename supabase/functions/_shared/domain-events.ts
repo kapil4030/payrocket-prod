@@ -206,6 +206,27 @@ export async function toDomainEvent(db: Q, tenantId: string, row: OutboxRow): Pr
       return { type: 'job.change_decided', at, jobId, title: rows[0].title, customerName: rows[0].customer_name, approved: p.approved === true, amountCents: num(p.amountCents) ?? 0 };
     }
 
+    case 'job.created': {
+      // Emitted by the plan-visit detector (0014). Enriched with the job as
+      // it stands so the autoAssign policy can staff it (or route to a
+      // person when nobody fits).
+      const jobId = str(p.jobId);
+      if (!jobId) return null;
+      const { rows } = await db.query<{ technician_id: string | null; trade: string; date: string | Date | null; title: string; address: string; start_at: string | null; end_at: string | null }>(
+        `select technician_id, trade, date, title, address, start_at, end_at from job where tenant_id = $1 and id = $2`,
+        [tenantId, jobId],
+      );
+      if (rows.length === 0) return null;
+      const j = rows[0];
+      return {
+        type: 'job.created', at, jobId,
+        technicianId: j.technician_id, trade: j.trade,
+        date: j.date ? new Date(j.date as string).toISOString().slice(0, 10) : '',
+        title: j.title, address: j.address || undefined,
+        startTime: j.start_at ?? undefined, endTime: j.end_at ?? undefined,
+      };
+    }
+
     case 'message.received': {
       // Emit-time payload: messageId, customerId. Enriched with the message
       // body (the triage regexes' input) at drain time.

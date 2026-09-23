@@ -36,6 +36,7 @@ import type { AddTimeOffInput, TimeOffRow } from './timeoff.ts';
 import type { CrewUtilizationRow, ReportRangeInput, TechPerformanceRow } from './reports.ts';
 import type { ImportCustomersInput, ImportCustomersResult } from './import.ts';
 import type { SearchHit, SearchResult } from './search.ts';
+import type { CreatePlanInput, ServicePlanRow } from './plans.ts';
 
 export type {
   LineItemIn,
@@ -70,6 +71,7 @@ export type {
   CrewUtilizationRow, ReportRangeInput, TechPerformanceRow,
   ImportCustomersInput, ImportCustomersResult,
   SearchHit, SearchResult,
+  CreatePlanInput, ServicePlanRow,
 };
 
 /** A calendar slot as the job commands take it. */
@@ -94,6 +96,10 @@ export interface CommandContracts {
   'customer.portalLink': { input: { customerId: string }; result: { code: string; url: string | null; expiresAt: string } };
   'customer.import': { input: ImportCustomersInput; result: ImportCustomersResult };
   'search.query': { input: { q: string }; result: SearchResult };
+
+  'plan.create': { input: CreatePlanInput; result: ServicePlanRow };
+  'plan.cancel': { input: { planId: string }; result: ServicePlanRow };
+  'plan.list': { input: { customerId?: string }; result: ServicePlanRow[] };
 
   'message.send': { input: ThreadKey & { body: string }; result: MessageRow };
   'message.list': { input: ThreadKey & { limit?: number }; result: MessageRow[] };
@@ -163,6 +169,7 @@ export type CommandName = keyof CommandContracts;
 export const COMMAND_NAMES = [
   'me.get', 'user.create', 'tenant.seedExamples',
   'customer.create', 'customer.update', 'customer.portalLink', 'customer.import', 'search.query',
+  'plan.create', 'plan.cancel', 'plan.list',
   'message.send', 'message.list', 'message.markRead',
   'timeOff.add', 'timeOff.remove', 'timeOff.list',
   'lead.create', 'lead.convert', 'lead.archive',

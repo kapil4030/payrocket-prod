@@ -75,3 +75,47 @@ export async function detectExpiredEstimates(db: Q, today: string, expiryDays = 
   );
   return { flipped: rows.length, emitted: 0 };
 }
+
+/** How many days before next_visit_on a plan's job appears on the board. */
+export const PLAN_VISIT_LEAD_DAYS = 7;
+
+/**
+ * Maintenance plans (0014): each active plan whose next visit is inside the
+ * lead window gets its JOB created (deterministic id — running the sweep
+ * twice never doubles a visit), a `job.created` outbox row (the autoAssign
+ * policy then staffs it), and its next_visit_on rolled one cadence forward.
+ * The job flows through the normal spine from here — plan revenue is
+ * ordinary ledger revenue.
+ */
+export async function generatePlanVisits(db: Q, today: string, leadDays = PLAN_VISIT_LEAD_DAYS): Promise<DetectorResult> {
+  const { rows: created } = await db.query<{ id: string; tenant_id: string }>(
+    `with due as (
+       select p.*, c.address as customer_address
+       from service_plan p join customer c on c.tenant_id = p.tenant_id and c.id = p.customer_id
+       where p.status = 'active'
+         and p.next_visit_on <= ($1::date + make_interval(days => $2))
+         and (p.last_generated_on is null or p.last_generated_on < p.next_visit_on)
+       for update of p
+     ), made as (
+       insert into job (id, tenant_id, customer_id, title, trade, status, date, address, line_items)
+       select 'plan:' || d.id || ':' || d.next_visit_on, d.tenant_id, d.customer_id,
+              d.name || ' — maintenance visit', d.trade, 'scheduled', d.next_visit_on,
+              coalesce(d.customer_address, ''), d.line_items
+       from due d
+       on conflict (id) do nothing
+       returning id, tenant_id
+     ), rolled as (
+       update service_plan p set
+         last_generated_on = $1::date,
+         next_visit_on = (p.next_visit_on + make_interval(months => p.cadence_months))::date
+       from due d where p.tenant_id = d.tenant_id and p.id = d.id
+       returning p.id
+     )
+     insert into domain_event_outbox (id, tenant_id, type, payload)
+     select 'planjob:' || m.id, m.tenant_id, 'job.created', jsonb_build_object('jobId', m.id)
+     from made m
+     on conflict (id) do nothing
+     returning id, tenant_id`,
+    [today, leadDays]);
+  return { flipped: 0, emitted: created.length };
+}

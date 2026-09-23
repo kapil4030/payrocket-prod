@@ -29,6 +29,7 @@ import { addTimeOff, listTimeOff, removeTimeOff } from './timeoff.ts';
 import { crewUtilization, techPerformance } from './reports.ts';
 import { importCustomers } from './import.ts';
 import { searchQuery } from './search.ts';
+import { cancelPlan, createPlan, listPlans } from './plans.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Handler = (ctx: CommandCtx, input: any) => Promise<unknown>;
@@ -43,6 +44,10 @@ export const COMMANDS: Record<string, Handler> = {
   'customer.portalLink': (ctx, i) => customerPortalLink(ctx, i?.customerId),
   'customer.import': (ctx, i) => importCustomers(ctx, i ?? {}),
   'search.query': (ctx, i) => searchQuery(ctx, i ?? {}),
+
+  'plan.create': (ctx, i) => createPlan(ctx, i),
+  'plan.cancel': (ctx, i) => cancelPlan(ctx, i?.planId),
+  'plan.list': (ctx, i) => listPlans(ctx, i ?? {}),
 
   'message.send': (ctx, i) => sendMessage(ctx, i ?? {}),
   'message.list': (ctx, i) => listMessages(ctx, i ?? {}),
