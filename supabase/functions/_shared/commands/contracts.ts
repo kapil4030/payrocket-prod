@@ -35,6 +35,7 @@ import type { MessageRow, ThreadKey } from './messages.ts';
 import type { AddTimeOffInput, TimeOffRow } from './timeoff.ts';
 import type { CrewUtilizationRow, ReportRangeInput, TechPerformanceRow } from './reports.ts';
 import type { ImportCustomersInput, ImportCustomersResult } from './import.ts';
+import type { SearchHit, SearchResult } from './search.ts';
 
 export type {
   LineItemIn,
@@ -68,6 +69,7 @@ export type {
   AddTimeOffInput, TimeOffRow,
   CrewUtilizationRow, ReportRangeInput, TechPerformanceRow,
   ImportCustomersInput, ImportCustomersResult,
+  SearchHit, SearchResult,
 };
 
 /** A calendar slot as the job commands take it. */
@@ -91,6 +93,7 @@ export interface CommandContracts {
   'customer.update': { input: { customerId: string; patch: UpdateCustomerInput }; result: CustomerRow };
   'customer.portalLink': { input: { customerId: string }; result: { code: string; url: string | null; expiresAt: string } };
   'customer.import': { input: ImportCustomersInput; result: ImportCustomersResult };
+  'search.query': { input: { q: string }; result: SearchResult };
 
   'message.send': { input: ThreadKey & { body: string }; result: MessageRow };
   'message.list': { input: ThreadKey & { limit?: number }; result: MessageRow[] };
@@ -159,7 +162,7 @@ export type CommandName = keyof CommandContracts;
  * keys, and commands-platform.test.ts holds it equal to the registry's. */
 export const COMMAND_NAMES = [
   'me.get', 'user.create', 'tenant.seedExamples',
-  'customer.create', 'customer.update', 'customer.portalLink', 'customer.import',
+  'customer.create', 'customer.update', 'customer.portalLink', 'customer.import', 'search.query',
   'message.send', 'message.list', 'message.markRead',
   'timeOff.add', 'timeOff.remove', 'timeOff.list',
   'lead.create', 'lead.convert', 'lead.archive',

@@ -28,6 +28,7 @@ import { listMessages, markThreadRead, sendMessage } from './messages.ts';
 import { addTimeOff, listTimeOff, removeTimeOff } from './timeoff.ts';
 import { crewUtilization, techPerformance } from './reports.ts';
 import { importCustomers } from './import.ts';
+import { searchQuery } from './search.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Handler = (ctx: CommandCtx, input: any) => Promise<unknown>;
@@ -41,6 +42,7 @@ export const COMMANDS: Record<string, Handler> = {
   'customer.update': (ctx, i) => updateCustomer(ctx, i?.customerId, i?.patch ?? {}),
   'customer.portalLink': (ctx, i) => customerPortalLink(ctx, i?.customerId),
   'customer.import': (ctx, i) => importCustomers(ctx, i ?? {}),
+  'search.query': (ctx, i) => searchQuery(ctx, i ?? {}),
 
   'message.send': (ctx, i) => sendMessage(ctx, i ?? {}),
   'message.list': (ctx, i) => listMessages(ctx, i ?? {}),
