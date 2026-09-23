@@ -298,7 +298,13 @@ if (r.body?.result?.code) {
   const vp = await (await browser.newContext()).newPage();
   await vp.goto(`${BASE}/s/${r.body.result.code}`, { waitUntil: 'networkidle' });
   await vp.waitForTimeout(2500);
-  ok('visit summary renders for the customer', await vp.getByText(/Visit summary/i).first().isVisible().catch(() => false));
+  let visitSeen = await vp.getByText(/Visit summary/i).first().isVisible().catch(() => false);
+  if (!visitSeen) { // one reload: a CDN cold start has flaked this once before
+    await vp.reload({ waitUntil: 'networkidle' }).catch(() => {});
+    await vp.waitForTimeout(2500);
+    visitSeen = await vp.getByText(/Visit summary/i).first().isVisible().catch(() => false);
+  }
+  ok('visit summary renders for the customer', visitSeen);
   await vp.close();
 }
 
