@@ -768,3 +768,11 @@ Also: **FIELD_OS_OPS_SECRET was rotated by Opus (Sep 23 01:21 UTC)** for the ops
 the Mac `field-os-prod/.env.local` and Vercel `payrocket-ops` env. `spine-live.e2e.mjs` still defaults to
 `payrocket-app.vercel.app`; HANDOFF "Deploys" still calls `payrocket-prod` the marketing site (it's `payrocket-web`).
 **Deploy the app only from the latest origin/main** — the 05:44 UTC deploy shipped a bundle without Messages/Time off.
+- (Opus, 06:40 UTC) **NEW P0 for Fable — docs/18 #1:** inbound-sms/voice/email skip signature checks when
+  `FIELD_OS_RAILS=mock`, and production is on mock → forged texts can land in any shop's Messages and trigger the
+  agent. Verify whenever the vendor secret is set; refuse unsigned in production. Full review: docs/18.
+- (Opus) **Web-UI fixes live (1068fb5):** Home shows cash collected (not +receivables), Money closed to techs, line-item
+  rows fit a phone, `-$1,000.00`, job-close toast → Agent tab. Live e2e after deploy: money-week green, team personas 14/14.
+- (Opus) **Marketing truth pass (payrocket-web, the single marketing source; `landing/` is retired):** financing,
+  earned-wage cash-out, cash forecast, Payrocket card & payouts, working capital and QuickBooks sync now marked
+  "coming soon"; removed "works offline" and "same-day ACH" claims; added maintenance plans + invite-by-link.
