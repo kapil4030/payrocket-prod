@@ -71,6 +71,9 @@ export default function RootLayout() {
           <Stack.Screen name="work" options={{ title: 'Work' }} />
           <Stack.Screen name="website" options={{ title: 'Website' }} />
           <Stack.Screen name="site/[slug]" options={{ headerShown: false }} />
+          {/* Customer-facing pages carry their own business header; never show the raw route. */}
+          <Stack.Screen name="s/[code]" options={{ title: 'Payrocket', headerShown: false }} />
+          <Stack.Screen name="p/[code]" options={{ title: 'Payrocket', headerShown: false }} />
         </Stack>
       </AppFrame>
       <NoticeHost />

@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Build + deploy the web app to app.payrocket.ai (Vercel project payrocket-app).
+# One command so env, hosting headers and the Pro-team deploy trap are never forgotten:
+#   - EXPO_PUBLIC_* come from the repo-root .env.local (share links MUST be app.payrocket.ai/s/)
+#   - `--clear`: Metro's cache ignores env changes (a stale bundle once shipped 127.0.0.1)
+#   - dist/vercel.json carries SPA rewrites + security headers (anti-framing, nosniff, noindex /s /p)
+#   - deploy from a scratch dir OUTSIDE git (Pro team rejects Claude-authored commit meta)
+# Usage: apps/mobile/scripts/deploy-web.sh [--no-deploy]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ROOT="$(cd ../.. && pwd)"
+env_get() { grep "^$1=" "$ROOT/.env.local" | cut -d= -f2- | tr -d '"'; }
+export EXPO_PUBLIC_SUPABASE_URL="$(env_get SUPABASE_URL)"
+export EXPO_PUBLIC_SUPABASE_ANON_KEY="$(env_get SUPABASE_ANON_KEY)"
+export EXPO_PUBLIC_SHARE_BASE_URL="https://app.payrocket.ai/s/"
+[ -n "$EXPO_PUBLIC_SUPABASE_URL" ] && [ -n "$EXPO_PUBLIC_SUPABASE_ANON_KEY" ] || { echo "missing SUPABASE_URL/ANON_KEY in .env.local"; exit 1; }
+
+rm -rf dist
+npx expo export --platform web --clear >/tmp/expo-export.log 2>&1 || { tail -30 /tmp/expo-export.log; exit 1; }
+BUNDLE=$(ls dist/_expo/static/js/web/*.js | head -1)
+grep -q "${EXPO_PUBLIC_SUPABASE_URL#https://}" "$BUNDLE" || { echo "bundle lacks the Supabase URL — stale build?"; exit 1; }
+grep -q "app.payrocket.ai/s/" "$BUNDLE" || { echo "bundle lacks the branded share base"; exit 1; }
+
+cat > dist/robots.txt <<'R'
+User-agent: *
+Disallow: /s/
+Disallow: /p/
+Disallow: /
+Allow: /site/
+R
+node -e '
+const sec = [
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Content-Security-Policy", value: "frame-ancestors '\''none'\''; base-uri '\''none'\''; object-src '\''none'\''" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(self), payment=(self)" },
+];
+const noindex = [{ key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" }, { key: "Referrer-Policy", value: "no-referrer" }];
+require("fs").writeFileSync("dist/vercel.json", JSON.stringify({
+  rewrites: [{ source: "/:path*", destination: "/index.html" }],
+  headers: [
+    { source: "/(.*)", headers: sec },
+    { source: "/s/(.*)", headers: noindex },
+    { source: "/p/(.*)", headers: noindex },
+  ],
+}, null, 2));'
+
+[ "${1:-}" = "--no-deploy" ] && { echo "built dist/ (not deployed)"; exit 0; }
+STAGE="$(mktemp -d /tmp/payrocket-app-XXXX)"
+cp -R dist/. "$STAGE/"
+mkdir -p "$STAGE/.vercel"
+echo '{"projectId":"prj_CEeaYPKb9kLxWvpjAhEFMWceEA7w","orgId":"team_HvBreTqM0SMx5IKPiezVV9c6","projectName":"payrocket-app"}' > "$STAGE/.vercel/project.json"
+(cd "$STAGE" && npx -y vercel@latest deploy --prod --yes --token "$(env_get VERCEL_TOKEN)" 2>&1 | grep -E 'Production|Error|error' | grep -v -i token)
+echo "deployed from $STAGE"

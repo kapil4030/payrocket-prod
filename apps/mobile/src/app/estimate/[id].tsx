@@ -53,9 +53,13 @@ export default function EstimateDetailScreen() {
     const ok = await cmd.run('estimate.send', { estimateId: e.id });
     if (!ok) return;
     const first = customer?.name.split(' ')[0] ?? 'the customer';
-    notify(customer?.phone
-      ? `Sent — we texted ${first} their link to approve from their phone.`
-      : `Sent — ${first} has no phone on file, so grab the link below and deliver it yourself.`);
+    // `customer` can still be loading on a fast tap (its query waits on the estimate's customer_id);
+    // only claim "no phone" when we actually know — otherwise stay truthful and neutral.
+    notify(!customer
+      ? 'Sent — the customer gets a text with their link to approve.'
+      : customer.phone
+        ? `Sent — we texted ${first} their link to approve from their phone.`
+        : `Sent — ${first} has no phone on file, so grab the link below and deliver it yourself.`);
   }
 
   function startEditing() {

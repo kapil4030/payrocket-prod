@@ -130,7 +130,8 @@ export default function PublicBusinessSiteScreen() {
     if (!name.trim()) nextErrors.name = 'Enter your name.';
     if (!phone.trim()) nextErrors.phone = 'Enter a phone number so they can reach you.';
     if (!address.trim()) nextErrors.address = 'Enter the service address.';
-    if (!trade) nextErrors.trade = 'Select what you need help with.';
+    // Only ask for a service when the business lists some — a site with none must still take requests.
+    if (site.services.length > 0 && !trade) nextErrors.trade = 'Select what you need help with.';
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
