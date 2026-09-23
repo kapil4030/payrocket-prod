@@ -69,6 +69,22 @@ export async function customerPortalLink(ctx: CommandCtx, customerId: string): P
   return { code: link.code, url, expiresAt: link.expiresAt };
 }
 
+/** Kill every outstanding share link for this customer (docs/18 #4) —
+ * "I texted it to the wrong person". Bumps the link_epoch (0017): every code
+ * minted before this moment refuses at load; links minted afterwards (and
+ * re-sent documents) work immediately. */
+export async function revokeCustomerLinks(ctx: CommandCtx, customerId: string): Promise<{ linkEpoch: number }> {
+  requireRole(ctx, ['owner', 'dispatcher']);
+  const { rows } = await ctx.db.query<{ link_epoch: number }>(
+    `update customer set link_epoch = link_epoch + 1 where tenant_id = $1 and id = $2 returning link_epoch`,
+    [ctx.tenantId, customerId],
+  );
+  if (rows.length === 0) throw new CommandError('not_found', 'no such customer in this tenant');
+  await logActivity(ctx, 'customer_updated', 'customer', customerId,
+    'Turned off every previously sent link for this customer');
+  return { linkEpoch: Number(rows[0].link_epoch) };
+}
+
 export interface UpdateCustomerInput {
   name?: string;
   phone?: string;

@@ -20,7 +20,7 @@ import type { CommandCtx, Q } from './commands/context.ts';
 import { CommandError } from './commands/context.ts';
 import { writeLedger } from './commands/invoices.ts';
 import { notifyTeam } from './commands/notify.ts';
-import { verifyShare } from './share.ts';
+import { assertLinkFresh, verifyShare } from './share.ts';
 import type { Messaging } from './messaging.ts';
 
 export interface PayStart {
@@ -41,6 +41,7 @@ export interface PayDeps {
 export async function startSharePayment(db: Q, secret: string, code: string, deps: PayDeps): Promise<PayStart> {
   const nowMs = deps.nowMs ?? Date.now();
   const claims = await verifyShare(secret, code, nowMs);
+  await assertLinkFresh(db, claims);
   if (claims.st !== 'invoice') throw new CommandError('not_payable', 'only an invoice can be paid');
 
   const { rows } = await db.query<{

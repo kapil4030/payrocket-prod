@@ -93,5 +93,7 @@ test('customer.portalLink mints the owner-side copyable link; scoping holds', as
     await q.query(`delete from customer where id = $1`, [mine.id]);
     return l;
   }));
-  await assert.rejects(inTx((q) => loadPortal(q, SECRET, orphan.code, Date.parse(NOW))), (e: Error) => (e as CommandError).code === 'not_found');
+  // 0017: a deleted customer's link now dies at the freshness check —
+  // invalid_link, not a lingering 404 shell (docs/18 #4).
+  await assert.rejects(inTx((q) => loadPortal(q, SECRET, orphan.code, Date.parse(NOW))), (e: Error) => (e as CommandError).code === 'invalid_link');
 });

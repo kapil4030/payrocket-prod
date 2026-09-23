@@ -20,7 +20,7 @@ export type ShareKind = 'estimate' | 'invoice' | 'job_change' | 'portal' | 'visi
 
 /** Portal links live much longer than document links — they ARE the
  * customer's bookmark ('my stuff with this business'). */
-export const PORTAL_DAYS = 365;
+export const PORTAL_DAYS = 90; // was 365; docs/18 #4 — a year of ambient access is too long
 
 export interface ShareLink {
   code: string;
@@ -42,14 +42,13 @@ export async function createShareLink(
   id: string,
   nowMs = Date.now(),
 ): Promise<ShareLink> {
-  const table = kind === 'estimate' ? 'estimate' : kind === 'job_change' || kind === 'visit' ? 'job' : kind === 'portal' ? 'customer' : 'invoice';
-  const { rows } = await db.query<{ id: string }>(
-    `select id from ${table} where tenant_id = $1 and id = $2`,
-    [actor.tenantId, id],
-  );
-  if (rows.length === 0) throw new CommandError('not_found', `no such ${kind} in this company`);
+  // The doc must exist, and the code carries its customer's CURRENT
+  // link_epoch (0017): customer.revokeLinks bumps the epoch and every
+  // outstanding code dies at load time.
+  const ep = await shareEpoch(db, actor.tenantId, kind, id);
+  if (ep === null) throw new CommandError('not_found', `no such ${kind} in this company`);
   const exp = Math.floor(nowMs / 1000) + (kind === 'portal' ? PORTAL_DAYS : SHARE_DAYS) * 86400;
-  const code = await signJwt({ sub: id, tid: actor.tenantId, kind: 'share', st: kind, exp }, secret);
+  const code = await signJwt({ sub: id, tid: actor.tenantId, kind: 'share', st: kind, exp, ep }, secret);
   if (actor.actorId) {
     const ctx: CommandCtx = { db, tenantId: actor.tenantId, actorId: actor.actorId, actorRole: actor.actorRole, now: () => new Date(nowMs).toISOString() };
     await emitOutbox(ctx, 'share.created', { kind, id, code });
@@ -57,10 +56,10 @@ export async function createShareLink(
   return { code, kind, id, expiresAt: new Date(exp * 1000).toISOString() };
 }
 
-export interface ShareClaims { sub: string; tid: string; st: ShareKind }
+export interface ShareClaims { sub: string; tid: string; st: ShareKind; ep: number }
 
 export async function verifyShare(secret: string, code: string, nowMs: number): Promise<ShareClaims> {
-  let claims: { sub: string; tid?: unknown; kind?: unknown; st?: unknown };
+  let claims: { sub: string; tid?: unknown; kind?: unknown; st?: unknown; ep?: unknown };
   try {
     claims = await verifyJwt(code.trim(), secret, Math.floor(nowMs / 1000));
   } catch {
@@ -69,7 +68,33 @@ export async function verifyShare(secret: string, code: string, nowMs: number): 
   if (claims.kind !== 'share' || typeof claims.tid !== 'string' || (claims.st !== 'estimate' && claims.st !== 'invoice' && claims.st !== 'job_change' && claims.st !== 'portal' && claims.st !== 'visit')) {
     throw new CommandError('invalid_link', 'this link is not valid');
   }
-  return { sub: claims.sub, tid: claims.tid, st: claims.st };
+  // Codes minted before 0017 carry no ep — they count as generation 0, so
+  // the FIRST revoke also kills every pre-revocation link.
+  return { sub: claims.sub, tid: claims.tid, st: claims.st, ep: typeof claims.ep === 'number' ? claims.ep : 0 };
+}
+
+/** The customer's current link_epoch for a document, or null when the doc
+ * (or its customer) is gone. One query per kind — the customer behind an
+ * estimate/invoice/job, or the customer itself for a portal code. */
+export async function shareEpoch(db: Q, tenantId: string, kind: ShareKind, id: string): Promise<number | null> {
+  const q = kind === 'portal'
+    ? `select link_epoch as ep from customer where tenant_id = $1 and id = $2`
+    : kind === 'estimate'
+      ? `select c.link_epoch as ep from estimate e join customer c on c.tenant_id = e.tenant_id and c.id = e.customer_id where e.tenant_id = $1 and e.id = $2`
+      : kind === 'invoice'
+        ? `select c.link_epoch as ep from invoice i join customer c on c.tenant_id = i.tenant_id and c.id = i.customer_id where i.tenant_id = $1 and i.id = $2`
+        : `select c.link_epoch as ep from job j join customer c on c.tenant_id = j.tenant_id and c.id = j.customer_id where j.tenant_id = $1 and j.id = $2`;
+  const { rows } = await db.query<{ ep: number }>(q, [tenantId, id]);
+  return rows.length ? Number(rows[0].ep) : null;
+}
+
+/** Refuse a code whose customer has revoked links since it was minted
+ * (docs/18 #4). Every db-aware load calls this right after verifyShare. */
+export async function assertLinkFresh(db: Q, c: ShareClaims): Promise<void> {
+  const ep = await shareEpoch(db, c.tid, c.st, c.sub);
+  if (ep === null || ep !== c.ep) {
+    throw new CommandError('invalid_link', 'this link has been turned off — ask the business for a fresh one');
+  }
 }
 
 export interface ShareView {
@@ -92,6 +117,7 @@ export interface ShareView {
 /** Load what the customer sees. Read-only; scoped by the token's tenant. */
 export async function loadShare(db: Q, secret: string, code: string, nowMs = Date.now()): Promise<ShareView> {
   const c = await verifyShare(secret, code, nowMs);
+  await assertLinkFresh(db, c);
   if (c.st === 'portal') throw new CommandError('invalid_link', 'this is a portal link — open it as one');
   if (c.st === 'visit') throw new CommandError('invalid_link', 'this is a visit summary link — open it as one');
   if (c.st === 'estimate') {
@@ -157,6 +183,7 @@ export async function decideShare(
   now: () => string = () => new Date().toISOString(),
 ): Promise<{ approved: boolean; jobId?: string; depositInvoiceId?: string; depositShareCode?: string }> {
   const c = await verifyShare(secret, code, Date.now());
+  await assertLinkFresh(db, c);
   if (c.st !== 'estimate' && c.st !== 'job_change') throw new CommandError('invalid_link', 'this link cannot be decided');
 
   const { rows: owners } = await db.query<{ id: string }>(
@@ -297,6 +324,7 @@ export interface VisitView {
  */
 export async function loadVisit(db: Q, secret: string, code: string, nowMs = Date.now()): Promise<VisitView> {
   const c = await verifyShare(secret, code, nowMs);
+  await assertLinkFresh(db, c);
   if (c.st !== 'visit') throw new CommandError('invalid_link', 'not a visit link');
 
   const { rows } = await db.query<{
@@ -327,7 +355,7 @@ export async function loadVisit(db: Q, secret: string, code: string, nowMs = Dat
   let invoice: VisitView['invoice'] = null;
   if (invs.length > 0 && invs[0].status !== 'draft') {
     const invCode = await signJwt(
-      { sub: invs[0].id, tid: c.tid, kind: 'share', st: 'invoice', exp: Math.floor(nowMs / 1000) + SHARE_DAYS * 86400 },
+      { sub: invs[0].id, tid: c.tid, kind: 'share', st: 'invoice', exp: Math.floor(nowMs / 1000) + SHARE_DAYS * 86400, ep: c.ep },
       secret,
     );
     invoice = { status: invs[0].status, totalCents: Number(invs[0].amount_cents), code: invCode };
@@ -370,6 +398,7 @@ export interface PortalView {
  */
 export async function loadPortal(db: Q, secret: string, code: string, nowMs = Date.now()): Promise<PortalView> {
   const c = await verifyShare(secret, code, nowMs);
+  await assertLinkFresh(db, c);
   if (c.st !== 'portal') throw new CommandError('invalid_link', 'not a portal link');
 
   const { rows: head } = await db.query<{ customer_name: string; business_name: string }>(
@@ -401,7 +430,7 @@ export async function loadPortal(db: Q, secret: string, code: string, nowMs = Da
   );
 
   const mint = (kind: ShareKind, id: string) => signJwt(
-    { sub: id, tid: c.tid, kind: 'share', st: kind, exp: Math.floor(nowMs / 1000) + SHARE_DAYS * 86400 },
+    { sub: id, tid: c.tid, kind: 'share', st: kind, exp: Math.floor(nowMs / 1000) + SHARE_DAYS * 86400, ep: c.ep },
     secret,
   );
   const docs: PortalDoc[] = [];

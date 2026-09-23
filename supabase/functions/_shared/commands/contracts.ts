@@ -97,6 +97,7 @@ export interface CommandContracts {
   'customer.create': { input: CreateCustomerInput; result: CustomerRow };
   'customer.update': { input: { customerId: string; patch: UpdateCustomerInput }; result: CustomerRow };
   'customer.portalLink': { input: { customerId: string }; result: { code: string; url: string | null; expiresAt: string } };
+  'customer.revokeLinks': { input: { customerId: string }; result: { linkEpoch: number } };
   'customer.import': { input: ImportCustomersInput; result: ImportCustomersResult };
   'search.query': { input: { q: string }; result: SearchResult };
 
@@ -171,7 +172,7 @@ export type CommandName = keyof CommandContracts;
  * keys, and commands-platform.test.ts holds it equal to the registry's. */
 export const COMMAND_NAMES = [
   'me.get', 'user.create', 'user.setNotifyPrefs', 'tenant.seedExamples',
-  'customer.create', 'customer.update', 'customer.portalLink', 'customer.import', 'search.query',
+  'customer.create', 'customer.update', 'customer.portalLink', 'customer.revokeLinks', 'customer.import', 'search.query',
   'plan.create', 'plan.cancel', 'plan.list',
   'message.send', 'message.list', 'message.markRead',
   'timeOff.add', 'timeOff.remove', 'timeOff.list',

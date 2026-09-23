@@ -206,11 +206,13 @@ export async function approveEstimate(ctx: CommandCtx, estimateId: string): Prom
     if (ctx.rails) {
       try {
         const exp = Math.floor(Date.parse(ctx.now()) / 1000) + 30 * 86400;
-        depositShareCode = await signJwt({ sub: depositInvoiceId, tid: ctx.tenantId, kind: 'share', st: 'invoice', exp }, ctx.rails.shareSecret);
-        const { rows: cust } = await ctx.db.query<{ phone: string; name: string }>(
-          `select phone, name from customer where tenant_id = $1 and id = $2`,
+        const { rows: cust } = await ctx.db.query<{ phone: string; name: string; link_epoch: number }>(
+          `select phone, name, link_epoch from customer where tenant_id = $1 and id = $2`,
           [ctx.tenantId, est.customer_id],
         );
+        depositShareCode = await signJwt(
+          { sub: depositInvoiceId, tid: ctx.tenantId, kind: 'share', st: 'invoice', exp, ep: Number(cust[0]?.link_epoch ?? 0) },
+          ctx.rails.shareSecret);
         if (cust[0]?.phone) {
           await ctx.rails.sendSms(cust[0].phone,
             `Thanks for approving "${est.title}"! One tap to pay your ${money(deposit)} deposit and lock in your spot: ${ctx.rails.shareBaseUrl}${depositShareCode}`);
