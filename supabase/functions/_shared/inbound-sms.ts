@@ -96,12 +96,12 @@ export async function resolveInboundTenant(db: Q, envTenantId?: string, toNumber
   }
   if (envTenantId) {
     const { rows } = await db.query<{ id: string }>(`select id from tenant where id = $1`, [envTenantId]);
-    if (rows.length === 0) throw new CommandError('not_found', 'FIELD_OS_INBOUND_TENANT does not exist');
+    if (rows.length === 0) throw new CommandError('not_found', 'inbound routing points at a business that does not exist');
     return rows[0].id;
   }
   const { rows } = await db.query<{ id: string }>(`select id from tenant limit 2`);
   if (rows.length === 1) return rows[0].id;
-  throw new CommandError('ambiguous_tenant', 'multiple tenants and no match — set business_settings.inbound_number for this number or FIELD_OS_INBOUND_TENANT');
+  throw new CommandError('ambiguous_tenant', 'we could not tell which business this was for — please call instead');
 }
 
 // ---------------------------------------------------------------- the lead

@@ -86,6 +86,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json({ ok: true });
   } catch (e) {
     if (e instanceof CommandError) {
+      // Ops detail to the logs; the body is public (docs/18 round-2: no
+      // config names to strangers).
+      console.warn('lead-intake refused:', e.code, e.message);
       const status = e.code === 'not_found' ? 404 : e.code === 'rate_limited' ? 429 : 400;
       return json({ error: e.message, code: e.code }, status);
     }
