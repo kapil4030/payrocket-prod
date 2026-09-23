@@ -1,5 +1,8 @@
 # 15 — App gap audit: prototype → production
 
+> **Sep 23:** the adversarial live walkthrough of everything shipped since this audit (deposits, portal,
+> visit summary, reports, Messages, Time off, plans) is **docs/17-launch-walkthrough.md** — start there.
+
 *Sep 22, 2026 · Opus. What the LIVE production app (`apps/mobile`, app.payrocket.ai /
 payrocket-app.vercel.app) is missing versus the `field-os` prototype (the design source of
 truth), ranked by how much a real shop needs it in week one. This is Sonnet's port backlog.*
