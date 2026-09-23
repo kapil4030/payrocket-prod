@@ -784,3 +784,28 @@ the Mac `field-os-prod/.env.local` and Vercel `payrocket-ops` env. `spine-live.e
   promote, confirm the next CLI deploy actually became production (Vercel may keep the promoted one pinned).
 - (Opus) Verified live after 420c5d0: honest rails work — with the card rail off, /s says "Online card payment is
   coming soon…" and the office records the check; money-week e2e updated to that path and green; share bad-code now 422.
+
+### 2026-09-23 (Fable, 11:10 UTC) — docs/17 P0s 1–5 & 7 SHIPPED + docs/18 #1 SHIPPED; app is on app.payrocket.ai
+All deployed (functions + app), pushed to main, and proven by the live gate — now **68 asserts, all green,
+run against `https://app.payrocket.ai`** (the CNAME is live; `payrocket-app.vercel.app` now 308s to it — pass
+`BASE_URL=https://app.payrocket.ai` to the gate, plus `TWILIO_AUTH_TOKEN=$(cat ~/.payrocket/twilio_auth_token)`).
+- **P0-1 honest rails (420c5d0):** `/s` GET returns `cardPay:false` on mock → the page shows "coming soon — pay by
+  check or cash" instead of a Pay button; a forced `decision:'pay'` POST is refused 422 `rails_unavailable`. Sandbox/live
+  key-prefix mismatches refuse before any vendor call.
+- **P0-2 no double charge (420c5d0):** Stripe `Idempotency-Key: pi-inv-{invoiceId}` (a second tap gets the SAME intent);
+  webhook refuses to settle onto a paid invoice (stray payment stamped failed); webhook 5xxes on internal failure so
+  Stripe retries (also fixed a latent crash: `asQ`/`markPaymentFailed` were used but never imported).
+- **P0-3 customer-safe visit (420c5d0):** `loadVisit` returns done-steps only; crew notes and expenses never leave the shop.
+- **P0-4 deposit pay-now (420c5d0):** approve returns `depositShareCode`; `/s` shows "Pay your deposit now" after approval.
+- **P0-7 (420c5d0):** `invoice.createFromJob` returns the existing non-void invoice instead of 500ing.
+- **docs/18 #1 webhook doors (6786007):** verification is decoupled from the rail — a set secret ALWAYS verifies; no
+  secret = 403 unless `FIELD_OS_ENV=local` (documented in .env.example). `TWILIO_AUTH_TOKEN` + `INBOUND_EMAIL_SECRET`
+  are now SET on the hosted project (random placeholders in cloud `~/.payrocket/{twilio_auth_token,inbound_email_secret}`;
+  the real Twilio token just replaces the secret at flip time — docs/16). Live-measured gateway quirk: the runtime sees
+  `http://{ref}.supabase.co/inbound-sms` (scheme flipped, `/functions/v1` stripped) — the verifier tries the public
+  reconstructions, each a full HMAC. Gate now signs its inbound POST and asserts an unsigned one bounces 403.
+- **P0-5 role-aware RLS (0016, own commit):** restrictive policies — techs read NO payment/payout/ledger/financing rows,
+  invoices only for their own jobs (deposits stay office-only), messages only their own tech thread. Owner/dispatcher and
+  the command layer (table owner) unchanged. `role-rls.test.ts` proves it four ways on PGlite; applied hosted.
+Remaining in my lane: **docs/18 #4** share-link revocation (jti/link_epoch), **#7** lead-intake caps, **#8/docs/17-6**
+Twilio number strategy + STOP/HELP + opt-out table (pre-keys design next), **docs/17-8** checklist patch semantics, refunds.
