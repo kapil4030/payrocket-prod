@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { fmtDay } from '@/lib/dates';
 import { useCommand, useSelect } from '@/lib/data';
 import { useSession, useSessionStore } from '@/lib/session-context';
 import { fmtCents } from '@/lib/money';
@@ -115,7 +116,7 @@ export default function MoneyScreen() {
             <View style={[styles.pulseRow, { marginTop: Spacing.md }]}>
               <PulseStat label="Booked ahead" value={fmtCents(pulse.jobs.bookedNext28dCents)} sub="on the calendar · next 28d" />
               <PulseStat
-                label="Ran itself"
+                label="Done by the assistant"
                 value={pulse.automation.agentSharePct30d === null ? '—' : `${pulse.automation.agentSharePct30d}%`}
                 sub={`of ${pulse.automation.actions30d} action${pulse.automation.actions30d === 1 ? '' : 's'}`}
               />
@@ -139,7 +140,7 @@ export default function MoneyScreen() {
               <Text style={styles.balanceAmt}>{fmtCents(-Number(revenue?.balance_cents ?? 0))}</Text>
             </View>
           </View>
-          <Text style={styles.balanceNote}>Straight from the ledger — every figure double-entry, nothing computed on this phone.</Text>
+          <Text style={styles.balanceNote}>Straight from your books — every dollar recorded at the moment it moved, nothing estimated.</Text>
           {session.actor?.role === 'owner' && (
             <Button label={exporting ? 'Exporting…' : 'Export for your accountant (CSV)'} variant="ghost" onPress={() => void exportBooks()} disabled={exporting} />
           )}
@@ -168,7 +169,7 @@ export default function MoneyScreen() {
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={styles.title}>{inv.title}</Text>
-                      <Text style={styles.meta}>{inv.due_on ? `Due ${inv.due_on}` : 'No due date yet'}</Text>
+                      <Text style={styles.meta}>{inv.due_on ? `Due ${fmtDay(inv.due_on)}` : 'No due date yet'}</Text>
                     </View>
                     <Text style={styles.amount}>{fmtCents(inv.amount_cents)}</Text>
                     <Badge label={inv.status} tone={tone} />

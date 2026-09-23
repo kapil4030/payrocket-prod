@@ -46,7 +46,9 @@ export function describeAction(a: ProposalListRow['action']): string {
     case 'page_oncall': return 'Page the on-call tech';
     case 'explain_cashflow': return 'Explain a cash-flow dip';
     case 'flag_anomaly': return String(a.text ?? 'Anomaly flagged for review');
-    default: return a.kind;
+    case 'send_receipt': return 'Text the customer a payment receipt';
+    // Never show a raw policy key (docs/17 P1: "send_receipt" on the Agent tab).
+    default: { const k = String(a.kind).replace(/_/g, ' '); return k.charAt(0).toUpperCase() + k.slice(1); }
   }
 }
 

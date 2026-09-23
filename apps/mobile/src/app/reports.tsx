@@ -10,6 +10,7 @@ import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useCommand, useSelect } from '@/lib/data';
+import { useSession } from '@/lib/session-context';
 import { fmtCents } from '@/lib/money';
 import { Colors, FontSizes, Spacing, Radius } from '@/lib/theme';
 import { Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
@@ -20,7 +21,8 @@ interface LeadReportRow { id: string; status: string; created_at: string }
 
 function monthKey(iso: string): string {
   const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { month: 'short', year: '2-digit' });
+  // "Sep 2026", not "Sep 26" (which read as a date — docs/17 P1).
+  return d.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
 }
 
 function daysPastDue(dueOn: string): number {
@@ -54,13 +56,17 @@ const hrs = (min: number) => `${(min / 60).toFixed(min % 60 === 0 ? 0 : 1)}h`;
 
 export default function ReportsScreen() {
   const cmd = useCommand();
+  const { status: sessionStatus } = useSession();
   const [techRows, setTechRows] = useState<TechPerfRow[] | null>(null);
   const [crewRows, setCrewRows] = useState<CrewUtilRow[] | null>(null);
+  // Wait for the session to hydrate: on a cold load / refresh these fired with no token and the
+  // sections then claimed "no data yet" (docs/17 P1). A failed call stays null (loading), not [].
   useEffect(() => {
-    void cmd.run('report.techPerformance', {}).then((r) => setTechRows((r as { rows: TechPerfRow[] } | null)?.rows ?? []));
-    void cmd.run('report.crewUtilization', {}).then((r) => setCrewRows((r as { rows: CrewUtilRow[] } | null)?.rows ?? []));
+    if (sessionStatus !== 'signed_in') return;
+    void cmd.run('report.techPerformance', {}).then((r) => { if (r) setTechRows((r as { rows: TechPerfRow[] }).rows ?? []); });
+    void cmd.run('report.crewUtilization', {}).then((r) => { if (r) setCrewRows((r as { rows: CrewUtilRow[] }).rows ?? []); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [sessionStatus]);
 
   const invoices = useSelect<InvoiceReportRow>('invoice', 'select=id,status,amount_cents,due_on,paid_at&order=due_on');
   const estimates = useSelect<EstimateReportRow>('estimate', 'select=id,status,created_at&order=created_at');
@@ -105,9 +111,9 @@ export default function ReportsScreen() {
       {estimates.error ? <ErrorNote message={estimates.error} onRetry={estimates.refresh} /> : null}
       {leads.error ? <ErrorNote message={leads.error} onRetry={leads.refresh} /> : null}
 
-      <SectionLabel>Revenue by month</SectionLabel>
+      <SectionLabel>Collected by month</SectionLabel>
       {revenueRows.length === 0 ? (
-        <Empty message="No collected revenue yet." />
+        <Empty message="Nothing collected yet — paid invoices show up here by the month they were paid." />
       ) : (
         <Card>
           {revenueRows.map(([label, cents]) => (
@@ -168,7 +174,7 @@ export default function ReportsScreen() {
               </View>
               <View style={{ alignItems: 'flex-end' }}>
                 <Text style={styles.agingAmt}>{fmtCents(t.profitCents)}</Text>
-                <Text style={styles.meta}>{t.marginPct !== null ? `${t.marginPct}% margin` : 'profit'}</Text>
+                <Text style={styles.meta}>{t.unrated ? 'profit before labor' : t.marginPct !== null ? `${t.marginPct}% margin` : 'profit'}</Text>
               </View>
             </View>
           ))}

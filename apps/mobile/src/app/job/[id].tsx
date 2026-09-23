@@ -21,6 +21,7 @@ import type { ChecklistItem } from '@field-os/client';
 
 import type { JobCostingResult } from '@field-os/client';
 
+import { fmtDay } from '@/lib/dates';
 import { useCommand, useSelect } from '@/lib/data';
 import { notify } from '@/lib/notice';
 import { fmtCents } from '@/lib/money';
@@ -93,6 +94,9 @@ export default function JobDetailScreen() {
 
   const myAssignment = job.assignees.find((a) => a.user_id === me?.actorId);
   const canDispatch = me?.role === 'owner' || me?.role === 'dispatcher';
+  // After-visit summary (docs/17 P0-5): it was only ever texted, so on the mock rail nobody could reach it.
+  const [visitUrl, setVisitUrl] = useState<string | null>(null);
+  const [visitErr, setVisitErr] = useState<string | null>(null);
   const canWork = canDispatch || Boolean(myAssignment);
   const seesPrices = canDispatch;
   const nextLabel = NEXT_ACTION[job.status];
@@ -186,7 +190,7 @@ export default function JobDetailScreen() {
         <View style={styles.head}>
           <View style={{ flex: 1 }}>
             <Text style={styles.title}>{job.title}</Text>
-            <Text style={styles.meta}>{job.customer_name} · {job.trade}{job.date ? ` · ${job.date}` : ' · unscheduled'}</Text>
+            <Text style={styles.meta}>{job.customer_name} · {job.trade}{job.date ? ` · ${fmtDay(job.date)}` : ' · unscheduled'}</Text>
           </View>
           <Badge label={STATUS_LABEL[job.status]} tone={STATUS_TONE[job.status]} />
         </View>
@@ -214,6 +218,24 @@ export default function JobDetailScreen() {
             })}
             disabled={cmd.busy}
           />
+        )}
+        {canDispatch && (job.status === 'completed' || job.status === 'invoiced' || job.status === 'paid') && (
+          <>
+            <Button
+              label={visitUrl ? 'Get a fresh visit-summary link' : "Customer's visit summary"}
+              variant="secondary"
+              onPress={() => {
+                setVisitErr(null);
+                store.client().shareLink('visit', job.id)
+                  .then((o) => setVisitUrl(o.url))
+                  .catch((e: unknown) => setVisitErr(e instanceof Error ? e.message : 'Could not create the link'));
+              }}
+            />
+            {visitUrl ? (
+              <Text selectable style={styles.hint}>What was done, the receipts and a pay link — the page your customer sees (texted automatically when the job closed): {visitUrl}</Text>
+            ) : null}
+            {visitErr ? <ErrorNote message={visitErr} onRetry={() => setVisitErr(null)} /> : null}
+          </>
         )}
         <Button label="Open customer" variant="ghost" onPress={() => router.push(`/customer/${job.customer_id}`)} />
       </Card>

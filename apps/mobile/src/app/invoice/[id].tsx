@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { fmtDay } from '@/lib/dates';
 import { useCommand, useSelect } from '@/lib/data';
 import { notify } from '@/lib/notice';
 import { fmtCents } from '@/lib/money';
@@ -63,7 +64,7 @@ export default function InvoiceDetailScreen() {
     if (!confirmVoid) { setConfirmVoid(true); return; }
     const ok = await cmd.run('invoice.void', { invoiceId: inv.id });
     setConfirmVoid(false);
-    if (ok) notify('Voided — the ledger reversed it; the original stays on the trail.');
+    if (ok) notify('Voided — your books are reversed and the original stays in the activity trail.');
   }
 
   const tone = inv.status === 'paid' ? 'success' : inv.status === 'sent' ? 'warning' : inv.status === 'overdue' || inv.status === 'void' ? 'danger' : 'info';
@@ -77,8 +78,8 @@ export default function InvoiceDetailScreen() {
           <View style={{ flex: 1 }}>
             <Text style={styles.title}>{inv.title}</Text>
             <Text style={styles.meta}>
-              {inv.issued_on ? `Issued ${inv.issued_on}` : 'Not issued yet'}
-              {inv.due_on ? ` · due ${inv.due_on}` : ''}
+              {inv.issued_on ? `Issued ${fmtDay(inv.issued_on)}` : 'Not issued yet'}
+              {inv.due_on ? ` · due ${fmtDay(inv.due_on)}` : ''}
             </Text>
           </View>
           <Badge label={inv.status} tone={tone} />

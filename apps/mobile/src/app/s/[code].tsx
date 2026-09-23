@@ -8,6 +8,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { fmtDay } from '@/lib/dates';
 import { SUPABASE_URL } from '@/lib/config';
 import { fmtCents } from '@/lib/money';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
@@ -166,7 +167,7 @@ export default function CustomerSharePage() {
         <Card>
           <View style={styles.head}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.kind}>Visit summary{visit.date ? ` · ${visit.date}` : ''}</Text>
+              <Text style={styles.kind}>Visit summary{visit.date ? ` · ${fmtDay(visit.date)}` : ''}</Text>
               <Text style={styles.title}>{visit.title}</Text>
             </View>
             <Badge label={visit.status === 'completed' || visit.status === 'invoiced' || visit.status === 'paid' ? 'done' : visit.status} tone="success" />
@@ -231,7 +232,7 @@ export default function CustomerSharePage() {
           <Text style={styles.totalLabel}>Total</Text>
           <Text style={styles.totalAmt}>{fmtCents(view.totalCents)}</Text>
         </View>
-        {view.dueOn ? <Text style={styles.due}>Due {view.dueOn}</Text> : null}
+        {view.dueOn ? <Text style={styles.due}>Due {fmtDay(view.dueOn)}</Text> : null}
       </Card>
 
       {message ? <Text style={styles.message}>{message}</Text> : null}

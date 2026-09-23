@@ -182,7 +182,7 @@ export default function HomeScreen() {
       <Card>
         {a && (
           <Text style={styles.meta}>
-            Crew rules: {a.settings.commission_split} split · {a.settings.any_member_can_close ? 'any member closes' : 'lead-only close'}
+            Crew pay: {({ hours: 'split by hours worked', equal: 'split evenly', role: 'lead gets a double share' } as Record<string, string>)[a.settings.commission_split] ?? a.settings.commission_split} · {a.settings.any_member_can_close ? 'anyone on the crew can close a job' : 'only the lead closes jobs'}
           </Text>
         )}
         <Button label="Sign out" variant="ghost" onPress={signOut} />

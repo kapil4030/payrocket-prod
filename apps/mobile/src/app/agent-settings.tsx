@@ -47,7 +47,7 @@ export default function AgentSettingsScreen() {
       <SectionLabel>Assistant trust</SectionLabel>
       <Card>
         <Text style={agentStyles.meta}>
-          How much the assistant may do on its own, per action. The dial only tightens — it can never be loosened, and the database itself enforces that.
+          How much the assistant may do on its own, per action. The dial only tightens from here — for safety it can't be loosened from the app.
         </Text>
         {DIAL_KINDS.map(({ kind, label }) => {
           const current = overrides[kind];

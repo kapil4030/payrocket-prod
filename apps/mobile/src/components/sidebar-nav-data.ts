@@ -10,7 +10,7 @@ export interface Item {
   label: string;
   icon: IconName;
   path: string;
-  /** One quiet line under the label naming what's inside (Work's "Estimates
+  /** One quiet line under the label naming what's inside (Work's "Quotes
    * · Jobs · Invoices") -- a content hint, not a second link. */
   sub?: string;
 }
@@ -26,7 +26,7 @@ export const PRIMARY_STAFF: Item[] = [
   { label: 'Agent', icon: 'sparkles', path: '/agent' },
   { label: 'Leads', icon: 'magnet-outline', path: '/leads' },
   { label: 'Schedule', icon: 'calendar', path: '/schedule' },
-  { label: 'Work', icon: 'layers', path: '/work', sub: 'Estimates · Jobs · Invoices' },
+  { label: 'Work', icon: 'layers', path: '/work', sub: 'Quotes · Jobs · Invoices' },
   { label: 'Customers', icon: 'person-circle', path: '/customers' },
   { label: 'Messages', icon: 'chatbubbles', path: '/messages' },
   { label: 'Money', icon: 'cash', path: '/money' },
@@ -35,7 +35,7 @@ export const PRIMARY_TECH: Item[] = [
   { label: 'Dashboard', icon: 'home', path: '/home' },
   { label: 'Today', icon: 'today', path: '/today' },
   { label: 'Schedule', icon: 'calendar', path: '/schedule' },
-  { label: 'Work', icon: 'layers', path: '/work', sub: 'Estimates · Jobs · Invoices' },
+  { label: 'Work', icon: 'layers', path: '/work', sub: 'Quotes · Jobs · Invoices' },
   { label: 'Time', icon: 'time-outline', path: '/timesheets' },
   { label: 'Time off', icon: 'airplane-outline', path: '/time-off' },
   { label: 'Messages', icon: 'chatbubbles', path: '/messages' },

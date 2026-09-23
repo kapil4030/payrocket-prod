@@ -19,7 +19,7 @@ export default function CustomersScreen() {
   const canEdit = session.actor?.role !== 'technician';
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState({ name: '', phone: '', address: '' });
+  const [form, setForm] = useState({ name: '', phone: '', email: '', address: '' });
 
   const needle = q.trim().toLowerCase();
   const filtered = needle
@@ -27,9 +27,9 @@ export default function CustomersScreen() {
     : customers.rows;
 
   async function add() {
-    const ok = await cmd.run('customer.create', { name: form.name.trim(), phone: form.phone.trim(), address: form.address.trim() || undefined });
+    const ok = await cmd.run('customer.create', { name: form.name.trim(), phone: form.phone.trim(), email: form.email.trim() || undefined, address: form.address.trim() || undefined });
     if (ok) {
-      setForm({ name: '', phone: '', address: '' });
+      setForm({ name: '', phone: '', email: '', address: '' });
       setAdding(false);
       notify(`${ok.name} added — this is their page; quote them from here.`);
       router.push(`/customer/${ok.id}`);
@@ -59,6 +59,7 @@ export default function CustomersScreen() {
         <Card>
           <TextInput style={styles.input} placeholder="Name" placeholderTextColor={Colors.gray} value={form.name} onChangeText={(t) => setForm((f) => ({ ...f, name: t }))} accessibilityLabel="Customer name" />
           <TextInput style={styles.input} placeholder="Phone" placeholderTextColor={Colors.gray} keyboardType="phone-pad" value={form.phone} onChangeText={(t) => setForm((f) => ({ ...f, phone: t }))} accessibilityLabel="Customer phone" />
+          <TextInput style={styles.input} placeholder="Email (optional)" placeholderTextColor={Colors.gray} keyboardType="email-address" autoCapitalize="none" value={form.email} onChangeText={(t) => setForm((f) => ({ ...f, email: t }))} accessibilityLabel="Customer email" />
           <TextInput style={styles.input} placeholder="Address" placeholderTextColor={Colors.gray} value={form.address} onChangeText={(t) => setForm((f) => ({ ...f, address: t }))} accessibilityLabel="Customer address" />
           <Button label={cmd.busy ? 'Saving…' : 'Save customer'} onPress={add} disabled={cmd.busy || !form.name.trim() || !form.phone.trim()} />
         </Card>

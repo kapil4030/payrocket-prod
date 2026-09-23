@@ -7,6 +7,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { fmtDay } from '@/lib/dates';
 import { SUPABASE_URL } from '@/lib/config';
 import { fmtCents } from '@/lib/money';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
@@ -75,7 +76,7 @@ export default function CustomerPortalPage() {
       style={({ pressed }) => [styles.docRow, pressed && { backgroundColor: Colors.paper }]}
     >
       <View style={{ flex: 1 }}>
-        <Text style={styles.docKind}>{KIND_LABEL[d.kind]}{d.date ? ` · ${d.date}` : ''}</Text>
+        <Text style={styles.docKind}>{KIND_LABEL[d.kind]}{d.date ? ` · ${fmtDay(d.date)}` : ''}</Text>
         <Text style={styles.docTitle} numberOfLines={1}>{d.title}</Text>
       </View>
       <View style={styles.docRight}>

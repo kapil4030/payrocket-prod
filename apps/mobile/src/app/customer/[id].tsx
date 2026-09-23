@@ -6,6 +6,7 @@ import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { CustomerRow, EstimateRow, InvoiceRow, LineItemIn } from '@field-os/client';
 
+import { fmtDay } from '@/lib/dates';
 import { useCommand, useSelect } from '@/lib/data';
 import { notify } from '@/lib/notice';
 import { fmtCents, parseCents } from '@/lib/money';
@@ -314,7 +315,7 @@ export default function CustomerDetailScreen() {
             <View key={inv.id} style={[styles.listRow, i < invoices.rows.length - 1 && styles.rowBorder]}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.rowTitle} onPress={() => router.push(`/invoice/${inv.id}`)}>{inv.title}</Text>
-                <Text style={styles.meta}>{fmtCents(inv.amount_cents)}{inv.due_on ? ` · due ${inv.due_on}` : ''}</Text>
+                <Text style={styles.meta}>{fmtCents(inv.amount_cents)}{inv.due_on ? ` · due ${fmtDay(inv.due_on)}` : ''}</Text>
               </View>
               <Badge label={inv.status} tone={INV_TONE[inv.status]} />
             </View>

@@ -11,6 +11,7 @@ import React from 'react';
 
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { fmtDay } from '@/lib/dates';
 import { useSelect } from '@/lib/data';
 import { useSession } from '@/lib/session-context';
 import { Colors, FontSizes, Spacing } from '@/lib/theme';
@@ -84,7 +85,7 @@ export default function TimesheetsScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.rowTitle}>{s.job.title}</Text>
                 <Text style={styles.meta}>
-                  {s.job.customer_name}{s.job.date ? ` · ${s.job.date}` : ''}
+                  {s.job.customer_name}{s.job.date ? ` · ${fmtDay(s.job.date)}` : ''}
                 </Text>
               </View>
               <View style={{ alignItems: 'flex-end' }}>
