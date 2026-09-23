@@ -75,6 +75,15 @@ export async function createInvoiceFromJob(ctx: CommandCtx, jobId: string): Prom
   if (jobs.length === 0) throw new CommandError('not_found', 'no such job in this tenant');
   const job = jobs[0];
   if (job.status !== 'completed') throw new CommandError('not_completed', 'finish the job before invoicing it');
+
+  // Idempotent by intent (docs/17 P0-7): if the job already has its one
+  // non-void invoice (often the agent's auto-draft), hand THAT back instead
+  // of letting invoice_one_per_job turn a double tap into a raw 500.
+  const { rows: existingInv } = await ctx.db.query<InvoiceRow>(
+    `select ${RETURNING} from invoice where tenant_id = $1 and job_id = $2 and status <> 'void' limit 1`,
+    [ctx.tenantId, jobId],
+  );
+  if (existingInv.length > 0) return existingInv[0];
   const all = (job.line_items as { description: string; qty: number; unit_cents: number; approval?: string }[]) ?? [];
   // Change orders: pending or declined added work is NEVER billable — only
   // what the customer OK'd (or ordinary lines with no approval field) bills.

@@ -56,6 +56,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
           const p = rows[0] as { id: string; tenant_id: string; invoice_id: string; method: string; status: string };
           if (p.status === 'succeeded') return null; // idempotent replay
 
+          // Never book money onto an invoice that is already paid (docs/17
+          // P0-2: a second intent, or card-after-check race). The stray
+          // payment is stamped failed with the reason, not silently settled.
+          const invRows = await tx`select status from invoice where tenant_id = ${p.tenant_id} and id = ${p.invoice_id}`;
+          if ((invRows[0] as { status?: string } | undefined)?.status === 'paid') {
+            await tx`update payment set status = 'failed' where id = ${p.id}`;
+            return null;
+          }
+
           const plan = paymentReceivedPlan(intent.amountCents, intent.feeCents, p.method as 'card');
           const { eventId } = await insertLedgerEvent(tx, {
             tenantId: p.tenant_id,
@@ -107,9 +116,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
         break;
     }
   } catch (e) {
-    // Log and still 200 so Stripe does not hammer retries on a poison event;
-    // the unique constraints keep a real replay safe.
+    // A real internal failure must 5xx so STRIPE RETRIES (docs/17 P0-2 —
+    // returning 200 here meant a dropped settle was gone forever). Replays
+    // are safe: per-event ledger idempotency + unique (rail, rail_ref) +
+    // the paid-invoice guard above.
     console.error('stripe-webhook error', event.type, e);
+    return json({ error: 'internal — retry' }, 500);
   }
 
   return json({ received: true, handled: intent.kind });

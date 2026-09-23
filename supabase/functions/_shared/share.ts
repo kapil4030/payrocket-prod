@@ -155,7 +155,7 @@ export async function decideShare(
   decision: 'approve' | 'decline' | 'changes',
   note = '',
   now: () => string = () => new Date().toISOString(),
-): Promise<{ approved: boolean; jobId?: string; depositInvoiceId?: string }> {
+): Promise<{ approved: boolean; jobId?: string; depositInvoiceId?: string; depositShareCode?: string }> {
   const c = await verifyShare(secret, code, Date.now());
   if (c.st !== 'estimate' && c.st !== 'job_change') throw new CommandError('invalid_link', 'this link cannot be decided');
 
@@ -175,7 +175,7 @@ export async function decideShare(
   if (decision === 'approve') {
     const out = await approveEstimate(ctx, c.sub);
     await logActivity(ctx, 'estimate_approved', 'estimate', c.sub, 'Customer approved via their share link');
-    return { approved: true, jobId: out.jobId, depositInvoiceId: out.depositInvoiceId };
+    return { approved: true, jobId: out.jobId, depositInvoiceId: out.depositInvoiceId, depositShareCode: out.depositShareCode };
   }
   if (decision === 'changes') {
     await requestEstimateChanges(ctx, c.sub, note);
@@ -282,10 +282,10 @@ export interface VisitView {
   /** YYYY-MM-DD of the last update — "when we were there" for a done job. */
   date: string | null;
   techs: string[];
-  notes: string;
-  checklist: { text: string; done: boolean }[];
-  /** Job expenses the customer can see — the "receipts" of docs/15 P1.6. */
-  expenses: { memo: string; amountCents: number }[];
+  /** CUSTOMER-SAFE on purpose (docs/17 P0-3): only COMPLETED checklist
+   * steps. Crew notes (gate codes) and owner expenses (cost internals)
+   * never leave the shop; the bill is the customer's money truth. */
+  checklist: { text: string; done: true }[];
   /** The bill, when one exists: status + a fresh signed /s code to view or pay it. */
   invoice: { status: string; totalCents: number; code: string } | null;
 }
@@ -300,10 +300,10 @@ export async function loadVisit(db: Q, secret: string, code: string, nowMs = Dat
   if (c.st !== 'visit') throw new CommandError('invalid_link', 'not a visit link');
 
   const { rows } = await db.query<{
-    title: string; status: string; notes: string; checklist: { text: string; done: boolean }[];
+    title: string; status: string; checklist: { text: string; done: boolean }[];
     updated_at: string; customer_name: string; business_name: string;
   }>(
-    `select j.title, j.status::text as status, j.notes, j.checklist, j.updated_at::text as updated_at,
+    `select j.title, j.status::text as status, j.checklist, j.updated_at::text as updated_at,
             c.name as customer_name, t.name as business_name
      from job j join customer c on c.tenant_id = j.tenant_id and c.id = j.customer_id
      join tenant t on t.id = j.tenant_id
@@ -316,11 +316,6 @@ export async function loadVisit(db: Q, secret: string, code: string, nowMs = Dat
   const { rows: techs } = await db.query<{ name: string }>(
     `select u.name from job_assignment a join app_user u on u.tenant_id = a.tenant_id and u.id = a.user_id
      where a.tenant_id = $1 and a.job_id = $2 order by (a.role = 'lead') desc, u.name`,
-    [c.tid, c.sub],
-  );
-  const { rows: exp } = await db.query<{ memo: string; amount_cents: string | number }>(
-    `select memo, amount_cents from ledger_event
-     where tenant_id = $1 and kind = 'expense_logged' and refs ->> 'job_id' = $2 order by at`,
     [c.tid, c.sub],
   );
   const { rows: invs } = await db.query<{ id: string; status: string; amount_cents: string | number }>(
@@ -342,9 +337,7 @@ export async function loadVisit(db: Q, secret: string, code: string, nowMs = Dat
     businessName: j.business_name, customerName: j.customer_name, title: j.title, status: j.status,
     date: j.updated_at?.slice(0, 10) ?? null,
     techs: techs.map((t) => t.name),
-    notes: j.notes ?? '',
-    checklist: j.checklist ?? [],
-    expenses: exp.map((e) => ({ memo: e.memo, amountCents: Number(e.amount_cents) })),
+    checklist: (j.checklist ?? []).filter((c2) => c2.done).map((c2) => ({ text: c2.text, done: true as const })),
     invoice,
   };
 }

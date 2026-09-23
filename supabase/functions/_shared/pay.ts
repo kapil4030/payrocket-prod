@@ -66,9 +66,12 @@ export async function startSharePayment(db: Q, secret: string, code: string, dep
     const intent = await deps.createIntent(amountCents, {
       tenant_id: inv.tenant_id, invoice_id: inv.id, payment_id: paymentId,
     });
+    // Repeat taps return the SAME intent (idempotency key per invoice), so
+    // the pending row already exists on a retry — that's fine, not an error.
     await db.query(
       `insert into payment (id, tenant_id, invoice_id, customer_id, method, amount_cents, fee_cents, status, rail, rail_ref, verified)
-       values ($1, $2, $3, $4, 'card', $5, 0, 'pending', 'stripe', $6, true)`,
+       values ($1, $2, $3, $4, 'card', $5, 0, 'pending', 'stripe', $6, true)
+       on conflict (rail, rail_ref) do nothing`,
       [paymentId, inv.tenant_id, inv.id, inv.customer_id, amountCents, intent.id],
     );
     return { mode: 'stripe', clientSecret: intent.clientSecret, publishableKey: deps.publishableKey };

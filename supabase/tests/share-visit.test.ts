@@ -71,9 +71,11 @@ test('completing the job texts the visit summary; the view carries the whole sto
   assert.equal(v.customerName, 'Dana Fox');
   assert.equal(v.title, 'Furnace tune-up');
   assert.deepEqual(v.techs, ['Marco Reyes']);
-  assert.match(v.notes, /filter was clogged/);
-  assert.equal(v.checklist.filter((c) => c.done).length, 2);
-  assert.deepEqual(v.expenses, [{ memo: 'New filter (16x25)', amountCents: 2_400 }]);
+  // Customer-safe (docs/17 P0-3): DONE steps only; crew notes and owner
+  // expenses never reach the customer, however they were logged.
+  assert.deepEqual(v.checklist.map((c) => c.text).sort(), ['Inspect heat exchanger', 'Replace filter']);
+  assert.ok(!('notes' in v), 'crew notes stay internal');
+  assert.ok(!('expenses' in v), 'owner expenses stay internal');
   assert.equal(v.invoice, null, 'no invoice yet — nothing to pay');
 
   // A visit code is not a document, and vice versa.

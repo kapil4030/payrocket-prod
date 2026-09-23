@@ -46,7 +46,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
       // responses, so browsers can never render these pages from *.supabase.co
       // (Opus, Sep 22 review). The app's own /s/[code] screen is the customer
       // page now; it reads this JSON. HTML remains for a future custom domain.
-      if (wantsJson) return asJson({ ok: true, view });
+      // cardPay tells the page whether online payment is real (docs/17 P0-1):
+      // mock rail = no Pay button, honest check/cash copy instead.
+      if (wantsJson) return asJson({ ok: true, view, cardPay: (Deno.env.get('FIELD_OS_RAILS') ?? 'mock') !== 'mock' });
       return html(renderSharePage(view));
     }
     if (req.method === 'POST') {
@@ -60,10 +62,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
         note = typeof form?.get('note') === 'string' ? String(form.get('note')) : '';
       }
       if (decision === 'pay') {
-        // Customer self-pay. mock settles now; sandbox mints a Stripe
-        // test-mode PaymentIntent that the webhook settles.
+        // Customer self-pay — REAL rails only (docs/17 P0-1): on the mock
+        // rail a "payment" would mark the invoice paid with no money moving,
+        // and any link-holder could do it. Refuse honestly instead; the /s
+        // page shows "online payment isn't on yet" and the check/cash path
+        // (payment.record, owner-verified) remains the mock-mode truth.
         const railsMode = Deno.env.get('FIELD_OS_RAILS') ?? 'mock';
         const sk = Deno.env.get('STRIPE_SECRET_KEY') ?? '';
+        if (railsMode === 'mock') {
+          throw new CommandError('rails_unavailable', "online card payment isn't switched on yet — pay by check or cash with your technician");
+        }
         // Config sanity (docs/11, CLAUDE.md): a rails/key mismatch must
         // refuse loudly BEFORE any vendor call — never charge live cards
         // from a sandbox config or vice versa.
@@ -87,7 +95,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
               });
               const res = await fetch('https://api.stripe.com/v1/payment_intents', {
                 method: 'POST',
-                headers: { authorization: `Bearer ${sk}`, 'content-type': 'application/x-www-form-urlencoded' },
+                headers: {
+                  authorization: `Bearer ${sk}`, 'content-type': 'application/x-www-form-urlencoded',
+                  // One intent per invoice, ever (docs/17 P0-2): a second Pay
+                  // tap gets the SAME intent + client_secret back from Stripe.
+                  'Idempotency-Key': `pi-inv-${metadata.invoice_id}`,
+                },
                 body,
               });
               const pi = await res.json();
@@ -101,29 +114,32 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return html(renderSharePage(view, { message: pay.mode === 'mock_settled' ? 'Paid — thank you!' : undefined }));
       }
       if (decision !== 'approve' && decision !== 'decline' && decision !== 'changes') return oops('That action is not available', 422);
-      const { view, message } = await sql.begin(async (tx) => {
+      const { view, message, depositShareCode } = await sql.begin(async (tx) => {
         const q = asQ(tx);
         const out = await decideShare(q, secret, code, decision, note);
         return {
           view: await loadShare(q, secret, code),
+          depositShareCode: out.depositShareCode,
           message: out.approved
             ? out.depositInvoiceId
-              ? 'Thank you! The work is approved — your deposit invoice is on its way by text; paying it locks in your spot.'
+              ? 'Thank you! The work is approved — pay your deposit below (it was texted to you too) to lock in your spot.'
               : 'Thank you! The work is approved — they will be in touch to schedule.'
             : decision === 'changes'
               ? "Got it — they'll update the quote and send you a fresh one."
               : 'No problem — the business has been told.',
         };
       });
-      if (wantsJson) return asJson({ ok: true, view, message });
+      if (wantsJson) return asJson({ ok: true, view, message, depositShareCode });
       return html(renderSharePage(view, { message }));
     }
     return oops('Method not allowed', 405);
   } catch (e) {
     if (e instanceof CommandError) {
+      if (wantsJson) return asJson({ ok: false, error: e.code, message: e.message }, 422);
       return oops(e.code === 'invalid_link' ? 'This link is not valid or has expired' : e.message, 400);
     }
     console.error('share failed:', e);
+    if (wantsJson) return asJson({ ok: false, error: 'internal', message: 'Something went wrong' }, 500);
     return oops('Something went wrong', 500);
   }
 });

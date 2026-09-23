@@ -33,9 +33,7 @@ interface VisitView {
   status: string;
   date: string | null;
   techs: string[];
-  notes: string;
-  checklist: { text: string; done: boolean }[];
-  expenses: { memo: string; amountCents: number }[];
+  checklist: { text: string; done: true }[];
   invoice: { status: string; totalCents: number; code: string } | null;
 }
 
@@ -74,6 +72,8 @@ export default function CustomerSharePage() {
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState('');
+  const [depositCode, setDepositCode] = useState<string | null>(null);
+  const [cardPay, setCardPay] = useState(false);
   const [cardUi, setCardUi] = useState<StripeUi | null>(null);
   const [cardOpen, setCardOpen] = useState(false);
   const [cardErr, setCardErr] = useState<string | null>(null);
@@ -86,7 +86,7 @@ export default function CustomerSharePage() {
       const body = await res.json().catch(() => null);
       if (!res.ok || (!body?.view && !body?.visit)) throw new Error('This link is not valid or has expired. Ask the business to send a fresh one.');
       if (body.visit) { setVisit(body.visit as VisitView); setView(null); }
-      else { setView(body.view as ShareView); setVisit(null); }
+      else { setView(body.view as ShareView); setVisit(null); setCardPay(body.cardPay === true); }
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load this link.');
@@ -121,6 +121,7 @@ export default function CustomerSharePage() {
       }
       setView(body.view as ShareView);
       setMessage(typeof body.message === 'string' ? body.message : null);
+      setDepositCode(typeof body.depositShareCode === 'string' ? body.depositShareCode : null);
       setAsking(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'That did not go through — try again.');
@@ -159,7 +160,6 @@ export default function CustomerSharePage() {
     );
   }
   if (visit) {
-    const doneCount = visit.checklist.filter((c) => c.done).length;
     return (
       <ScrollView style={styles.screen} contentContainerStyle={styles.body}>
         <Text style={styles.brand}>{visit.businessName}</Text>
@@ -176,26 +176,9 @@ export default function CustomerSharePage() {
           )}
           {visit.checklist.length > 0 && (
             <>
-              <Text style={styles.noteLabel}>What was done ({doneCount}/{visit.checklist.length})</Text>
+              <Text style={styles.noteLabel}>What was done</Text>
               {visit.checklist.map((c, i) => (
-                <Text key={i} style={c.done ? styles.checkDone : styles.checkOpen}>{c.done ? '✓' : '·'}  {c.text}</Text>
-              ))}
-            </>
-          )}
-          {visit.notes ? (
-            <>
-              <Text style={styles.noteLabel}>Notes from the crew</Text>
-              <Text style={styles.itemDesc}>{visit.notes}</Text>
-            </>
-          ) : null}
-          {visit.expenses.length > 0 && (
-            <>
-              <Text style={styles.noteLabel}>Materials & receipts</Text>
-              {visit.expenses.map((e, i) => (
-                <View key={i} style={styles.itemRow}>
-                  <Text style={styles.itemDesc}>{e.memo}</Text>
-                  <Text style={styles.itemAmt}>{fmtCents(e.amountCents)}</Text>
-                </View>
+                <Text key={i} style={styles.checkDone}>✓  {c.text}</Text>
               ))}
             </>
           )}
@@ -253,9 +236,21 @@ export default function CustomerSharePage() {
 
       {message ? <Text style={styles.message}>{message}</Text> : null}
 
+      {depositCode && (
+        <Card>
+          <Button label={`Pay your ${view.depositCents ? fmtCents(view.depositCents) + ' ' : ''}deposit now`} onPress={() => router.push(`/s/${depositCode}` as never)} />
+          <Text style={styles.payNote}>Locks in your spot on the schedule — also texted to you for later.</Text>
+        </Card>
+      )}
+
       {view.kind === 'invoice' && (view.status === 'sent' || view.status === 'overdue') && !message && (
         <Card>
-          {!cardOpen ? (
+          {!cardPay ? (
+            // Honest mock-mode state (docs/17 P0-1): no fake Pay button.
+            <Text style={styles.payNote}>
+              Online card payment is coming soon — for now, pay by check or cash with your technician and {view.businessName} records it on the spot.
+            </Text>
+          ) : !cardOpen ? (
             <>
               <Button label={busy ? 'One moment…' : `Pay ${fmtCents(view.totalCents)} by card`} onPress={() => void decide('pay')} disabled={busy} />
               <Text style={styles.payNote}>

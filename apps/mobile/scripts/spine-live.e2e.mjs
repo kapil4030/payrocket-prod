@@ -156,24 +156,32 @@ ok('no page errors', pageErrors.length === 0, pageErrors.slice(0, 2).join(' | ')
 
 
 
-// ---- 8. collect the money: the CUSTOMER pays by card from their own page
+// ---- 8. collect the money — HONESTLY (docs/17 P0-1): on the mock rail the
+// customer page never shows a fake Pay button, a forced pay POST is refused,
+// and the real collection is the owner recording the check.
 if (inv) {
   const balBefore = await rest('balances?select=account,balance_cents');
   r = await cmd('share.link', { kind: 'invoice', id: inv.id });
-  const payUrl = `${BASE}/s/${r.body.result.code}`;
+  const payCode = r.body.result.code;
   const payer = await (await browser.newContext()).newPage();
-  await payer.goto(payUrl, { waitUntil: 'networkidle' });
+  await payer.goto(`${BASE}/s/${payCode}`, { waitUntil: 'networkidle' });
   await payer.waitForTimeout(2500);
-  ok('customer invoice page shows the Pay button', await payer.getByText(/^Pay \$/).first().isVisible().catch(() => false));
-  await payer.getByText(/^Pay \$/).click({ timeout: 10000 }).catch(() => {});
-  await payer.waitForTimeout(3500);
-  ok('customer card payment settles (mock rail)', await payer.getByText(/Paid — thank you/i).first().isVisible().catch(() => false));
+  ok('mock rail: NO card button — honest check/cash copy instead',
+    !(await payer.getByText(/^Pay \$/).first().isVisible().catch(() => false))
+    && await payer.getByText(/card payment is coming soon/i).first().isVisible().catch(() => false));
   await payer.close();
+  const forced = await fetch(`${SUPA}/functions/v1/share/${payCode}`, {
+    method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' },
+    body: JSON.stringify({ decision: 'pay' }),
+  });
+  ok('mock rail: a forced pay POST is refused (no fake money)', forced.status === 422 && /rails_unavailable/.test(await forced.text()));
+  r = await cmd('payment.record', { invoiceId: inv.id, method: 'check' });
+  ok('owner records the check payment', r.status === 200, JSON.stringify(r.body).slice(0, 120));
   const bal = await rest('balances?select=account,balance_cents');
   const cash = (a) => Number((a.find?.((b) => b.account === 'business:cash') ?? {}).balance_cents ?? 0);
   ok('cash rose by the invoice amount', cash(bal) - cash(balBefore) === Number(inv.amount_cents), `cash ${cash(balBefore)} -> ${cash(bal)}`);
   r = await cmd('payment.record', { invoiceId: inv.id, method: 'check' });
-  ok('owner double-collection refused after customer paid', r.status !== 200 && /already_paid/.test(JSON.stringify(r.body)));
+  ok('double-collection refused', r.status !== 200 && /already_paid/.test(JSON.stringify(r.body)));
 }
 
 // ---- 7. week-two live: a second job with words-draft, mid-job change order,
@@ -270,7 +278,9 @@ ok('share.link mints a visit code', r.status === 200 && !!r.body?.result?.code, 
 if (r.body?.result?.code) {
   const vres = await fetch(`${SUPA}/functions/v1/share/${r.body.result.code}`, { headers: { accept: 'application/json' } });
   const vbody = await vres.json().catch(() => null);
-  ok('visit JSON carries the receipts', !!vbody?.visit && (vbody.visit.expenses ?? []).some((e) => /Expansion tank/.test(e.memo)), JSON.stringify(vbody?.visit ?? {}).slice(0, 160));
+  ok('visit JSON is customer-safe (no crew notes, no owner expenses)',
+    !!vbody?.visit && (vbody.visit.techs ?? []).length >= 1 && !('expenses' in vbody.visit) && !('notes' in vbody.visit),
+    JSON.stringify(vbody?.visit ?? {}).slice(0, 160));
   const vp = await (await browser.newContext()).newPage();
   await vp.goto(`${BASE}/s/${r.body.result.code}`, { waitUntil: 'networkidle' });
   await vp.waitForTimeout(2500);
@@ -287,21 +297,18 @@ await cmd('estimate.send', { estimateId: est3 });
 r = await cmd('estimate.approve', { estimateId: est3 });
 const depInvId = r.body?.result?.depositInvoiceId;
 const job3 = r.body?.result?.jobId;
-ok('approval births the deposit invoice', r.status === 200 && !!depInvId, JSON.stringify(r.body).slice(0, 140));
-r = await cmd('share.link', { kind: 'invoice', id: depInvId });
-if (r.body?.result?.code) {
-  const payRes = await fetch(`${SUPA}/functions/v1/share/${r.body.result.code}`, {
-    method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' },
-    body: JSON.stringify({ decision: 'pay' }),
-  });
-  const payBody = await payRes.json().catch(() => null);
-  ok('customer pays the deposit (mock rail settles)', payRes.ok && payBody?.pay?.mode === 'mock_settled', JSON.stringify(payBody).slice(0, 120));
-}
+ok('approval births the deposit invoice + its pay code', r.status === 200 && !!depInvId && !!r.body?.result?.depositShareCode, JSON.stringify(r.body).slice(0, 140));
+// The customer pays the deposit by check with the tech (mock-mode truth);
+// card takes over the moment Stripe keys land.
+r = await cmd('payment.record', { invoiceId: depInvId, method: 'check' });
+ok('deposit collected by check', r.status === 200, JSON.stringify(r.body).slice(0, 120));
 await cmd('job.reschedule', { jobId: job3, slot: { date: new Date().toISOString().slice(0, 10) } });
 await cmd('job.assignTechnician', { jobId: job3, technicianId: actorId });
 await cmd('job.advance', { jobId: job3 }); await cmd('job.advance', { jobId: job3 }); await cmd('job.advance', { jobId: job3 });
 r = await cmd('invoice.createFromJob', { jobId: job3 });
 ok('final bill credits the paid deposit ($1000 − $300)', r.status === 200 && Number(r.body?.result?.amount_cents) === 70000, JSON.stringify(r.body).slice(0, 160));
+const again3 = await cmd('invoice.createFromJob', { jobId: job3 });
+ok('a second draft tap returns the SAME invoice, not a 500', again3.status === 200 && again3.body?.result?.id === r.body?.result?.id, JSON.stringify(again3.body).slice(0, 120));
 
 // the rest of the batch, one live proof each
 r = await cmd('report.techPerformance', {});

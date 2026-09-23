@@ -144,6 +144,9 @@ export interface ApproveEstimateResult {
   jobId: string;
   /** Set when the quote asked for a deposit — created + sent in this same tx. */
   depositInvoiceId?: string;
+  /** Signed /s code for that deposit invoice, so the page the customer just
+   * approved on can offer "Pay your deposit now" without another text hop. */
+  depositShareCode?: string;
 }
 
 /**
@@ -186,6 +189,7 @@ export async function approveEstimate(ctx: CommandCtx, estimateId: string): Prom
   // invoice is born SENT in this same transaction; the pay link is texted
   // best-effort (a rail hiccup never un-approves a quote).
   let depositInvoiceId: string | undefined;
+  let depositShareCode: string | undefined;
   const deposit = Number(est.deposit_cents ?? 0);
   if (deposit > 0) {
     depositInvoiceId = newId();
@@ -201,20 +205,20 @@ export async function approveEstimate(ctx: CommandCtx, estimateId: string): Prom
     await sendInvoice(ctx, depositInvoiceId);
     if (ctx.rails) {
       try {
+        const exp = Math.floor(Date.parse(ctx.now()) / 1000) + 30 * 86400;
+        depositShareCode = await signJwt({ sub: depositInvoiceId, tid: ctx.tenantId, kind: 'share', st: 'invoice', exp }, ctx.rails.shareSecret);
         const { rows: cust } = await ctx.db.query<{ phone: string; name: string }>(
           `select phone, name from customer where tenant_id = $1 and id = $2`,
           [ctx.tenantId, est.customer_id],
         );
         if (cust[0]?.phone) {
-          const exp = Math.floor(Date.parse(ctx.now()) / 1000) + 30 * 86400;
-          const code = await signJwt({ sub: depositInvoiceId, tid: ctx.tenantId, kind: 'share', st: 'invoice', exp }, ctx.rails.shareSecret);
           await ctx.rails.sendSms(cust[0].phone,
-            `Thanks for approving "${est.title}"! One tap to pay your ${money(deposit)} deposit and lock in your spot: ${ctx.rails.shareBaseUrl}${code}`);
+            `Thanks for approving "${est.title}"! One tap to pay your ${money(deposit)} deposit and lock in your spot: ${ctx.rails.shareBaseUrl}${depositShareCode}`);
         }
       } catch { /* the text is a courtesy; the invoice itself is committed */ }
     }
   }
-  return { estimate: updated[0], jobId, depositInvoiceId };
+  return { estimate: updated[0], jobId, depositInvoiceId, depositShareCode };
 }
 
 const money = (cents: number) => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
