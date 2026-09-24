@@ -10,3 +10,7 @@ test('customer pages speak from the customer seat', () => {
   assert.equal(customerStatus('estimate', 'approved'), 'Approved');
   assert.equal(customerStatus('visit', 'done'), 'done');
 });
+
+test('portal added-work rows arrive as "needs your OK" and read in sentence case', () => {
+  assert.equal(customerStatus('job_change', 'needs your OK'), 'Needs your OK');
+});

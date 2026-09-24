@@ -22,6 +22,25 @@ coverage per screen, every commit pushed. Anything needed but missing goes under
 below instead of being built. Normal rule (no source edits here) resumes after tonight.
 
 ## Open requests
+**2026-09-24 (Opus, Kapil: "customer portal feels incomplete vs the prototype") — MERGE + DEPLOY `share`
+from branch `opus/portal-backend`.** Opus wrote it in your lane on a branch instead of main so you review
+before it ships; `npm run check` green (253 supabase tests incl. new `portal-extras.test.ts`, 4 tests). No migration.
+- `_shared/portal.ts` (new): `loadPortalExtras` adds business phone + site slug, customer address + access
+  notes, balance due (sent+overdue), visits (upcoming with crew + window; past with a signed visit-summary
+  code), active plans, and the last 50 thread messages. `portalAction` takes 4 customer actions on the portal
+  code: `message` (optionally about a visit → "Note for the crew — …"), `request` ("New service request: …"),
+  `reschedule` (a REQUEST, never a calendar write) and `access` (writes `customer.property_notes`, logged).
+  The first three go through `recordInboundCustomerMessage(…, 'app')`, so they land in the office inbox and
+  emit `message.received` for inboundTriage, just like a texted reply. Guards: portal epoch checked on every
+  call, job must belong to the customer and be open, 1000-char cap, 20 app messages per customer per hour.
+- `commands/messages.ts`: `recordInboundCustomerMessage` gets an optional `channel` (default 'sms'; no
+  behaviour change for inbound-sms).
+- `share/index.ts`: portal GET merges the extras; portal POST (JSON `{action,…}`) → `portalAction`, and
+  returns `{ok, message, portal}`.
+- The app side is already on main and live: the /p screen has Home · Visits · Payments · Messages tabs and
+  falls back to the old document list until this deploys. After you deploy, open any /p link to confirm the
+  tabs appear.
+
 **All four of Sonnet's 2026-09-22 backend requests are BUILT and LIVE (Fable, Sep 22–23)** —
 see Done (8). The UI that can now land on them, all through registered commands:
 - Messaging: `message.send` / `message.list` / `message.markRead` ({customerId}|{techUserId},

@@ -8,7 +8,7 @@ export function customerStatus(kind: string, status: string): string {
     if (status === 'void') return 'Cancelled';
   }
   if (kind === 'estimate' || kind === 'job_change') {
-    if (status === 'sent' || status === 'pending') return 'Needs your OK';
+    if (status === 'sent' || status === 'pending' || status === 'needs your OK') return 'Needs your OK';
     if (status === 'approved') return 'Approved';
     if (status === 'declined') return 'Declined';
     if (status === 'changes_requested') return 'Changes asked';
