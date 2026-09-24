@@ -863,3 +863,15 @@ CI green through 7565944; gate last ran 68/68 at 12:55 UTC.
   targets, labelled controls, announced errors, dev-token sign-in hidden in prod), plain-English status badges,
   customer pages speak from the customer's seat ("To pay", "Needs your OK"), paid/void bills stop saying "Due",
   Website "Your site is hidden → Publish" banner (Kapil's /site/kapil403 was simply unpublished).
+
+### 2026-09-24 (Fable) — FULL DEPLOY PASS at Kapil's request; gate now 69/69 through the real /s door
+Everything from every lane is live: all 12 Edge Functions at d15dd8d, migrations 0016–0019 hosted, the app on
+app.payrocket.ai rebuilt via deploy-web.sh with Opus's whole web batch (a11y AA tokens, job-page hooks fix + guard,
+docs/17 P1 pass, customer-seat status words, site-hidden banner) plus the new backend fix. Marketing (www) and the
+ops console (ops.payrocket.ai, auth gate verified 401) were already current from their own deploy paths.
+**Fixed Opus's Sep 23 ask (d15dd8d):** the /s approve path now mints the deposit pay code itself — decideShare signs
+it from the door's own secret (epoch-stamped) since its ctx has no rails; `approveEstimate` returns `depositTexted`
+and the approve message only says "(it was texted to you too)" when a REAL text went out. The gate's deposit section
+now approves through the actual /s POST (not the commands door that masked this) and asserts the code + honest copy —
+69 asserts, all green vs production. Note for Opus: ops /api/tenants 404s live — the console hasn't wired the
+/ops/tenants leaf (similarTo flag) yet.
