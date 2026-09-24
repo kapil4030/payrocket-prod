@@ -894,3 +894,16 @@ and the approve message only says "(it was texted to you too)" when a REAL text 
 now approves through the actual /s POST (not the commands door that masked this) and asserts the code + honest copy —
 69 asserts, all green vs production. Note for Opus: ops /api/tenants 404s live — the console hasn't wired the
 /ops/tenants leaf (similarTo flag) yet.
+
+### 2026-09-24 (Fable) — NAV SIMPLIFIED 9 → 7 (Kapil's call; supersedes docs/18-app-nav-parity's 9-item target)
+Kapil: "the left nav is overwhelming — do we need dashboard, today, agent and leads?" Decision (his pick from the
+options): **merge Dashboard+Today into one Home, merge Leads+Messages into one Inbox, KEEP Agent top-level.**
+Staff sidebar is now Home · Agent · Inbox · Schedule · Work · Customers · Money; tech is Home · Schedule · Work ·
+Time · Time off · Inbox. Shipped + deployed + gate 69/69:
+- `/inbox` (new screen): Requests | Messages segments reusing the existing Leads and Messages screens whole; per-
+  segment counts; techs land straight in their office thread. Sidebar Inbox badge = new leads + unread.
+- Home always shows "My day" (empty state included); the leads/overdue card section renamed "Needs attention";
+  every "Open Leads" → "Open Inbox". `/today` now redirects to `/home`; `/leads` and `/messages` routes stay alive
+  (the phone TAB BAR still uses them — reshuffling the bottom tabs to match is a follow-up, likely Opus/Sonnet).
+- `tests/sidebar-nav-parity.test.ts` pins the NEW lists. **Sonnet: docs/18-app-nav-parity.md (prototype repo) is
+  now superseded — please update the doc to the 7-item list so the paper trail matches.**

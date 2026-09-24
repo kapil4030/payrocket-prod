@@ -15,30 +15,29 @@ export interface Item {
   sub?: string;
 }
 
-// Order + icons match docs/18-app-nav-parity.md's target sidebar list and
-// its visual-parity icon column (Kapil's decision: the prototype's IA and
-// look are the target). Messages shipped Sep 23 (thread backend 0011); Pay
-// has no screen yet -- left off rather than linking to nothing; Jobs folds into Work per the doc's delta table (the (tabs)
-// mobile tab bar keeps its own Jobs tab unchanged for now).
+// SIMPLIFIED NAV (Kapil, Sep 24: "the left nav is overwhelming"). The
+// prototype's 9-item list is cut to 7: Dashboard + Today merge into one
+// Home (two screens both answered "what's happening now?"), and Leads +
+// Messages merge into one Inbox (the backend already converges every
+// channel into one card per caller — three people-tabs was one too many).
+// Agent stays top-level by his explicit call. tests/sidebar-nav-parity.test.ts
+// pins these lists; change both in the same commit.
 export const PRIMARY_STAFF: Item[] = [
-  { label: 'Dashboard', icon: 'home', path: '/home' },
-  { label: 'Today', icon: 'today', path: '/today' },
+  { label: 'Home', icon: 'home', path: '/home', sub: 'Today · Pulse' },
   { label: 'Agent', icon: 'sparkles', path: '/agent' },
-  { label: 'Leads', icon: 'magnet-outline', path: '/leads' },
+  { label: 'Inbox', icon: 'chatbubbles', path: '/inbox', sub: 'Requests · Messages' },
   { label: 'Schedule', icon: 'calendar', path: '/schedule' },
   { label: 'Work', icon: 'layers', path: '/work', sub: 'Quotes · Jobs · Invoices' },
   { label: 'Customers', icon: 'person-circle', path: '/customers' },
-  { label: 'Messages', icon: 'chatbubbles', path: '/messages' },
   { label: 'Money', icon: 'cash', path: '/money' },
 ];
 export const PRIMARY_TECH: Item[] = [
-  { label: 'Dashboard', icon: 'home', path: '/home' },
-  { label: 'Today', icon: 'today', path: '/today' },
+  { label: 'Home', icon: 'home', path: '/home' },
   { label: 'Schedule', icon: 'calendar', path: '/schedule' },
   { label: 'Work', icon: 'layers', path: '/work', sub: 'Quotes · Jobs · Invoices' },
   { label: 'Time', icon: 'time-outline', path: '/timesheets' },
   { label: 'Time off', icon: 'airplane-outline', path: '/time-off' },
-  { label: 'Messages', icon: 'chatbubbles', path: '/messages' },
+  { label: 'Inbox', icon: 'chatbubbles', path: '/inbox' },
 ];
 
 export const MANAGE_STAFF: Item[] = [

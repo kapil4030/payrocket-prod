@@ -62,10 +62,9 @@ export default function MoreScreen() {
           unchanged for now, so More is how a phone reaches them. */}
       <SectionLabel>Quick links</SectionLabel>
       <Card>
-        <Button label="Today" variant="secondary" onPress={() => router.push('/today')} />
         <Button label="Schedule" variant="secondary" onPress={() => router.push('/schedule')} />
         <Button label="Work" variant="secondary" onPress={() => router.push('/work')} />
-        <Button label="Messages" variant="secondary" onPress={() => router.push('/messages')} />
+        <Button label="Inbox" variant="secondary" onPress={() => router.push('/inbox')} />
         <Button label="Time off" variant="secondary" onPress={() => router.push('/time-off')} />
       </Card>
 

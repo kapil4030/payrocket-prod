@@ -62,7 +62,7 @@ export function SidebarNav() {
     ? []
     : [...(isOwner ? MANAGE_OWNER : []), ...MANAGE_STAFF, ...MANAGE_EVERYONE];
 
-  // Badge counts (docs/18: Agent = pending, Leads = new, Messages = unread).
+  // Badge counts (Agent = pending drafts; Inbox = new leads + unread).
   // Cheap enough to run unconditionally: this rail mounts once and stays
   // mounted for the whole signed-in session.
   const newLeads = useSelect<{ id: string }>('lead', 'select=id&status=eq.new');
@@ -74,7 +74,7 @@ export function SidebarNav() {
 
   const isActive = (path: string) => pathname === path || pathname.startsWith(`${path}/`);
   const badgeFor = (label: string) =>
-    label === 'Leads' ? newLeads.rows.length : label === 'Agent' ? pendingAgent.rows.length : label === 'Messages' ? unread.rows.length : undefined;
+    label === 'Inbox' ? newLeads.rows.length + unread.rows.length : label === 'Agent' ? pendingAgent.rows.length : undefined;
 
   async function signOut() {
     await store.signOut();
@@ -109,7 +109,7 @@ export function SidebarNav() {
         {!isTech && (
           <Pressable
             style={({ pressed }) => [styles.newBtn, pressed && { opacity: 0.85 }]}
-            onPress={() => router.push('/leads')}
+            onPress={() => router.push('/inbox')}
             accessibilityRole="button"
             accessibilityLabel="Capture a new lead"
           >

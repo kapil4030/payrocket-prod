@@ -50,10 +50,9 @@ export default function HomeScreen() {
       j.status !== 'invoiced' && j.status !== 'paid' &&
       (j.date === today || j.date === null || j.status === 'en_route' || j.status === 'in_progress'),
   );
-  // Owner is assignable to jobs now (solo shops run this way) -- an owner
-  // who's on today's board sees their day the same as a technician would,
-  // on top of (not instead of) the rest of the owner dashboard below.
-  const showMyDay = isTech || myJobs.length > 0;
+  // Home IS Today now (nav simplification, Sep 24: two "what's happening
+  // now?" screens merged) — everyone sees their day, empty state included.
+  const showMyDay = true;
 
   async function signOut() {
     await store.signOut();
@@ -122,7 +121,7 @@ export default function HomeScreen() {
         const stepsLoaded = !anyTeam.loading && !anyLead.loading && !anyQuote.loading && !anyInvoice.loading;
         const steps = [
           { done: anyTeam.rows.length > 0, label: 'Add your first teammate', go: () => router.push('/team') },
-          { done: anyLead.rows.length > 0, label: 'Capture your first lead', go: () => router.push('/(tabs)/leads') },
+          { done: anyLead.rows.length > 0, label: 'Capture your first lead', go: () => router.push('/inbox') },
           { done: anyQuote.rows.length > 0, label: 'Send your first quote', go: () => router.push('/(tabs)/customers') },
           { done: anyInvoice.rows.length > 0, label: 'Put an invoice on the books', go: () => router.push('/(tabs)/jobs') },
         ];
@@ -148,7 +147,7 @@ export default function HomeScreen() {
       })()}
 
       {!isTech && (<>
-      <SectionLabel>Today</SectionLabel>
+      <SectionLabel>Needs attention</SectionLabel>
       <Card>
         {box ? (
           <Text style={styles.stat}>
@@ -158,7 +157,7 @@ export default function HomeScreen() {
         ) : (
           <Text style={styles.stat}>{inbox.loading ? 'Loading your day…' : 'No lead activity yet.'}</Text>
         )}
-        <Button label="Open Leads" variant="secondary" onPress={() => router.push('/(tabs)/leads')} />
+        <Button label="Open Inbox" variant="secondary" onPress={() => router.push('/inbox')} />
       </Card>
 
       {(overdue.rows.length > 0 || openQuotes.rows.length > 0) && (

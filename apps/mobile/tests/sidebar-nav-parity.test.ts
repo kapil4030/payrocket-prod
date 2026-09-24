@@ -15,22 +15,19 @@ import assert from 'node:assert/strict';
 import { PRIMARY_STAFF, PRIMARY_TECH, MANAGE_STAFF, MANAGE_OWNER, MANAGE_EVERYONE } from '../src/components/sidebar-nav-data.ts';
 import type { Item } from '../src/components/sidebar-nav-data.ts';
 
-// docs/18 target, owner & dispatcher primary list. Messages is on that list
-// too (gap-audit P0 #4 -- no thread backend yet) and deliberately absent
-// here until it ships; update this list in the same commit that adds it.
-const EXPECTED_PRIMARY_STAFF = ['Dashboard', 'Today', 'Agent', 'Leads', 'Schedule', 'Work', 'Customers', 'Messages', 'Money'];
-// docs/18 target, technician primary list, minus Pay and Messages (neither
-// has a production screen yet).
-const EXPECTED_PRIMARY_TECH = ['Dashboard', 'Today', 'Schedule', 'Work', 'Time', 'Time off', 'Messages'];
+// SIMPLIFIED lists (Kapil, Sep 24 — supersedes docs/18's 9-item parity
+// target): Dashboard+Today → Home, Leads+Messages → Inbox, Agent kept.
+const EXPECTED_PRIMARY_STAFF = ['Home', 'Agent', 'Inbox', 'Schedule', 'Work', 'Customers', 'Money'];
+const EXPECTED_PRIMARY_TECH = ['Home', 'Schedule', 'Work', 'Time', 'Time off', 'Inbox'];
 // docs/18's Manage list, minus Notification preferences (no screen yet).
 const EXPECTED_MANAGE_OWNER_EXTRA = ['Website'];
 const EXPECTED_MANAGE_COMMON = ['Team & crews', 'Price book', 'Reports', 'Activity trail', 'Trust settings', 'My hours', 'Time off'];
 
-test('owner/dispatcher primary sidebar matches docs/18, in order', () => {
+test('owner/dispatcher primary sidebar matches the simplified 7-item list, in order', () => {
   assert.deepEqual(PRIMARY_STAFF.map((i: Item) => i.label), EXPECTED_PRIMARY_STAFF);
 });
 
-test('technician primary sidebar matches docs/18 (built subset), in order', () => {
+test('technician primary sidebar matches the simplified list, in order', () => {
   assert.deepEqual(PRIMARY_TECH.map((i: Item) => i.label), EXPECTED_PRIMARY_TECH);
 });
 
