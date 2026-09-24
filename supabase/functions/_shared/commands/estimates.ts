@@ -148,6 +148,9 @@ export interface ApproveEstimateResult {
   /** Signed /s code for that deposit invoice, so the page the customer just
    * approved on can offer "Pay your deposit now" without another text hop. */
   depositShareCode?: string;
+  /** True only when a REAL text carried the pay link (live rails, phone on
+   * file, not opted out) — the approve page must not claim a text on mock. */
+  depositTexted?: boolean;
 }
 
 /**
@@ -191,6 +194,7 @@ export async function approveEstimate(ctx: CommandCtx, estimateId: string): Prom
   // best-effort (a rail hiccup never un-approves a quote).
   let depositInvoiceId: string | undefined;
   let depositShareCode: string | undefined;
+  let depositTexted = false;
   const deposit = Number(est.deposit_cents ?? 0);
   if (deposit > 0) {
     depositInvoiceId = newId();
@@ -218,11 +222,12 @@ export async function approveEstimate(ctx: CommandCtx, estimateId: string): Prom
           await assertSmsAllowed(ctx.db, ctx.tenantId, cust[0].phone);
           await ctx.rails.sendSms(cust[0].phone,
             `Thanks for approving "${est.title}"! One tap to pay your ${money(deposit)} deposit and lock in your spot: ${ctx.rails.shareBaseUrl}${depositShareCode}`);
+          depositTexted = !String(ctx.rails.mode).startsWith('mock');
         }
       } catch { /* the text is a courtesy; the invoice itself is committed */ }
     }
   }
-  return { estimate: updated[0], jobId, depositInvoiceId, depositShareCode };
+  return { estimate: updated[0], jobId, depositInvoiceId, depositShareCode, depositTexted };
 }
 
 const money = (cents: number) => `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

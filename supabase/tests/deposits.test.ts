@@ -93,3 +93,24 @@ test('an UNPAID deposit is voided when the final bill is drafted — never bille
     `select count(*)::int as n from ledger_event where tenant_id = '${T}' and kind = 'invoice_voided' and refs ->> 'invoice_id' = '${out.depositInvoiceId}'`);
   assert.equal(voided[0].n, 1);
 });
+
+test('the /s approve path (no rails on the door) still mints the deposit pay code — and never claims a text', async () => {
+  const { createShareLink, decideShare, loadShare } = await import('../functions/_shared/share.ts');
+  const est = await inTx((q) => createEstimate(ctx(q), { customerId: 'cust-dana', title: 'Heat pump', trade: 'HVAC', lineItems: LINES, depositCents: 25_000 }));
+  await inTx((q) => sendEstimate(ctx(q), est.id));
+  const link = await inTx((q) => createShareLink(q, 'dep-secret', { tenantId: T, actorRole: 'owner' }, 'estimate', est.id, Date.parse(NOW)));
+
+  // Exactly the share function's call: no rails in sight.
+  const out = await inTx((q) => decideShare(q, 'dep-secret', link.code, 'approve', '', () => NOW));
+  assert.equal(out.approved, true);
+  assert.ok(out.depositInvoiceId, 'deposit invoice born');
+  assert.ok(out.depositShareCode, 'the pay code IS minted on the /s path (Opus, Sep 23: promise without a button)');
+  assert.equal(out.depositTexted, false, 'no rails, no phone hit — never claim a text');
+
+  // The minted code really opens the deposit invoice, ready to pay.
+  const view = await inTx((q) => loadShare(q, 'dep-secret', out.depositShareCode!, Date.parse(NOW)));
+  assert.equal(view.kind, 'invoice');
+  assert.equal(view.id, out.depositInvoiceId);
+  assert.equal(view.totalCents, 25_000);
+  assert.equal(view.status, 'sent');
+});

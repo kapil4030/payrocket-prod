@@ -181,7 +181,7 @@ export async function decideShare(
   decision: 'approve' | 'decline' | 'changes',
   note = '',
   now: () => string = () => new Date().toISOString(),
-): Promise<{ approved: boolean; jobId?: string; depositInvoiceId?: string; depositShareCode?: string }> {
+): Promise<{ approved: boolean; jobId?: string; depositInvoiceId?: string; depositShareCode?: string; depositTexted?: boolean }> {
   const c = await verifyShare(secret, code, Date.now());
   await assertLinkFresh(db, c);
   if (c.st !== 'estimate' && c.st !== 'job_change') throw new CommandError('invalid_link', 'this link cannot be decided');
@@ -202,7 +202,20 @@ export async function decideShare(
   if (decision === 'approve') {
     const out = await approveEstimate(ctx, c.sub);
     await logActivity(ctx, 'estimate_approved', 'estimate', c.sub, 'Customer approved via their share link');
-    return { approved: true, jobId: out.jobId, depositInvoiceId: out.depositInvoiceId, depositShareCode: out.depositShareCode };
+    // The /s door builds ctx WITHOUT rails, so approveEstimate can't mint
+    // the deposit pay code there (Opus, Sep 23: approve showed the promise
+    // but no button). Mint it HERE from the door's own secret — the
+    // customer is already on the page; the button matters, not the text.
+    let depositShareCode = out.depositShareCode;
+    if (out.depositInvoiceId && !depositShareCode) {
+      const ep = await shareEpoch(db, c.tid, 'invoice', out.depositInvoiceId);
+      depositShareCode = await signJwt(
+        { sub: out.depositInvoiceId, tid: c.tid, kind: 'share', st: 'invoice',
+          exp: Math.floor(Date.parse(now()) / 1000) + SHARE_DAYS * 86400, ep: ep ?? 0 },
+        secret,
+      );
+    }
+    return { approved: true, jobId: out.jobId, depositInvoiceId: out.depositInvoiceId, depositShareCode, depositTexted: out.depositTexted === true };
   }
   if (decision === 'changes') {
     await requestEstimateChanges(ctx, c.sub, note);

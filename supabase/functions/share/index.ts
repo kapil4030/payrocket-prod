@@ -122,7 +122,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
           depositShareCode: out.depositShareCode,
           message: out.approved
             ? out.depositInvoiceId
-              ? 'Thank you! The work is approved — pay your deposit below (it was texted to you too) to lock in your spot.'
+              // Only claim a text when one really went out (live rails +
+              // phone on file) — on mock, the button below is the truth.
+              ? out.depositTexted
+                ? 'Thank you! The work is approved — pay your deposit below (it was texted to you too) to lock in your spot.'
+                : 'Thank you! The work is approved — pay your deposit below to lock in your spot.'
               : 'Thank you! The work is approved — they will be in touch to schedule.'
             : decision === 'changes'
               ? "Got it — they'll update the quote and send you a fresh one."

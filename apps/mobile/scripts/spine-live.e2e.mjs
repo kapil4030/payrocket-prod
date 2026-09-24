@@ -314,10 +314,22 @@ r = await cmd('estimate.create', { customerId, title: 'Mini-split install', trad
 const est3 = r.body?.result?.id;
 ok('quote with a deposit ask', r.status === 200 && !!est3, JSON.stringify(r.body).slice(0, 120));
 await cmd('estimate.send', { estimateId: est3 });
-r = await cmd('estimate.approve', { estimateId: est3 });
-const depInvId = r.body?.result?.depositInvoiceId;
-const job3 = r.body?.result?.jobId;
-ok('approval births the deposit invoice + its pay code', r.status === 200 && !!depInvId && !!r.body?.result?.depositShareCode, JSON.stringify(r.body).slice(0, 140));
+// Approve through the REAL customer door — the /s POST, no rails in that
+// ctx (the exact path that shipped a promise without a button, Opus Sep 23).
+r = await cmd('share.link', { kind: 'estimate', id: est3 });
+const est3code = r.body?.result?.code;
+const approveRes = await fetch(`${SUPA}/functions/v1/share/${est3code}`, {
+  method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
+  body: JSON.stringify({ decision: 'approve' }),
+});
+const approveBody = await approveRes.json().catch(() => null);
+const depInvId = approveBody?.depositShareCode ? await (async () => {
+  const v = await fetch(`${SUPA}/functions/v1/share/${approveBody.depositShareCode}`, { headers: { accept: 'application/json' } }).then((x) => x.json()).catch(() => null);
+  return v?.view?.id ?? null;
+})() : null;
+ok('/s approve births the deposit invoice + its PAY CODE in the response', approveRes.ok && !!approveBody?.depositShareCode && !!depInvId, JSON.stringify(approveBody).slice(0, 160));
+ok("mock rail: the approve message never claims a text went out", !/texted/i.test(approveBody?.message ?? ''), approveBody?.message);
+const job3 = (await rest(`estimate?id=eq.${est3}&select=job_id`))?.[0]?.job_id;
 // The customer pays the deposit by check with the tech (mock-mode truth);
 // card takes over the moment Stripe keys land.
 r = await cmd('payment.record', { invoiceId: depInvId, method: 'check' });
