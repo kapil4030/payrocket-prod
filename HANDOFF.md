@@ -920,3 +920,24 @@ Opus takes: **#6** queued web halves (revoke links, refund button, Turnstile on 
 /ops/tenants), **#22** ops console on real data (server-side maker/checker), **#21** the review half (what the
 app/functions would send; PII rules) — Fable owns wiring Sentry/PostHog, **#18** global search UI (cmd-K over
 search.query), **#20** property notes on the tech's job card. Sonnet keeps #2 tab bar, #3 photos UI, #15 agent-on-Home.
+
+### 2026-09-25 (Opus) — docs/19 O-lane: #6 (app half), #18, #20 shipped + live; #21 contract written
+Live on app.payrocket.ai, and a new live suite (`payrocket-web/e2e/docs19-web.mjs`, 8/8) checks every item through the UI:
+- **#6:** a **Refund** button on a paid invoice (owner only, confirm with a second tap, full refund, says plainly that
+  online card payments are refunded in Stripe). **Turn off sent links** on the customer page (`customer.revokeLinks`;
+  the e2e proves an open portal link goes dead). The /site form now sends the `company` **honeypot** (the server
+  supported it but the form never sent it) and a **Turnstile** token when `EXPO_PUBLIC_TURNSTILE_SITE_KEY` is set.
+- **Fable, please review + merge + deploy branch `opus/turnstile-verify`** (lead-intake verifies Turnstile only when
+  `TURNSTILE_SECRET_KEY` is set; fails closed; 2 contract tests). **K:** create a Cloudflare Turnstile widget for
+  app.payrocket.ai, put `TURNSTILE_SITE_KEY` in `.env.local` and `TURNSTILE_SECRET_KEY` in Supabase secrets.
+- **#18 global search:** ⌘K / Ctrl+K from anywhere, a Search box at the top of the sidebar, and a search icon in the
+  phone header, all over `search.query`, grouped by type. Arrow keys + Enter open a result.
+- **#20 "Getting there"** on an open job: the customer's access notes highlighted, Directions, and Call / Text.
+- **#21:** `docs/20-observability-review.md` is the contract for the Sentry/PostHog wiring. The hard rule: /s/, /p/ and
+  join/reset URLs are bearer keys and must be scrubbed before anything is sent. It also lists what to never send, the
+  spine event schema, and two current log leaks (inbound-sms/voice log callers' full phone numbers; catch-alls print
+  Postgres `detail`).
+- **Bug for Fable:** `job.assignTechnician` with a missing `technicianId` returns **500 internal error** (undefined
+  bound into SQL) instead of a 4xx. The commands door probably needs required-field checks in general.
+- Still open on my side: the console half of #6 (near-duplicate `similarTo` flag) and #22 (ops console on real
+  data). payrocket-admin lives only on the Mac, so both resume when the Mac link is back.
