@@ -1,4 +1,4 @@
--- 0020_ops_actions.sql — operator actions from the ops console, maker/checker
+-- 0025_ops_actions.sql — operator actions from the ops console, maker/checker
 -- (docs/19 #22). An operator REQUESTS an action on a tenant with a reason; a
 -- DIFFERENT operator approves or rejects it; the console's server applies an
 -- approved action and records the outcome. Cross-tenant, operator-only: RLS on

@@ -1,5 +1,5 @@
 /**
- * 0020 ops_action — maker/checker for operator actions, enforced by the
+ * 0025 ops_action — maker/checker for operator actions, enforced by the
  * database: no self-approval, decide once, requests immutable, append-only,
  * invisible to tenant roles.
  */
