@@ -86,7 +86,7 @@ test('a technician cannot read the money book at all', async () => {
   });
 });
 
-test('payout (0021): a technician reads their OWN rows only — earned-wage cash-out needs that', async () => {
+test('payout (0024): a technician reads their OWN rows only — earned-wage cash-out needs that', async () => {
   await db.exec(`
     insert into payout (id, tenant_id, technician_id, amount_cents, destination, speed, status) values
       ('po-1', '${T}', '${TECH1}', 5000, 'bank', 'standard', 'requested'),

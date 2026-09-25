@@ -295,3 +295,12 @@ test('RLS: a non-superuser sees and writes only its own tenant via app.tenant_id
     await db.exec(`reset role`);
   }
 });
+
+test('migration numbers are unique — three lanes, one sequence (the Sep 25 collision guard)', async () => {
+  const { readdirSync } = await import('node:fs');
+  const nums = readdirSync(new URL('../migrations', import.meta.url))
+    .filter((f: string) => f.endsWith('.sql'))
+    .map((f: string) => f.slice(0, 4));
+  const dupes = nums.filter((n: string, i: number) => nums.indexOf(n) !== i);
+  if (dupes.length) throw new Error(`duplicate migration number(s): ${[...new Set(dupes)].join(', ')} — claim the next number in HANDOFF before authoring`);
+});

@@ -112,7 +112,7 @@ export interface ShareView {
   decidable: boolean;
   /** Quotes only (0013): approving creates a deposit invoice for this much. */
   depositCents?: number;
-  /** Sales tax included in totalCents (0020), with the rate for display. */
+  /** Sales tax included in totalCents (0023), with the rate for display. */
   taxCents?: number;
   taxRateBps?: number;
 }

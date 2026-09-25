@@ -71,7 +71,7 @@ export async function createEstimate(ctx: CommandCtx, input: CreateEstimateInput
   if (customer.length === 0) throw new CommandError('not_found', 'no such customer in this tenant');
 
   const { rows: items } = normalizeLineItems(input.lineItems);
-  // Sales tax (0020): computed from the tenant's rate at CREATE time and
+  // Sales tax (0023): computed from the tenant's rate at CREATE time and
   // STORED — a later rate change never mutates this quote. total_cents is
   // the grand total the customer approves (subtotal + tax).
   const rateBps = await tenantTaxRateBps(ctx);

@@ -22,7 +22,7 @@ export interface UpdateSettingsInput {
   reviewLink?: string;
   /** the shop's texting number (Twilio) — inbound SMS/voice on it route to this tenant (0005); '' releases it */
   inboundNumber?: string;
-  /** default sales-tax rate in basis points (1025 = 10.25%); applied at quote/invoice creation (0020) */
+  /** default sales-tax rate in basis points (1025 = 10.25%); applied at quote/invoice creation (0023) */
   taxRateBps?: number;
 }
 

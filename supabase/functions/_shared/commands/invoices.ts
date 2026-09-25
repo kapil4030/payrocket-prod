@@ -92,7 +92,7 @@ export async function createInvoiceFromJob(ctx: CommandCtx, jobId: string): Prom
   const items = all.filter((li) => li.approval !== 'pending' && li.approval !== 'declined')
     .map(({ approval: _a, ...li }) => li);
   if (items.length === 0) throw new CommandError('no_line_items', 'add a line item to invoice this job');
-  // Sales tax (0020) on the billable WORK, before any deposit credit — a
+  // Sales tax (0023) on the billable WORK, before any deposit credit — a
   // prepayment reduces what's owed, never the taxable sale. The rate comes
   // from the originating QUOTE (the number the customer approved); a job
   // with no quote uses the shop default at billing time.

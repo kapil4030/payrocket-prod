@@ -97,7 +97,7 @@ export interface LineItemIn {
   description: string;
   qty: number;
   unitCents: number;
-  /** false = exempt from sales tax (labor in labor-exempt states) — 0020. */
+  /** false = exempt from sales tax (labor in labor-exempt states) — 0023. */
   taxable?: boolean;
 }
 
@@ -116,7 +116,7 @@ export function normalizeLineItems(items: LineItemIn[] | undefined): { rows: obj
   return { rows, totalCents };
 }
 
-/** The tenant's default sales-tax rate in basis points (0020); 0 when unset. */
+/** The tenant's default sales-tax rate in basis points (0023); 0 when unset. */
 export async function tenantTaxRateBps(ctx: CommandCtx): Promise<number> {
   const { rows } = await ctx.db.query<{ tax_rate_bps: number }>(
     `select tax_rate_bps from business_settings where tenant_id = $1`,
