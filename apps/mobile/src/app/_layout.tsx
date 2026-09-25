@@ -1,7 +1,7 @@
 import { Stack, usePathname, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import React, { useEffect } from 'react';
+import { Platform, Pressable, Text, View } from 'react-native';
 
 import { SidebarNav } from '@/components/SidebarNav';
 import { useLayout } from '@/lib/layout';
@@ -30,6 +30,18 @@ function AppFrame({ children }: { children: React.ReactNode }) {
     pathname.startsWith('/p/') ||
     pathname.startsWith('/site/');
   const showSidebar = hasSidebar && !isPublic && session.status === 'signed_in';
+  const router = useRouter();
+  const canSearch = !isPublic && session.status === 'signed_in';
+
+  // ⌘K / Ctrl+K opens global search from anywhere in the signed-in app (docs/19 #18).
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !canSearch) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); router.push('/search' as never); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [canSearch, router]);
 
   return (
     <View style={{ flex: 1, flexDirection: 'row', backgroundColor: Colors.paper }}>
@@ -76,6 +88,7 @@ export default function RootLayout() {
           <Stack.Screen name="messages" options={{ title: 'Messages' }} />
           <Stack.Screen name="thread" options={{ title: 'Conversation' }} />
           <Stack.Screen name="time-off" options={{ title: 'Time off' }} />
+          <Stack.Screen name="search" options={{ title: 'Search' }} />
           <Stack.Screen name="site/[slug]" options={{ headerShown: false }} />
           {/* Customer-facing pages carry their own business header; never show the raw route. */}
           <Stack.Screen name="s/[code]" options={{ title: 'Payrocket', headerShown: false }} />

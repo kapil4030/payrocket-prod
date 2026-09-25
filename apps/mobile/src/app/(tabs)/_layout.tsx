@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Redirect, Tabs } from 'expo-router';
+import { Redirect, Tabs, useRouter } from 'expo-router';
 import React from 'react';
+import { Pressable } from 'react-native';
 
 import { useLayout } from '@/lib/layout';
 import { useSession } from '@/lib/session-context';
@@ -11,6 +12,7 @@ export default function TabsLayout() {
   // At sidebar widths the persistent rail (root _layout) is the navigation;
   // rendering the bottom bar too would be double chrome — prototype parity.
   const { hasSidebar } = useLayout();
+  const router = useRouter();
   if (session.status === 'signed_out') return <Redirect href="/sign-in" />;
 
   // Technicians live in Home (their day) and Jobs; the sales and money
@@ -28,6 +30,12 @@ export default function TabsLayout() {
         tabBarInactiveTintColor: Colors.slate,
         tabBarStyle: { backgroundColor: Colors.white },
         sceneStyle: { backgroundColor: Colors.paper },
+        // Phones have no sidebar: global search lives in the header (docs/19 #18).
+        headerRight: hasSidebar ? undefined : () => (
+          <Pressable onPress={() => router.push('/search' as never)} accessibilityRole="search" accessibilityLabel="Search" style={{ paddingHorizontal: 14, paddingVertical: 8 }}>
+            <Ionicons name="search" size={20} color={Colors.white} />
+          </Pressable>
+        ),
       }}
     >
       <Tabs.Screen

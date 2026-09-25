@@ -38,6 +38,7 @@ export interface BoardRow {
   date: string | null;
   start_at: string | null;
   end_at: string | null;
+  address?: string;
   crew_name: string | null;
   crew_color: string | null;
   customer_name: string;

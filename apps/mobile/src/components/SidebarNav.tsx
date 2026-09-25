@@ -118,6 +118,17 @@ export function SidebarNav() {
           </Pressable>
         )}
 
+        <Pressable
+          style={({ pressed }) => [styles.searchBtn, pressed && { opacity: 0.85 }]}
+          onPress={() => router.push('/search' as never)}
+          accessibilityRole="search"
+          accessibilityLabel="Search (Command K)"
+        >
+          <Ionicons name="search" size={16} color={Colors.slate} />
+          <Text style={styles.searchText}>Search</Text>
+          <Text style={styles.searchKey}>⌘K</Text>
+        </Pressable>
+
         <View style={styles.primaryGroup}>
           {primary.map((item) => (
             <NavRow key={item.path} item={item} active={isActive(item.path)} badge={badgeFor(item.label)} onPress={() => router.push(item.path as never)} />
@@ -150,6 +161,12 @@ export function SidebarNav() {
 }
 
 const styles = StyleSheet.create({
+  searchBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, marginBottom: 4, paddingHorizontal: 12,
+    minHeight: 36, borderRadius: 8, borderWidth: 1, borderColor: Colors.line, backgroundColor: Colors.white,
+  },
+  searchText: { flex: 1, color: Colors.slate, fontSize: 14 },
+  searchKey: { color: Colors.gray, fontSize: 12 },
   sidebar: {
     width: 248,
     paddingTop: Spacing.md,

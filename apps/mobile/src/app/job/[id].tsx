@@ -15,7 +15,7 @@
  */
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { ChecklistItem } from '@field-os/client';
 
@@ -48,6 +48,10 @@ export default function JobDetailScreen() {
   const details = useSelect<JobDetailsRow>('job', `id=eq.${id}&select=id,notes,checklist,line_items`);
   // Owner is assignable to jobs now (solo shops) — the grid's columns are
   // whoever job.assignTechnician itself allows.
+  // "Getting there" (docs/19 #20): gate codes, pets, parking live on the customer — surface them where the tech works.
+  const cust = useSelect<{ id: string; phone: string; address: string; property_notes: string }>(
+    'customer', `id=eq.${jobs.rows[0]?.customer_id ?? 'none'}&select=id,phone,address,property_notes`,
+  );
   const techs = useSelect<TechRow>('app_user', 'select=id,name,role&role=in.(technician,owner)&order=name');
   const cmd = useCommand();
   const router = useRouter();
@@ -240,6 +244,41 @@ export default function JobDetailScreen() {
         )}
         <Button label="Open customer" variant="ghost" onPress={() => router.push(`/customer/${job.customer_id}`)} />
       </Card>
+
+      {(job.status === 'unscheduled' || job.status === 'scheduled' || job.status === 'en_route' || job.status === 'in_progress') && (() => {
+        const c = cust.rows[0];
+        const where = job.address || c?.address || '';
+        const phone = (c?.phone ?? '').replace(/[^\d+]/g, '');
+        if (!where && !phone && !c?.property_notes) return null;
+        return (
+          <>
+            <SectionLabel>Getting there</SectionLabel>
+            <Card>
+              {c?.property_notes ? (
+                <View style={styles.accessNote} accessibilityLabel={`Access notes: ${c.property_notes}`}>
+                  <Text style={styles.accessLabel}>Access notes</Text>
+                  <Text style={styles.accessText}>{c.property_notes}</Text>
+                </View>
+              ) : null}
+              {where ? (
+                <Pressable onPress={() => void Linking.openURL(`https://maps.google.com/?q=${encodeURIComponent(where)}`)} accessibilityRole="link" accessibilityLabel={`Directions to ${where}`}>
+                  <Text style={styles.linkLine}>{where} · Directions</Text>
+                </Pressable>
+              ) : null}
+              {phone ? (
+                <View style={{ flexDirection: 'row', gap: Spacing.md, marginTop: Spacing.xs }}>
+                  <Pressable onPress={() => void Linking.openURL(`tel:${phone}`)} accessibilityRole="link" accessibilityLabel={`Call ${job.customer_name}`}>
+                    <Text style={styles.linkLine}>Call {job.customer_name.split(' ')[0]}</Text>
+                  </Pressable>
+                  <Pressable onPress={() => void Linking.openURL(`sms:${phone}`)} accessibilityRole="link" accessibilityLabel={`Text ${job.customer_name}`}>
+                    <Text style={styles.linkLine}>Text</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </Card>
+          </>
+        );
+      })()}
 
       {det && det.line_items.length > 0 && (
         <>
@@ -485,6 +524,10 @@ export default function JobDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  accessNote: { backgroundColor: Colors.warningBg, borderRadius: Radius.md, padding: Spacing.sm, marginBottom: Spacing.sm },
+  accessLabel: { fontSize: FontSizes.xs, fontWeight: '700', color: Colors.warning, textTransform: 'uppercase', letterSpacing: 0.6 },
+  accessText: { color: Colors.ink, marginTop: 2, fontSize: FontSizes.base },
+  linkLine: { color: Colors.accent, fontWeight: '700', paddingVertical: Spacing.xs, minHeight: 32 },
   scopePending: { color: Colors.warning, fontSize: FontSizes.xs, fontWeight: '700' },
   scopeDeclined: { color: Colors.gray, fontSize: FontSizes.xs, fontWeight: '700' },
   helper: { fontSize: FontSizes.xs, color: Colors.slate, marginBottom: Spacing.sm, lineHeight: 17 },
