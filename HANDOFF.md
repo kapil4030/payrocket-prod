@@ -914,3 +914,9 @@ tags and suggested immediate picks (F: sales tax then payouts; S: phone tab bar,
 O: the queued web halves then observability + ops-on-real-data; K: vendor flips + admin MFA). Claim items here
 before starting. Headline gaps it names: NO sales tax anywhere (can't bill a WA customer correctly), no real
 push notifications, no job photos, payouts/financing still unbuilt behind the marketing promises.
+
+### 2026-09-25 (Opus) — CLAIMS on docs/19
+Opus takes: **#6** queued web halves (revoke links, refund button, Turnstile on /site, near-duplicate flag +
+/ops/tenants), **#22** ops console on real data (server-side maker/checker), **#21** the review half (what the
+app/functions would send; PII rules) — Fable owns wiring Sentry/PostHog, **#18** global search UI (cmd-K over
+search.query), **#20** property notes on the tech's job card. Sonnet keeps #2 tab bar, #3 photos UI, #15 agent-on-Home.
