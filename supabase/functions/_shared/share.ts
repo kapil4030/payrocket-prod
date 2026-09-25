@@ -326,6 +326,10 @@ export interface VisitView {
    * steps. Crew notes (gate codes) and owner expenses (cost internals)
    * never leave the shop; the bill is the customer's money truth. */
   checklist: { text: string; done: true }[];
+  /** CUSTOMER-SAFE on purpose (docs/19 #3): only photos owner/dispatcher
+   * marked customer_visible (photo.setVisibility) — a tech's photo defaults
+   * hidden, same trust boundary as the checklist filter above. */
+  photos: { url: string; caption: string | null }[];
   /** The bill, when one exists: status + a fresh signed /s code to view or pay it. */
   invoice: { status: string; totalCents: number; code: string } | null;
 }
@@ -335,7 +339,7 @@ export interface VisitView {
  * checklist as it was left, receipts, and — when the invoice exists — one tap
  * through to pay it. Minted on job completion and texted to the customer.
  */
-export async function loadVisit(db: Q, secret: string, code: string, nowMs = Date.now()): Promise<VisitView> {
+export async function loadVisit(db: Q, secret: string, code: string, nowMs = Date.now(), publicUrl?: (path: string) => string): Promise<VisitView> {
   const c = await verifyShare(secret, code, nowMs);
   await assertLinkFresh(db, c);
   if (c.st !== 'visit') throw new CommandError('invalid_link', 'not a visit link');
@@ -359,6 +363,13 @@ export async function loadVisit(db: Q, secret: string, code: string, nowMs = Dat
      where a.tenant_id = $1 and a.job_id = $2 order by (a.role = 'lead') desc, u.name`,
     [c.tid, c.sub],
   );
+  // Customer-safe subset only (docs/19 #3): photos staff explicitly marked
+  // visible, same filter shape as the completed-checklist line above.
+  const { rows: photoRows } = await db.query<{ storage_path: string; caption: string | null }>(
+    `select storage_path, caption from job_photo
+     where tenant_id = $1 and job_id = $2 and customer_visible order by created_at`,
+    [c.tid, c.sub],
+  );
   const { rows: invs } = await db.query<{ id: string; status: string; amount_cents: string | number }>(
     `select id, status::text as status, amount_cents from invoice
      where tenant_id = $1 and job_id = $2 and status <> 'void' order by created_at desc limit 1`,
@@ -379,6 +390,7 @@ export async function loadVisit(db: Q, secret: string, code: string, nowMs = Dat
     date: j.updated_at?.slice(0, 10) ?? null,
     techs: techs.map((t) => t.name),
     checklist: (j.checklist ?? []).filter((c2) => c2.done).map((c2) => ({ text: c2.text, done: true as const })),
+    photos: publicUrl ? photoRows.map((p) => ({ url: publicUrl(p.storage_path), caption: p.caption })) : [],
     invoice,
   };
 }

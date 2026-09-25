@@ -6,7 +6,7 @@
 // render the function's own HTML (text/plain + sandbox CSP — Opus, Sep 22).
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { customerStatus } from '@/lib/customer-status';
 import { fmtDay } from '@/lib/dates';
@@ -36,6 +36,7 @@ interface VisitView {
   date: string | null;
   techs: string[];
   checklist: { text: string; done: true }[];
+  photos: { url: string; caption: string | null }[];
   invoice: { status: string; totalCents: number; code: string } | null;
 }
 
@@ -185,6 +186,16 @@ export default function CustomerSharePage() {
             </>
           )}
         </Card>
+        {visit.photos.length > 0 && (
+          <Card>
+            <Text style={styles.noteLabel}>Photos from the visit</Text>
+            <View style={styles.photoGrid}>
+              {visit.photos.map((p, i) => (
+                <Image key={i} source={{ uri: p.url }} accessibilityLabel={p.caption ?? 'Job photo'} style={styles.photoThumb} />
+              ))}
+            </View>
+          </Card>
+        )}
         {visit.invoice && (
           <Card>
             <View style={styles.totalRow}>
@@ -329,6 +340,8 @@ const styles = StyleSheet.create({
   noteInput: { borderWidth: 1, borderColor: Colors.line, borderRadius: Radius.md, backgroundColor: Colors.white, color: Colors.ink, padding: Spacing.sm, minHeight: 72, marginBottom: Spacing.sm },
   checkDone: { color: Colors.ink, paddingVertical: 2 },
   checkOpen: { color: Colors.gray, paddingVertical: 2 },
+  photoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
+  photoThumb: { width: 100, height: 100, borderRadius: Radius.md, backgroundColor: Colors.paper },
   oopsTitle: { fontSize: FontSizes.xl, fontWeight: '700', color: Colors.navy, marginBottom: Spacing.sm },
   oopsBody: { color: Colors.slate, textAlign: 'center' },
   payNote: { color: Colors.slate, textAlign: 'center', marginTop: Spacing.sm, fontSize: FontSizes.sm },

@@ -970,3 +970,32 @@ to tap into the Agent tab to see anything it had done or was waiting on.
   second copy — same convention as the Agent tab and agent-settings.tsx.
 Typecheck clean; apps/mobile suite unchanged at 29/29 (no new pure logic to extract here — home.tsx has never had
 dedicated tests, same boundary as before this change). Same not-deployed caveat as the #2 patch above.
+
+### 2026-09-25 (Sonnet) — docs/19 #3 SHIPPED (patch, not yet applied): job photos, full vertical
+docs/19 splits #3 as F (Storage + command) / S (camera UI) — nobody had claimed the F half here yet, and I have no
+live way to coordinate with Fable, so I built both halves myself rather than leave the feature half-done. **If
+Fable is independently mid-#3, sorry for the overlap** — compare against origin before starting; this is a small,
+self-contained vertical (one migration + 4 commands + 1 new file `_shared/storage.ts`), easy to diff against.
+- `0020_job_photos.sql`: new `job_photo` table (tenant-scoped, RLS, `customer_visible` flag) — deliberately does
+  NOT touch the `storage.*` schema, so PGlite tests need nothing special.
+- `_shared/storage.ts`: `storageFromEnv()`, same injected-vendor pattern as `vendor.ts`'s Stripe calls — signs
+  upload URLs and builds public-read URLs entirely over Supabase's Storage HTTP API (service-role key), no
+  supabase-js. Bucket is public-read (paths are opaque server-minted ids — same trust level a share code already
+  has); only a signed PUT can write into it. Wired into `CommandCtx.storage` (`context.ts`) and the `commands`
+  transport (`commands/index.ts`), mirroring `vendor`.
+- `_shared/commands/photos.ts`: `photo.requestUpload` (signs a URL, DB untouched), `photo.attach` (records it
+  after the phone has actually uploaded — no orphan rows on a dropped upload), `photo.setVisibility` (owner/
+  dispatcher only — a tech's photo defaults hidden, same docs/17 P0-3 boundary as the completed-checklist filter),
+  `photo.remove` (a tech may remove only their own). Full PGlite coverage in `commands-photos.test.ts` (6 tests,
+  fake `ctx.storage`, same style as `refunds.test.ts`'s fake `ctx.vendor` — no network touched).
+- `share.ts`'s `loadVisit`/`VisitView` gained a customer-safe `photos` field (only `customer_visible` rows); wired
+  through `share/index.ts`'s GET handler.
+- Mobile: `job/[id].tsx` gets a Photos card (canWork) — Take photo / Choose photo (`expo-image-picker`, newly
+  installed + configured in `app.json`), thumbnail grid, Show/Hide-to-customer toggle (owner/dispatcher), Remove
+  (own photos for techs, any for owner/dispatcher). `s/[code].tsx`'s visit summary renders the customer-safe
+  gallery. New `lib/photo-url.ts` — the one place the bucket name lives client-side.
+- Camera/permission behavior itself is UNTESTED beyond typecheck (no device or dev server in this sandbox) — the
+  command layer and RLS/tenant-scoping are the parts with real PGlite coverage; the raw Storage HTTP calls in
+  `storage.ts` are exercised only by hand against a real project, same boundary as `vendorFromEnv`'s Stripe calls.
+Typecheck clean (monorepo-wide); supabase suite 255/255 (up from 249), apps/mobile 29/29 unchanged. Not deployed —
+this sandbox has no push access to the real repo; delivered to Kapil as a patch bundle.

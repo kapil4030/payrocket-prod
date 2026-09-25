@@ -36,6 +36,19 @@ export interface CommandCtx {
      * transaction: a vendor failure throws and rolls the books back. */
     stripeRefund?: (paymentIntentId: string, amountCents: number, metadata: Record<string, string>) => Promise<{ id: string }>;
   };
+  /** Supabase Storage calls, INJECTED by the transport (commands/index.ts
+   * builds them from env, same pattern as vendor above) — job photos
+   * (docs/19 #3). Absent → photo.requestUpload refuses honestly. */
+  storage?: {
+    /** A one-time signed PUT URL for a brand-new object at `path`. */
+    signUpload?: (path: string) => Promise<{ uploadUrl: string }>;
+    /** Deterministic public URL for a path already uploaded — no API call
+     * (the bucket is public-read; see storage.ts). */
+    publicUrl?: (path: string) => string;
+    /** Best-effort delete of the stored object; callers still remove their
+     * own DB row even if this throws. */
+    remove?: (path: string) => Promise<void>;
+  };
 }
 
 /** A command refusal the caller can map to a 4xx — as opposed to a bug. */

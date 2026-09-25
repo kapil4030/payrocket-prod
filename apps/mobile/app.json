@@ -26,6 +26,13 @@
           "backgroundColor": "#0F2B46",
           "imageWidth": 76
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Payrocket needs photo access to attach before/after job photos.",
+          "cameraPermission": "Payrocket needs camera access to take before/after job photos."
+        }
       ]
     ],
     "experiments": {

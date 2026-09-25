@@ -13,9 +13,10 @@
  * (exact ISO overlap, not slot-label arithmetic) and warns before it lets a
  * genuine double-book through.
  */
+import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { ChecklistItem } from '@field-os/client';
 
@@ -25,6 +26,7 @@ import { fmtDay } from '@/lib/dates';
 import { useCommand, useSelect } from '@/lib/data';
 import { notify } from '@/lib/notice';
 import { fmtCents } from '@/lib/money';
+import { jobPhotoUrl } from '@/lib/photo-url';
 import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 import { Badge, Button, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
@@ -41,6 +43,7 @@ const NEXT_ACTION: Partial<Record<BoardRow['status'], string>> = {
 
 interface TechRow { id: string; name: string; role: string }
 interface JobDetailsRow { id: string; notes: string; checklist: ChecklistItem[]; line_items: { description: string; qty: number; unit_cents: number; approval?: 'pending' | 'approved' | 'declined' }[] }
+interface JobPhotoRow { id: string; storage_path: string; caption: string | null; customer_visible: boolean; created_by: string }
 
 export default function JobDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -53,6 +56,7 @@ export default function JobDetailScreen() {
     'customer', `id=eq.${jobs.rows[0]?.customer_id ?? 'none'}&select=id,phone,address,property_notes`,
   );
   const techs = useSelect<TechRow>('app_user', 'select=id,name,role&role=in.(technician,owner)&order=name');
+  const photos = useSelect<JobPhotoRow>('job_photo', `job_id=eq.${id}&select=id,storage_path,caption,customer_visible,created_by&order=created_at.desc`);
   const cmd = useCommand();
   const router = useRouter();
   const session = useSession();
@@ -76,6 +80,10 @@ export default function JobDetailScreen() {
   // computed in the ledger package server-side. Refreshes with the job.
   const [costing, setCosting] = useState<JobCostingResult | null>(null);
   const canSeeCosting = me?.role === 'owner' || me?.role === 'dispatcher';
+  // Job photos (docs/19 #3): the raw upload PUT isn't a command, so it gets
+  // its own busy/error pair rather than overloading cmd.busy/cmd.error.
+  const [uploading, setUploading] = useState(false);
+  const [photoErr, setPhotoErr] = useState<string | null>(null);
   useEffect(() => {
     if (!canSeeCosting || typeof id !== 'string') return;
     let on = true;
@@ -168,6 +176,36 @@ export default function JobDetailScreen() {
     if (!ok) return;
     setExpDesc(''); setExpAmt('');
     store.client().command('job.costing', { jobId: job.id }).then(setCosting).catch(() => {});
+  }
+
+  async function addPhoto(source: 'camera' | 'library') {
+    if (!job) return;
+    setPhotoErr(null);
+    const perm = source === 'camera'
+      ? await ImagePicker.requestCameraPermissionsAsync()
+      : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) { setPhotoErr('Permission needed — allow it in Settings to add a photo.'); return; }
+    const result = source === 'camera'
+      ? await ImagePicker.launchCameraAsync({ quality: 0.7 })
+      : await ImagePicker.launchImageLibraryAsync({ quality: 0.7, mediaTypes: ImagePicker.MediaTypeOptions.Images });
+    if (result.canceled || !result.assets[0]) return;
+    const asset = result.assets[0];
+    const contentType = asset.mimeType && asset.mimeType.startsWith('image/') ? asset.mimeType : 'image/jpeg';
+    setUploading(true);
+    try {
+      const up = await cmd.run('photo.requestUpload', { jobId: job.id, contentType });
+      if (!up) throw new Error(cmd.error ?? "Photo storage isn't switched on yet.");
+      const blob = await (await fetch(asset.uri)).blob();
+      const put = await fetch(up.uploadUrl, { method: 'PUT', headers: { 'content-type': contentType }, body: blob });
+      if (!put.ok) throw new Error('Upload failed — check your connection and try again.');
+      const attached = await cmd.run('photo.attach', { jobId: job.id, path: up.path });
+      if (!attached) throw new Error(cmd.error ?? 'Could not save the photo.');
+      photos.refresh();
+    } catch (e) {
+      setPhotoErr(e instanceof Error ? e.message : 'Could not upload the photo.');
+    } finally {
+      setUploading(false);
+    }
   }
 
   async function confirmPick() {
@@ -465,6 +503,41 @@ export default function JobDetailScreen() {
         )}
       </Card>
 
+      {canWork && (
+        <>
+          <SectionLabel>Photos</SectionLabel>
+          <Card>
+            <Text style={styles.helper}>Before/after shots — proof of work, and what a customer sees on their visit summary once you mark one "Show to customer".</Text>
+            {photoErr ? <ErrorNote message={photoErr} onRetry={() => setPhotoErr(null)} /> : null}
+            <View style={styles.addRow}>
+              <Button label={uploading ? 'Uploading…' : 'Take photo'} variant="secondary" onPress={() => void addPhoto('camera')} disabled={uploading} />
+              <Button label="Choose photo" variant="ghost" onPress={() => void addPhoto('library')} disabled={uploading} />
+            </View>
+            {photos.rows.length === 0 && !uploading ? <Text style={styles.meta}>No photos yet.</Text> : null}
+            <View style={styles.photoGrid}>
+              {photos.rows.map((p) => (
+                <View key={p.id} style={styles.photoTile}>
+                  <Image source={{ uri: jobPhotoUrl(p.storage_path) }} style={styles.photoThumb} />
+                  {p.customer_visible ? <Badge label="Customer can see this" tone="success" /> : null}
+                  <View style={styles.photoActions}>
+                    {canDispatch && (
+                      <Pressable onPress={() => void cmd.run('photo.setVisibility', { photoId: p.id, customerVisible: !p.customer_visible })} disabled={cmd.busy}>
+                        <Text style={styles.photoAction}>{p.customer_visible ? 'Hide from customer' : 'Show to customer'}</Text>
+                      </Pressable>
+                    )}
+                    {(canDispatch || p.created_by === me?.actorId) && (
+                      <Pressable onPress={() => void cmd.run('photo.remove', { photoId: p.id })} disabled={cmd.busy}>
+                        <Text style={[styles.photoAction, styles.photoRemove]}>Remove</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                </View>
+              ))}
+            </View>
+          </Card>
+        </>
+      )}
+
       {canDispatch && !['completed', 'invoiced', 'paid'].includes(job.status) && (
         <>
           <SectionLabel>Dispatch — pick a day & time</SectionLabel>
@@ -570,4 +643,10 @@ const styles = StyleSheet.create({
   confirmBox: { marginTop: Spacing.sm, borderTopWidth: 1, borderTopColor: Colors.line, paddingTop: Spacing.sm },
   confirmText: { fontSize: FontSizes.sm, fontWeight: '700', color: Colors.ink, marginBottom: Spacing.xs },
   conflictText: { fontSize: FontSizes.xs, fontWeight: '700', color: Colors.danger, marginBottom: Spacing.sm, lineHeight: 17 },
+  photoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, marginTop: Spacing.sm },
+  photoTile: { width: 108 },
+  photoThumb: { width: 108, height: 108, borderRadius: Radius.md, backgroundColor: Colors.paper },
+  photoActions: { marginTop: 2 },
+  photoAction: { fontSize: FontSizes.xs, fontWeight: '700', color: Colors.accent, paddingVertical: 2 },
+  photoRemove: { color: Colors.danger },
 });

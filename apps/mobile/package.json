@@ -21,6 +21,7 @@
     "expo": "~57.0.17",
     "expo-constants": "~57.0.15",
     "expo-font": "~57.0.1",
+    "expo-image-picker": "~57.0.20",
     "expo-linking": "~57.0.8",
     "expo-router": "~57.0.17",
     "expo-splash-screen": "~57.0.8",

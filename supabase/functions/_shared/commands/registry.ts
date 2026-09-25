@@ -31,6 +31,7 @@ import { importCustomers } from './import.ts';
 import { searchQuery } from './search.ts';
 import { cancelPlan, createPlan, listPlans } from './plans.ts';
 import { setNotifyPrefs } from './notify.ts';
+import { attachPhoto, removePhoto, requestPhotoUpload, setPhotoVisibility } from './photos.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Handler = (ctx: CommandCtx, input: any) => Promise<unknown>;
@@ -114,6 +115,11 @@ export const COMMANDS: Record<string, Handler> = {
   'invoice.send': (ctx, i) => sendInvoice(ctx, i?.invoiceId),
   'invoice.void': (ctx, i) => voidInvoice(ctx, i?.invoiceId),
   'payment.record': (ctx, i) => recordPayment(ctx, i),
+
+  'photo.requestUpload': (ctx, i) => requestPhotoUpload(ctx, i),
+  'photo.attach': (ctx, i) => attachPhoto(ctx, i),
+  'photo.setVisibility': (ctx, i) => setPhotoVisibility(ctx, i),
+  'photo.remove': (ctx, i) => removePhoto(ctx, i),
 };
 
 export async function dispatch(name: string, ctx: CommandCtx, input: unknown): Promise<unknown> {

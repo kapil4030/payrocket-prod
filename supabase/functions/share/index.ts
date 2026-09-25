@@ -9,6 +9,7 @@ import { decideShare, loadPortal, loadShare, loadVisit, renderSharePage, verifyS
 import { startSharePayment } from '../_shared/pay.ts';
 import { messagingFromEnv } from '../_shared/messaging.ts';
 import { ownJwtSecret } from '../_shared/jwt.ts';
+import { storageFromEnv } from '../_shared/storage.ts';
 
 function html(body: string, status = 200): Response {
   return new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
@@ -38,7 +39,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return asJson({ ok: true, portal });
       }
       if (claims?.st === 'visit') {
-        const visit = await sql.begin(async (tx) => loadVisit(asQ(tx), secret, code));
+        const visit = await sql.begin(async (tx) => loadVisit(asQ(tx), secret, code, Date.now(), storageFromEnv((k) => Deno.env.get(k))?.publicUrl));
         return asJson({ ok: true, visit });
       }
       const view = await sql.begin(async (tx) => loadShare(asQ(tx), secret, code));
