@@ -7,6 +7,7 @@ import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
 import { decideShare, loadPortal, loadShare, loadVisit, renderSharePage, verifyShare } from '../_shared/share.ts';
 import { startSharePayment } from '../_shared/pay.ts';
+import { loadPortalExtras, portalAction } from '../_shared/portal.ts';
 import { messagingFromEnv } from '../_shared/messaging.ts';
 import { ownJwtSecret } from '../_shared/jwt.ts';
 import { storageFromEnv } from '../_shared/storage.ts';
@@ -35,7 +36,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       // app's /p screen); document codes keep the existing view.
       const claims = await verifyShare(secret, code, Date.now()).catch(() => null);
       if (claims?.st === 'portal') {
-        const portal = await sql.begin(async (tx) => loadPortal(asQ(tx), secret, code));
+        const portal = await sql.begin(async (tx) => ({ ...(await loadPortal(asQ(tx), secret, code)), ...(await loadPortalExtras(asQ(tx), secret, code)) }));
         return asJson({ ok: true, portal });
       }
       if (claims?.st === 'visit') {
@@ -53,6 +54,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return html(renderSharePage(view));
     }
     if (req.method === 'POST') {
+      // Portal codes take customer actions (message, service request,
+      // reschedule request, access notes) — _shared/portal.ts. JSON only.
+      const pc = await verifyShare(secret, code, Date.now()).catch(() => null);
+      if (pc?.st === 'portal') {
+        const body = await req.json().catch(() => ({}));
+        const out = await sql.begin(async (tx) => {
+          const q = asQ(tx);
+          const r = await portalAction(q, secret, code, body ?? {}, undefined, messagingFromEnv((k) => Deno.env.get(k)));
+          return { ...r, portal: { ...(await loadPortal(q, secret, code)), ...(await loadPortalExtras(q, secret, code)) } };
+        });
+        return asJson({ ok: true, ...out });
+      }
       let decision: unknown; let note = '';
       if ((req.headers.get('content-type') ?? '').includes('application/json')) {
         const body = await req.json().catch(() => ({}));

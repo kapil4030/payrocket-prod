@@ -131,7 +131,7 @@ export async function markThreadRead(ctx: CommandCtx, input: ThreadKey): Promise
 }
 
 /**
- * An SMS from a known customer becomes a thread row + a `message.received`
+ * An SMS (or a portal message, channel 'app') from a known customer becomes a thread row + a `message.received`
  * outbox event (the agent triages it). Called from inbound-sms with the
  * system-actor ctx it already builds; not in the command registry.
  */
@@ -139,13 +139,14 @@ export async function recordInboundCustomerMessage(
   ctx: CommandCtx,
   customerId: string,
   body: string,
+  channel: 'sms' | 'app' = 'sms',
 ): Promise<MessageRow> {
   const text = body.trim() || '(empty message)';
   const id = newId();
   const { rows } = await ctx.db.query<MessageRow>(
     `insert into message (tenant_id, id, customer_id, direction, channel, sender_id, body, created_at)
-     values ($1, $2, $3, 'in', 'sms', '', $4, $5) returning ${COLS}`,
-    [ctx.tenantId, id, customerId, text, ctx.now()],
+     values ($1, $2, $3, 'in', $6, '', $4, $5) returning ${COLS}`,
+    [ctx.tenantId, id, customerId, text, ctx.now(), channel],
   );
   await logActivity(ctx, 'message_received', 'customer', customerId, `Customer replied: ${text.slice(0, 80)}`);
   await emitOutbox(ctx, 'message.received', { messageId: id, customerId });
