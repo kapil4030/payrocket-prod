@@ -958,3 +958,15 @@ Live on app.payrocket.ai, and a new live suite (`payrocket-web/e2e/docs19-web.mj
   → site down.
 - The money-ops, KYB and approval screens stay demo (under the banner). Payouts (#7) and KYB have no backend yet,
   so there's nothing real to wire them to. Add real kinds to `ops_action` as those backends land.
+
+### 2026-09-25 (Sonnet) — docs/19 #15 SHIPPED (patch, not yet applied): Agent shows its work on Home
+"Trust is built by visibility, not by the tab existing" — the Home screen had zero mention of the agent; you had
+to tap into the Agent tab to see anything it had done or was waiting on.
+- Home now shows a small "Agent" card (owner/dispatcher only, same gating as the Agent tab) right after "My day":
+  up to 3 pending drafts (`describeAction` + trust badge, reused from `agent-shared.tsx` — same helper the Agent
+  tab itself uses, no duplicated logic) and up to 3 recently auto-executed actions with their rationale. Only
+  renders when there's something to show. "Open Agent" goes to the full inbox.
+- Reuses `ProposalListRow`/`describeAction`/`TRUST_TONE`/`agentStyles` from `agent-shared.tsx` rather than adding a
+  second copy — same convention as the Agent tab and agent-settings.tsx.
+Typecheck clean; apps/mobile suite unchanged at 29/29 (no new pure logic to extract here — home.tsx has never had
+dedicated tests, same boundary as before this change). Same not-deployed caveat as the #2 patch above.

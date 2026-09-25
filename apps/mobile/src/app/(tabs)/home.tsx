@@ -6,8 +6,9 @@ import { useSelect } from '@/lib/data';
 import { useSession, useSessionStore } from '@/lib/session-context';
 import { fmtCents } from '@/lib/money';
 import type { BusinessPulse } from '@field-os/client';
+import { agentStyles, describeAction, TRUST_TONE, type ProposalListRow } from '@/components/agent-shared';
 import { Colors, FontSizes, Spacing } from '@/lib/theme';
-import { Button, Card, Empty, SectionLabel } from '@/lib/ui';
+import { Badge, Button, Card, Empty, SectionLabel } from '@/lib/ui';
 import { JobCard } from './jobs';
 import type { BoardRow } from './jobs';
 
@@ -19,11 +20,18 @@ export default function HomeScreen() {
   const router = useRouter();
   const a = session.actor;
   const isTech = a?.role === 'technician';
+  const isStaff = a?.role === 'owner' || a?.role === 'dispatcher';
   const inbox = useSelect<InboxRow>('lead_inbox');
   const box = inbox.rows[0];
   // Detector output, surfaced (0002 detectors flip these statuses daily).
   const overdue = useSelect<{ id: string }>('invoice', 'select=id&status=eq.overdue');
   const openQuotes = useSelect<{ id: string }>('estimate', 'select=id&status=eq.sent');
+  // docs/19 #15: "trust is built by visibility, not by the tab existing" --
+  // the same rows the Agent tab lists, teased here so an owner sees what the
+  // assistant already did (and what's waiting on them) without a tap.
+  const PROP_SELECT = 'select=id,trust,status,rationale,action,created_at';
+  const autoActions = useSelect<ProposalListRow>('proposal', `${PROP_SELECT}&status=eq.executed&trust=eq.auto&order=created_at.desc&limit=3`);
+  const pendingDrafts = useSelect<ProposalListRow>('proposal', `${PROP_SELECT}&status=eq.pending&order=created_at.desc&limit=3`);
   // The technician's day: today's (and dateless in-flight) jobs where they're on the visit.
   const board = useSelect<BoardRow>('job_with_assignees', 'select=*&order=date.asc.nullsfirst');
   // A tiny key-numbers band for owner/dispatcher -- same metrics.pulse
@@ -102,6 +110,38 @@ export default function HomeScreen() {
           ) : (
             myJobs.map((job) => <JobCard key={job.id} job={job} onPress={() => router.push(`/job/${job.id}`)} />)
           )}
+        </>
+      )}
+
+      {isStaff && (autoActions.rows.length > 0 || pendingDrafts.rows.length > 0) && (
+        <>
+          <SectionLabel>Agent</SectionLabel>
+          <Card>
+            {pendingDrafts.rows.length > 0 && (
+              <View style={autoActions.rows.length > 0 ? styles.agentGroup : undefined}>
+                <Text style={styles.agentGroupLabel}>
+                  {pendingDrafts.rows.length} waiting on you
+                </Text>
+                {pendingDrafts.rows.map((p) => (
+                  <View key={p.id} style={agentStyles.propHead}>
+                    <Text style={agentStyles.propTitle} numberOfLines={1}>{describeAction(p.action)}</Text>
+                    <Badge label={p.trust} tone={TRUST_TONE[p.trust]} />
+                  </View>
+                ))}
+              </View>
+            )}
+            {autoActions.rows.length > 0 && (
+              <View>
+                <Text style={styles.agentGroupLabel}>Handled automatically</Text>
+                {autoActions.rows.map((p) => (
+                  <Text key={p.id} style={agentStyles.meta} numberOfLines={2}>
+                    {describeAction(p.action)} — {p.rationale}
+                  </Text>
+                ))}
+              </View>
+            )}
+            <Button label="Open Agent" variant="secondary" onPress={() => router.push('/(tabs)/agent')} />
+          </Card>
         </>
       )}
 
@@ -201,6 +241,8 @@ function KeyStat({ label, value, sub }: { label: string; value: string; sub: str
 }
 
 const styles = StyleSheet.create({
+  agentGroup: { marginBottom: Spacing.sm, paddingBottom: Spacing.sm, borderBottomWidth: 1, borderBottomColor: Colors.line },
+  agentGroupLabel: { fontSize: FontSizes.xs, fontWeight: '800', color: Colors.slate, marginBottom: Spacing.xs },
   seedText: {
     fontSize: FontSizes.sm,
     color: Colors.slate,
