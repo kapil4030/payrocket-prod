@@ -13,6 +13,8 @@ env_get() { grep "^$1=" "$ROOT/.env.local" | cut -d= -f2- | tr -d '"'; }
 export EXPO_PUBLIC_SUPABASE_URL="$(env_get SUPABASE_URL)"
 export EXPO_PUBLIC_SUPABASE_ANON_KEY="$(env_get SUPABASE_ANON_KEY)"
 export EXPO_PUBLIC_SHARE_BASE_URL="https://app.payrocket.ai/s/"
+# Optional: Cloudflare Turnstile on /site forms (public key; the secret lives in Supabase as TURNSTILE_SECRET_KEY).
+export EXPO_PUBLIC_TURNSTILE_SITE_KEY="$(env_get TURNSTILE_SITE_KEY || true)"
 [ -n "$EXPO_PUBLIC_SUPABASE_URL" ] && [ -n "$EXPO_PUBLIC_SUPABASE_ANON_KEY" ] || { echo "missing SUPABASE_URL/ANON_KEY in .env.local"; exit 1; }
 
 rm -rf dist

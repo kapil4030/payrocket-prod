@@ -12,7 +12,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { SUPABASE_URL } from '@/lib/config';
+import { SUPABASE_URL, TURNSTILE_SITE_KEY } from '@/lib/config';
+import { Turnstile } from '@/components/Turnstile';
 import { useSession } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 
@@ -109,6 +110,9 @@ export default function PublicBusinessSiteScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [company, setCompany] = useState(''); // honeypot — people never see it; bots fill it
+  const [humanToken, setHumanToken] = useState('');
+  const [humanCheckFailed, setHumanCheckFailed] = useState(false);
 
   const load = useCallback(async () => {
     if (!slug) return;
@@ -135,6 +139,7 @@ export default function PublicBusinessSiteScreen() {
     if (!address.trim()) nextErrors.address = 'Enter the service address.';
     // Only ask for a service when the business lists some — a site with none must still take requests.
     if (site.services.length > 0 && !trade) nextErrors.trade = 'Select what you need help with.';
+    if (TURNSTILE_SITE_KEY && !humanToken && !humanCheckFailed) nextErrors.human = 'One moment — confirming you are a person.';
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
@@ -144,7 +149,7 @@ export default function PublicBusinessSiteScreen() {
       const res = await fetch(`${SUPABASE_URL.replace(/\/+$/, '')}/functions/v1/lead-intake`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ slug: site.slug, name: name.trim(), phone: phone.trim(), address: address.trim(), trade, message: message.trim() }),
+        body: JSON.stringify({ slug: site.slug, name: name.trim(), phone: phone.trim(), address: address.trim(), trade, message: message.trim(), company, turnstileToken: humanToken || undefined }),
       });
       const body = await res.json().catch(() => ({}) as { error?: string });
       if (!res.ok) { setSubmitError(body.error ?? "That didn't go through — try again."); setSubmitting(false); return; }
@@ -339,6 +344,13 @@ export default function PublicBusinessSiteScreen() {
               <Text style={styles.fieldLabel}>Details (optional)</Text>
               <TextInput value={message} onChangeText={setMessage} style={[styles.input, styles.multilineInput]} placeholder="Describe the issue..." placeholderTextColor={Colors.gray} multiline numberOfLines={3} />
 
+              {/* Honeypot: off-screen, unfocusable, unannounced. A filled value makes lead-intake drop the request silently. */}
+              <View style={styles.honeypot} aria-hidden importantForAccessibility="no-hide-descendants">
+                <TextInput value={company} onChangeText={setCompany} {...({ tabIndex: -1, autoComplete: 'off' } as object)} accessibilityElementsHidden />
+              </View>
+              <Turnstile siteKey={TURNSTILE_SITE_KEY} onToken={(t) => { setHumanToken(t); if (t) setErrors((e) => ({ ...e, human: '' })); }} onError={() => setHumanCheckFailed(true)} />
+              {errors.human ? <Text style={styles.errorText}>{errors.human}</Text> : null}
+
               {submitError ? <Text style={[styles.errorText, { marginTop: Spacing.sm }]}>{submitError}</Text> : null}
               <Pressable style={[styles.submitBtn, { backgroundColor: accent, opacity: submitting ? 0.7 : 1 }]} onPress={handleSubmit} disabled={submitting}>
                 <Text style={styles.submitBtnText}>{submitting ? 'Sending…' : 'Request Service'}</Text>
@@ -366,6 +378,7 @@ export default function PublicBusinessSiteScreen() {
 }
 
 const styles = StyleSheet.create({
+  honeypot: { position: 'absolute', left: -10000, top: 0, width: 1, height: 1, overflow: 'hidden', opacity: 0 },
   safe: { flex: 1, backgroundColor: Colors.paper },
   scrollContent: { flexGrow: 1 },
   notFoundWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.xxl, gap: Spacing.sm, minHeight: 400 },
