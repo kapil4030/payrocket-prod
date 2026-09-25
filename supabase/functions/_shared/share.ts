@@ -112,6 +112,9 @@ export interface ShareView {
   decidable: boolean;
   /** Quotes only (0013): approving creates a deposit invoice for this much. */
   depositCents?: number;
+  /** Sales tax included in totalCents (0020), with the rate for display. */
+  taxCents?: number;
+  taxRateBps?: number;
 }
 
 /** Load what the customer sees. Read-only; scoped by the token's tenant. */
@@ -121,8 +124,8 @@ export async function loadShare(db: Q, secret: string, code: string, nowMs = Dat
   if (c.st === 'portal') throw new CommandError('invalid_link', 'this is a portal link — open it as one');
   if (c.st === 'visit') throw new CommandError('invalid_link', 'this is a visit summary link — open it as one');
   if (c.st === 'estimate') {
-    const { rows } = await db.query<{ title: string; status: string; total_cents: string | number; deposit_cents: string | number; line_items: ShareView['lineItems']; customer_name: string; business_name: string }>(
-      `select e.title, e.status, e.total_cents, e.deposit_cents, e.line_items, c.name as customer_name, t.name as business_name
+    const { rows } = await db.query<{ title: string; status: string; total_cents: string | number; deposit_cents: string | number; tax_cents: string | number; tax_rate_bps: number; line_items: ShareView['lineItems']; customer_name: string; business_name: string }>(
+      `select e.title, e.status, e.total_cents, e.deposit_cents, e.tax_cents, e.tax_rate_bps, e.line_items, c.name as customer_name, t.name as business_name
        from estimate e join customer c on c.tenant_id = e.tenant_id and c.id = e.customer_id
        join tenant t on t.id = e.tenant_id
        where e.tenant_id = $1 and e.id = $2`,
@@ -135,6 +138,8 @@ export async function loadShare(db: Q, secret: string, code: string, nowMs = Dat
       title: r.title, status: r.status, totalCents: Number(r.total_cents), lineItems: r.line_items, dueOn: null,
       decidable: r.status === 'sent',
       depositCents: Number(r.deposit_cents) > 0 ? Number(r.deposit_cents) : undefined,
+      taxCents: Number(r.tax_cents) > 0 ? Number(r.tax_cents) : undefined,
+      taxRateBps: Number(r.tax_cents) > 0 ? Number(r.tax_rate_bps) : undefined,
     };
   }
   if (c.st === 'job_change') {
@@ -156,8 +161,8 @@ export async function loadShare(db: Q, secret: string, code: string, nowMs = Dat
       decidable: pending.length > 0,
     };
   }
-  const { rows } = await db.query<{ title: string; status: string; amount_cents: string | number; line_items: ShareView['lineItems']; due_on: string | Date | null; customer_name: string; business_name: string }>(
-    `select i.title, i.status, i.amount_cents, i.line_items, i.due_on, c.name as customer_name, t.name as business_name
+  const { rows } = await db.query<{ title: string; status: string; amount_cents: string | number; tax_cents: string | number; tax_rate_bps: number; line_items: ShareView['lineItems']; due_on: string | Date | null; customer_name: string; business_name: string }>(
+    `select i.title, i.status, i.amount_cents, i.tax_cents, i.tax_rate_bps, i.line_items, i.due_on, c.name as customer_name, t.name as business_name
      from invoice i join customer c on c.tenant_id = i.tenant_id and c.id = i.customer_id
      join tenant t on t.id = i.tenant_id
      where i.tenant_id = $1 and i.id = $2`,
@@ -170,6 +175,8 @@ export async function loadShare(db: Q, secret: string, code: string, nowMs = Dat
     title: r.title, status: r.status, totalCents: Number(r.amount_cents), lineItems: r.line_items,
     dueOn: r.due_on ? new Date(r.due_on as string).toISOString().slice(0, 10) : null,
     decidable: false,
+    taxCents: Number(r.tax_cents) > 0 ? Number(r.tax_cents) : undefined,
+    taxRateBps: Number(r.tax_cents) > 0 ? Number(r.tax_rate_bps) : undefined,
   };
 }
 
@@ -304,7 +311,7 @@ export function renderSharePage(v: ShareView, opts: { message?: string } = {}): 
     <h1>${esc(v.title)}</h1>
     <div class="status">${esc(statusLine)}</div>
     <p style="font-size:13px;color:#5C6B7A;margin:0 0 10px">Prepared for ${esc(v.customerName)}</p>
-    <table>${rows}<tr class="total"><td>Total</td><td class="amt">${money(v.totalCents)}</td></tr></table>
+    <table>${rows}${v.taxCents ? `<tr><td>Sales tax (${((v.taxRateBps ?? 0) / 100).toFixed(2)}%)</td><td class="amt">${money(v.taxCents)}</td></tr>` : ''}<tr class="total"><td>Total</td><td class="amt">${money(v.totalCents)}</td></tr></table>
     ${actions}
     <div class="printbar"><button type="button" class="printbtn" onclick="window.print()">Print / Save as PDF</button></div>
   </div>

@@ -6,11 +6,12 @@
 // trusted from the caller (rule 3: the only arithmetic here is qty × cents,
 // the schema's own definition of total_cents).
 
+import { salesTax } from '@field-os/ledger';
 import { newId } from '@field-os/types';
 
 import type { CommandCtx, LineItemIn } from './context.ts';
 import { assertSmsAllowed } from '../optout.ts';
-import { CommandError, emitOutbox, logActivity, normalizeLineItems, requireRole } from './context.ts';
+import { CommandError, emitOutbox, logActivity, normalizeLineItems, requireRole, tenantTaxRateBps } from './context.ts';
 import { sendInvoice } from './invoices.ts';
 // share.ts imports this module, so the deposit pay link is signed directly
 // (same claims shape as createShareLink) rather than importing it back.
@@ -25,9 +26,17 @@ export interface EstimateRow {
   status: 'draft' | 'sent' | 'changes_requested' | 'approved' | 'declined' | 'expired';
   total_cents: string | number;
   deposit_cents: string | number;
+  tax_cents: string | number;
+  tax_rate_bps: number;
 }
 
-const RETURNING = 'id, customer_id, job_id, title, trade, status, total_cents, deposit_cents';
+const RETURNING = 'id, customer_id, job_id, title, trade, status, total_cents, deposit_cents, tax_cents, tax_rate_bps';
+
+/** Stored line rows (snake_case jsonb) → salesTax's input shape. */
+function taxInput(rows: object[]): { qty: number; unitCents: number; taxable?: boolean }[] {
+  return (rows as { qty: number; unit_cents: number; taxable?: boolean }[])
+    .map((r) => ({ qty: r.qty, unitCents: r.unit_cents, taxable: r.taxable }));
+}
 
 /** Deposit ask (0013): integer cents, never more than the quote itself. */
 function checkDeposit(depositCents: number | undefined, totalCents: number): number | null {
@@ -61,14 +70,19 @@ export async function createEstimate(ctx: CommandCtx, input: CreateEstimateInput
   );
   if (customer.length === 0) throw new CommandError('not_found', 'no such customer in this tenant');
 
-  const { rows: items, totalCents } = normalizeLineItems(input.lineItems);
-  const deposit = checkDeposit(input.depositCents, totalCents) ?? 0;
+  const { rows: items } = normalizeLineItems(input.lineItems);
+  // Sales tax (0020): computed from the tenant's rate at CREATE time and
+  // STORED — a later rate change never mutates this quote. total_cents is
+  // the grand total the customer approves (subtotal + tax).
+  const rateBps = await tenantTaxRateBps(ctx);
+  const tax = salesTax(taxInput(items), rateBps);
+  const deposit = checkDeposit(input.depositCents, tax.totalCents) ?? 0;
   const id = newId();
   const { rows } = await ctx.db.query<EstimateRow>(
-    `insert into estimate (id, tenant_id, customer_id, title, trade, line_items, notes, total_cents, financing_shown, deposit_cents)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    `insert into estimate (id, tenant_id, customer_id, title, trade, line_items, notes, total_cents, financing_shown, deposit_cents, tax_cents, tax_rate_bps)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      returning ${RETURNING}`,
-    [id, ctx.tenantId, input.customerId, title, trade, items, input.notes?.trim() ?? '', totalCents, input.financingShown ?? true, deposit],
+    [id, ctx.tenantId, input.customerId, title, trade, items, input.notes?.trim() ?? '', tax.totalCents, input.financingShown ?? true, deposit, tax.taxCents, rateBps],
   );
   await logActivity(ctx, 'estimate_created', 'estimate', id, `Estimate drafted: ${title}`);
   return rows[0];
@@ -87,19 +101,32 @@ export async function updateEstimate(ctx: CommandCtx, estimateId: string, patch:
   requireRole(ctx, ['owner', 'dispatcher', 'technician']);
   if (patch.title !== undefined && !patch.title.trim()) throw new CommandError('invalid_estimate', 'title cannot be blank');
   const items = patch.lineItems === undefined ? null : normalizeLineItems(patch.lineItems);
+  // New items → recompute tax at the quote's STORED rate (fixed at creation;
+  // an owner changing the shop default later never mutates this quote).
+  let newTotals: { taxCents: number; totalCents: number } | null = null;
+  if (items !== null) {
+    const { rows: cur } = await ctx.db.query<{ tax_rate_bps: number }>(
+      `select tax_rate_bps from estimate where tenant_id = $1 and id = $2`,
+      [ctx.tenantId, estimateId],
+    );
+    if (cur.length === 0) throw new CommandError('not_found', 'no such estimate in this tenant');
+    newTotals = salesTax(taxInput(items.rows), Number(cur[0].tax_rate_bps ?? 0));
+  }
   const { rows } = await ctx.db.query<EstimateRow>(
     `update estimate set
        title       = coalesce($3, title),
        line_items  = coalesce($4, line_items),
        total_cents = coalesce($5, total_cents),
        notes       = coalesce($6, notes),
-       deposit_cents = coalesce($7, deposit_cents)
+       deposit_cents = coalesce($7, deposit_cents),
+       tax_cents   = coalesce($8, tax_cents)
      where tenant_id = $1 and id = $2 and status in ('draft', 'changes_requested')
      returning ${RETURNING}`,
     [ctx.tenantId, estimateId, patch.title?.trim() ?? null,
-     items === null ? null : items.rows, items === null ? null : items.totalCents,
+     items === null ? null : items.rows, newTotals === null ? null : newTotals.totalCents,
      patch.notes?.trim() ?? null,
-     patch.depositCents === undefined ? null : patch.depositCents],
+     patch.depositCents === undefined ? null : patch.depositCents,
+     newTotals === null ? null : newTotals.taxCents],
   );
   if (rows.length === 0) throw new CommandError('not_draft', 'only a draft or changes-requested estimate can be edited');
   // Validate the deposit against the row as it now stands (items may have changed too).

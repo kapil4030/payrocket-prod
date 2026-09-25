@@ -12,6 +12,7 @@ export interface SettingsRow {
   any_member_can_close: boolean;
   review_link?: string;
   inbound_number?: string;
+  tax_rate_bps?: number;
 }
 
 export interface UpdateSettingsInput {
@@ -21,6 +22,8 @@ export interface UpdateSettingsInput {
   reviewLink?: string;
   /** the shop's texting number (Twilio) — inbound SMS/voice on it route to this tenant (0005); '' releases it */
   inboundNumber?: string;
+  /** default sales-tax rate in basis points (1025 = 10.25%); applied at quote/invoice creation (0020) */
+  taxRateBps?: number;
 }
 
 export type TrustLevelName = 'auto' | 'draft' | 'human';
@@ -72,8 +75,11 @@ export async function tightenTrust(ctx: CommandCtx, input: TightenTrustInput): P
 
 export async function updateSettings(ctx: CommandCtx, patch: UpdateSettingsInput): Promise<SettingsRow> {
   requireRole(ctx, ['owner']);
-  if (patch.commissionSplit === undefined && patch.anyMemberCanClose === undefined && patch.reviewLink === undefined && patch.inboundNumber === undefined) {
+  if (patch.commissionSplit === undefined && patch.anyMemberCanClose === undefined && patch.reviewLink === undefined && patch.inboundNumber === undefined && patch.taxRateBps === undefined) {
     throw new CommandError('empty_patch', 'nothing to change');
+  }
+  if (patch.taxRateBps !== undefined && (!Number.isInteger(patch.taxRateBps) || patch.taxRateBps < 0 || patch.taxRateBps > 2000)) {
+    throw new CommandError('invalid_settings', 'taxRateBps must be integer basis points 0–2000 (1025 = 10.25%)');
   }
   if (patch.inboundNumber !== undefined && patch.inboundNumber.trim() !== '' && patch.inboundNumber.replace(/\D/g, '').length < 10) {
     throw new CommandError('invalid_settings', 'inboundNumber needs at least 10 digits (or blank to release it)');
@@ -87,18 +93,20 @@ export async function updateSettings(ctx: CommandCtx, patch: UpdateSettingsInput
   let rows: SettingsRow[];
   try {
     ({ rows } = await ctx.db.query<SettingsRow>(
-      `insert into business_settings (tenant_id, commission_split, any_member_can_close, review_link, inbound_number, updated_at)
-       values ($1, coalesce($2, 'hours'::commission_split), coalesce($3, false), coalesce($5, ''), coalesce($6, ''), $4)
+      `insert into business_settings (tenant_id, commission_split, any_member_can_close, review_link, inbound_number, tax_rate_bps, updated_at)
+       values ($1, coalesce($2, 'hours'::commission_split), coalesce($3, false), coalesce($5, ''), coalesce($6, ''), coalesce($7, 0), $4)
        on conflict (tenant_id) do update set
          commission_split     = coalesce($2, business_settings.commission_split),
          any_member_can_close = coalesce($3, business_settings.any_member_can_close),
          review_link          = coalesce($5, business_settings.review_link),
          inbound_number       = coalesce($6, business_settings.inbound_number),
+         tax_rate_bps         = coalesce($7, business_settings.tax_rate_bps),
          updated_at           = $4
-       returning tenant_id, commission_split, any_member_can_close, review_link, inbound_number`,
+       returning tenant_id, commission_split, any_member_can_close, review_link, inbound_number, tax_rate_bps`,
       [ctx.tenantId, patch.commissionSplit ?? null, patch.anyMemberCanClose ?? null, ctx.now(),
        patch.reviewLink === undefined ? null : patch.reviewLink.trim(),
-       patch.inboundNumber === undefined ? null : patch.inboundNumber.trim()],
+       patch.inboundNumber === undefined ? null : patch.inboundNumber.trim(),
+       patch.taxRateBps ?? null],
     ));
   } catch (e) {
     // 0005's unique index: one tenant per number.

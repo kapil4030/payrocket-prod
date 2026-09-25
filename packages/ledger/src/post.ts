@@ -38,22 +38,57 @@ export function openingBalance(at: string, dollars: number): LedgerEvent {
   ]);
 }
 
-/** An invoice goes out: revenue is earned, a receivable is created. */
-export function invoiceIssued(at: string, dollars: number, refs: LedgerRefs, memo = 'Invoice issued'): LedgerEvent {
+/** Sales-tax math (docs/19 #1) — THE one place it happens (rule 3). Items
+ * are taxable unless flagged off (labor in labor-exempt states); the rate is
+ * basis points (1025 = 10.25%); tax rounds half-up ON THE AGGREGATE taxable
+ * base, never per line, so 3 × 33¢ at 7% taxes 99¢ once. */
+export function salesTax(
+  items: { qty: number; unitCents: number; taxable?: boolean }[],
+  rateBps: number,
+): { subtotalCents: number; taxCents: number; totalCents: number } {
+  if (!Number.isInteger(rateBps) || rateBps < 0 || rateBps > 2000) {
+    throw new Error(`salesTax: rate must be integer basis points 0–2000 (got ${rateBps})`);
+  }
+  let subtotal = 0;
+  let taxable = 0;
+  for (const li of items) {
+    if (!Number.isInteger(li.qty) || !Number.isInteger(li.unitCents)) {
+      throw new Error('salesTax: qty and unitCents must be integers');
+    }
+    const line = li.qty * li.unitCents;
+    subtotal += line;
+    if (li.taxable !== false) taxable += line;
+  }
+  const taxCents = Math.round((taxable * rateBps) / 10_000);
+  return { subtotalCents: subtotal, taxCents, totalCents: subtotal + taxCents };
+}
+
+/** An invoice goes out: revenue is earned pre-tax, a receivable is created
+ * for the full amount, and collected sales tax is a LIABILITY owed onward —
+ * never the business's revenue. `taxDollars` defaults to 0 (old shape). */
+export function invoiceIssued(at: string, dollars: number, refs: LedgerRefs, memo = 'Invoice issued', taxDollars = 0): LedgerEvent {
   const c = toCents(dollars);
-  return build('invoice_issued', at, dollars, memo, [
+  const tax = toCents(taxDollars);
+  if (tax < 0 || tax > c) throw new Error('invoiceIssued: tax must be between 0 and the total');
+  const postings: Posting[] = [
     { account: 'business:receivables', deltaCents: c },
-    { account: 'business:revenue', deltaCents: -c },
-  ], refs);
+    { account: 'business:revenue', deltaCents: -(c - tax) },
+  ];
+  if (tax > 0) postings.push({ account: 'business:sales_tax_payable', deltaCents: -tax });
+  return build('invoice_issued', at, dollars, memo, postings, refs);
 }
 
 /** A sent invoice is cancelled before collection. */
-export function invoiceVoided(at: string, dollars: number, refs: LedgerRefs, memo = 'Invoice voided'): LedgerEvent {
+export function invoiceVoided(at: string, dollars: number, refs: LedgerRefs, memo = 'Invoice voided', taxDollars = 0): LedgerEvent {
   const c = toCents(dollars);
-  return build('invoice_voided', at, dollars, memo, [
+  const tax = toCents(taxDollars);
+  if (tax < 0 || tax > c) throw new Error('invoiceVoided: tax must be between 0 and the total');
+  const postings: Posting[] = [
     { account: 'business:receivables', deltaCents: -c },
-    { account: 'business:revenue', deltaCents: c },
-  ], refs);
+    { account: 'business:revenue', deltaCents: c - tax },
+  ];
+  if (tax > 0) postings.push({ account: 'business:sales_tax_payable', deltaCents: tax });
+  return build('invoice_voided', at, dollars, memo, postings, refs);
 }
 
 /**
@@ -88,12 +123,17 @@ export function refundIssued(
   method: PaymentMethod,
   refs: LedgerRefs,
   memo = 'Refund issued',
+  taxDollars = 0,
 ): LedgerEvent {
   const c = toCents(dollars);
-  return build('refund_issued', at, dollars, memo, [
+  const tax = toCents(taxDollars);
+  if (tax < 0 || tax > c) throw new Error('refundIssued: tax must be between 0 and the total');
+  const postings: Posting[] = [
     { account: 'business:cash', deltaCents: -c },
-    { account: 'business:revenue', deltaCents: c },
-  ], refs, method);
+    { account: 'business:revenue', deltaCents: c - tax },
+  ];
+  if (tax > 0) postings.push({ account: 'business:sales_tax_payable', deltaCents: tax });
+  return build('refund_issued', at, dollars, memo, postings, refs, method);
 }
 
 /**

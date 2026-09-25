@@ -6,6 +6,7 @@ import {
   invoiceVoided,
   paymentReceived,
   refundIssued,
+  salesTax,
   payout,
   payrollRun,
   billPaid,
@@ -271,4 +272,55 @@ test('refundIssued (0019): balanced reversal of the settled net — cash out, re
   assert.equal(by('business:cash'), 0);
   assert.equal(by('business:revenue'), 0);
   assert.throws(() => refundIssued('2026-09-01T12:00:00Z', -1, 'check', {}));
+});
+
+test('salesTax (docs/19 #1): integer cents, per-line taxable flag, stored-rate math', () => {
+  const items = [
+    { qty: 1, unitCents: 100_000 },                    // taxable by default
+    { qty: 2, unitCents: 5_000, taxable: true },       // explicit
+    { qty: 3, unitCents: 2_000, taxable: false },      // labor in a labor-exempt state
+  ];
+  // WA-ish 10.25% = 1025 bps on the 110,000¢ taxable base → 11,275¢ exactly.
+  const t = salesTax(items, 1025);
+  assert.equal(t.subtotalCents, 116_000);
+  assert.equal(t.taxCents, 11_275);
+  assert.equal(t.totalCents, 127_275);
+  // Rounding is half-up on the aggregate, never per line: 3 × 33¢ at 7%
+  // taxes the 99¢ base once (6.93 → 7¢), not 3 × round(2.31¢).
+  assert.equal(salesTax([{ qty: 3, unitCents: 33 }], 700).taxCents, 7);
+  assert.equal(salesTax([], 1025).totalCents, 0);
+  assert.equal(salesTax(items, 0).taxCents, 0);
+  assert.throws(() => salesTax(items, -1));
+  assert.throws(() => salesTax(items, 2001), /rate/i);
+  assert.throws(() => salesTax([{ qty: 1, unitCents: 10.5 }], 100));
+});
+
+test('invoiceIssued/voided/refundIssued carry sales tax as a LIABILITY, never revenue', () => {
+  // $1,000 job + $102.50 tax: revenue earns 1000, the 102.50 is owed onward.
+  const issued = invoiceIssued('2026-09-25T10:00:00Z', 1102.50, { invoiceId: 'i1' }, 'Invoice sent', 102.50);
+  assert.equal(issued.postings.reduce((s, p) => s + p.deltaCents, 0), 0, 'balanced');
+  const get = (ev: LedgerEvent, acct: string) => ev.postings.filter((p) => p.account === acct).reduce((s, p) => s + p.deltaCents, 0);
+  assert.equal(get(issued, 'business:receivables'), 110_250);
+  assert.equal(get(issued, 'business:revenue'), -100_000, 'revenue is the pre-tax amount');
+  assert.equal(get(issued, 'business:sales_tax_payable'), -10_250, 'tax is a liability owed to the state');
+
+  // Void reverses all three; issue + void nets to zero everywhere.
+  const voided = invoiceVoided('2026-09-25T11:00:00Z', 1102.50, { invoiceId: 'i1' }, 'Voided', 102.50);
+  for (const acct of ['business:receivables', 'business:revenue', 'business:sales_tax_payable']) {
+    assert.equal(get(issued, acct) + get(voided, acct), 0, `${acct} nets to zero`);
+  }
+
+  // Refund of a paid taxed invoice: cash out, revenue back, liability back.
+  const refund = refundIssued('2026-09-25T12:00:00Z', 1102.50, 'check', { invoiceId: 'i1' }, 'Refund', 102.50);
+  assert.equal(refund.postings.reduce((s, p) => s + p.deltaCents, 0), 0);
+  assert.equal(get(refund, 'business:cash'), -110_250);
+  assert.equal(get(refund, 'business:revenue'), 100_000);
+  assert.equal(get(refund, 'business:sales_tax_payable'), 10_250);
+
+  // No tax argument = the old shape, unchanged.
+  const plain = invoiceIssued('2026-09-25T10:00:00Z', 500, { invoiceId: 'i2' });
+  assert.equal(get(plain, 'business:revenue'), -50_000);
+  assert.equal(plain.postings.length, 2);
+  // Tax can never exceed the total.
+  assert.throws(() => invoiceIssued('2026-09-25T10:00:00Z', 100, { invoiceId: 'i3' }, 'x', 200));
 });

@@ -21,6 +21,7 @@ export type LedgerAccount =
   | 'business:expenses' // bills, technician expenses, fees
   | 'business:payroll_expense' // gross wages
   | 'business:tax_withheld' // W-2 withholding held for remittance
+  | 'business:sales_tax_payable' // sales tax collected from customers, owed to the state (docs/19 #1)
   | 'business:financing_liability' // a working-capital advance outstanding
   | 'external:customer' // counterparty: money arriving from customers
   | 'external:bank' // counterparty: an outside bank account (payout destination)

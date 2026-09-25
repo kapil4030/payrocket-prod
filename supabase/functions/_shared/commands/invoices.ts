@@ -9,12 +9,12 @@
 // Amounts are recomputed from line items in cents — never trusted.
 
 import { newId } from '@field-os/types';
-import { invoiceIssued, invoiceVoided, paymentReceived, refundIssued } from '@field-os/ledger';
+import { invoiceIssued, invoiceVoided, paymentReceived, refundIssued, salesTax } from '@field-os/ledger';
 import type { PaymentMethod } from '@field-os/ledger';
 import type { LedgerEvent } from '@field-os/ledger';
 
 import type { CommandCtx, LineItemIn } from './context.ts';
-import { CommandError, emitOutbox, logActivity, normalizeLineItems, requireRole } from './context.ts';
+import { CommandError, emitOutbox, logActivity, normalizeLineItems, requireRole, tenantTaxRateBps } from './context.ts';
 import { notifyTeam } from './notify.ts';
 
 export interface InvoiceRow {
@@ -24,12 +24,14 @@ export interface InvoiceRow {
   estimate_id: string | null;
   title: string;
   amount_cents: string | number;
-  status: 'draft' | 'sent' | 'paid' | 'overdue' | 'void';
+  status: 'draft' | 'sent' | 'paid' | 'overdue' | 'void' | 'refunded';
   issued_on: string | null;
   due_on: string | null;
+  tax_cents: string | number;
+  tax_rate_bps: number;
 }
 
-const RETURNING = 'id, customer_id, job_id, estimate_id, title, amount_cents, status, issued_on, due_on';
+const RETURNING = 'id, customer_id, job_id, estimate_id, title, amount_cents, status, issued_on, due_on, tax_cents, tax_rate_bps';
 const NET_DAYS = 14;
 
 /** Write a ledger event built by @field-os/ledger through the parameterized-Q
@@ -90,7 +92,22 @@ export async function createInvoiceFromJob(ctx: CommandCtx, jobId: string): Prom
   const items = all.filter((li) => li.approval !== 'pending' && li.approval !== 'declined')
     .map(({ approval: _a, ...li }) => li);
   if (items.length === 0) throw new CommandError('no_line_items', 'add a line item to invoice this job');
-  let amountCents = items.reduce((s, li) => s + li.qty * li.unit_cents, 0);
+  // Sales tax (0020) on the billable WORK, before any deposit credit — a
+  // prepayment reduces what's owed, never the taxable sale. The rate comes
+  // from the originating QUOTE (the number the customer approved); a job
+  // with no quote uses the shop default at billing time.
+  let rateBps = 0;
+  if (job.estimate_id) {
+    const { rows: est } = await ctx.db.query<{ tax_rate_bps: number }>(
+      `select tax_rate_bps from estimate where tenant_id = $1 and id = $2`,
+      [ctx.tenantId, job.estimate_id],
+    );
+    rateBps = Number(est[0]?.tax_rate_bps ?? 0);
+  } else {
+    rateBps = await tenantTaxRateBps(ctx);
+  }
+  const tax = salesTax(items.map((li) => ({ qty: li.qty, unitCents: li.unit_cents, taxable: (li as { taxable?: boolean }).taxable })), rateBps);
+  let amountCents = tax.totalCents;
 
   // Deposits (0013): the final bill supersedes the deposit invoice. A PAID
   // deposit is credited as a line the customer can see; an unpaid one is
@@ -105,7 +122,8 @@ export async function createInvoiceFromJob(ctx: CommandCtx, jobId: string): Prom
       if (d.status === 'paid') {
         const credit = Math.min(Number(d.amount_cents), amountCents);
         if (credit > 0) {
-          items.push({ description: 'Less deposit received — thank you', qty: 1, unit_cents: -credit });
+          // taxable:false — a prepayment credit never shrinks the tax base.
+          items.push({ description: 'Less deposit received — thank you', qty: 1, unit_cents: -credit, taxable: false } as typeof items[number]);
           amountCents -= credit;
         }
       } else {
@@ -125,10 +143,10 @@ export async function createInvoiceFromJob(ctx: CommandCtx, jobId: string): Prom
 
   const id = newId();
   const { rows } = await ctx.db.query<InvoiceRow>(
-    `insert into invoice (id, tenant_id, customer_id, job_id, estimate_id, title, line_items, amount_cents, status)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, 'draft')
+    `insert into invoice (id, tenant_id, customer_id, job_id, estimate_id, title, line_items, amount_cents, status, tax_cents, tax_rate_bps)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', $9, $10)
      returning ${RETURNING}`,
-    [id, ctx.tenantId, job.customer_id, jobId, job.estimate_id, job.title, items, amountCents],
+    [id, ctx.tenantId, job.customer_id, jobId, job.estimate_id, job.title, items, amountCents, tax.taxCents, rateBps],
   );
   await logActivity(ctx, 'invoice_created', 'invoice', id, `Invoice drafted for ${job.title}`);
   return rows[0];
@@ -141,15 +159,17 @@ export async function createInvoice(ctx: CommandCtx, input: { customerId: string
   if (!title) throw new CommandError('invalid_invoice', 'invoice needs a title');
   const { rows: customer } = await ctx.db.query(`select id from customer where tenant_id = $1 and id = $2`, [ctx.tenantId, input.customerId]);
   if (customer.length === 0) throw new CommandError('not_found', 'no such customer in this tenant');
-  const { rows: items, totalCents } = normalizeLineItems(input.lineItems);
+  const { rows: items } = normalizeLineItems(input.lineItems);
   if (items.length === 0) throw new CommandError('no_line_items', 'an invoice needs at least one line item');
+  const rateBps = await tenantTaxRateBps(ctx);
+  const tax = salesTax((items as { qty: number; unit_cents: number; taxable?: boolean }[]).map((li) => ({ qty: li.qty, unitCents: li.unit_cents, taxable: li.taxable })), rateBps);
 
   const id = newId();
   const { rows } = await ctx.db.query<InvoiceRow>(
-    `insert into invoice (id, tenant_id, customer_id, title, line_items, amount_cents, status)
-     values ($1, $2, $3, $4, $5, $6, 'draft')
+    `insert into invoice (id, tenant_id, customer_id, title, line_items, amount_cents, status, tax_cents, tax_rate_bps)
+     values ($1, $2, $3, $4, $5, $6, 'draft', $7, $8)
      returning ${RETURNING}`,
-    [id, ctx.tenantId, input.customerId, title, items, totalCents],
+    [id, ctx.tenantId, input.customerId, title, items, tax.totalCents, tax.taxCents, rateBps],
   );
   await logActivity(ctx, 'invoice_created', 'invoice', id, `Invoice drafted: ${title}`);
   return rows[0];
@@ -187,7 +207,7 @@ export async function sendInvoice(ctx: CommandCtx, invoiceId: string): Promise<I
   // The ledger builder does the money math (dollars in, balanced postings out).
   const ev = invoiceIssued(ctx.now(), Number(inv.amount_cents) / 100, {
     invoiceId, jobId: inv.job_id ?? undefined, estimateId: inv.estimate_id ?? undefined, customerId: inv.customer_id,
-  }, `Invoice sent: ${inv.title}`);
+  }, `Invoice sent: ${inv.title}`, Number(inv.tax_cents ?? 0) / 100);
   await writeLedger(ctx, ev, `invoice_issued:${invoiceId}`);
   await logActivity(ctx, 'invoice_sent', 'invoice', invoiceId, `Invoice sent: ${inv.title}`);
   return rows[0];
@@ -220,7 +240,7 @@ export async function voidInvoice(ctx: CommandCtx, invoiceId: string): Promise<I
     // Only a SENT invoice reached the books; voiding a draft reverses nothing.
     const ev = invoiceVoided(ctx.now(), Number(inv.amount_cents) / 100, {
       invoiceId, jobId: inv.job_id ?? undefined, estimateId: inv.estimate_id ?? undefined, customerId: inv.customer_id,
-    }, `Invoice voided: ${inv.title}`);
+    }, `Invoice voided: ${inv.title}`, Number(inv.tax_cents ?? 0) / 100);
     await writeLedger(ctx, ev, `invoice_voided:${invoiceId}`);
   }
   await logActivity(ctx, 'invoice_voided', 'invoice', invoiceId, `Invoice voided: ${inv.title}`);
@@ -344,7 +364,7 @@ export async function refundInvoice(ctx: CommandCtx, invoiceId: string): Promise
   const amountCents = Number(inv.amount_cents);
   const ev = refundIssued(ctx.now(), amountCents / 100, pay.method as PaymentMethod, {
     invoiceId, jobId: inv.job_id ?? undefined, customerId: inv.customer_id, paymentId: pay.id,
-  }, `Refund issued (${pay.method}): ${inv.title}`);
+  }, `Refund issued (${pay.method}): ${inv.title}`, Number(inv.tax_cents ?? 0) / 100);
   const eventId = await writeLedger(ctx, ev, `refund_issued:${invoiceId}`);
 
   await ctx.db.query(`update payment set status = 'refunded' where tenant_id = $1 and id = $2`, [ctx.tenantId, pay.id]);

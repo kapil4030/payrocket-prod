@@ -97,6 +97,8 @@ export interface LineItemIn {
   description: string;
   qty: number;
   unitCents: number;
+  /** false = exempt from sales tax (labor in labor-exempt states) — 0020. */
+  taxable?: boolean;
 }
 
 export function normalizeLineItems(items: LineItemIn[] | undefined): { rows: object[]; totalCents: number } {
@@ -104,8 +106,21 @@ export function normalizeLineItems(items: LineItemIn[] | undefined): { rows: obj
     if (!li.description?.trim()) throw new CommandError('invalid_line_item', 'line item needs a description');
     if (!Number.isInteger(li.qty) || li.qty <= 0) throw new CommandError('invalid_line_item', 'qty must be a positive integer');
     if (!Number.isInteger(li.unitCents) || li.unitCents < 0) throw new CommandError('invalid_line_item', 'unit_cents must be non-negative integer cents');
-    return { description: li.description.trim(), qty: li.qty, unit_cents: li.unitCents };
+    // `taxable` is stored only when explicitly false — the default (taxed)
+    // stays implicit so existing rows and payloads are unchanged.
+    return li.taxable === false
+      ? { description: li.description.trim(), qty: li.qty, unit_cents: li.unitCents, taxable: false }
+      : { description: li.description.trim(), qty: li.qty, unit_cents: li.unitCents };
   });
   const totalCents = rows.reduce((s, r: { qty: number; unit_cents: number }) => s + r.qty * r.unit_cents, 0);
   return { rows, totalCents };
+}
+
+/** The tenant's default sales-tax rate in basis points (0020); 0 when unset. */
+export async function tenantTaxRateBps(ctx: CommandCtx): Promise<number> {
+  const { rows } = await ctx.db.query<{ tax_rate_bps: number }>(
+    `select tax_rate_bps from business_settings where tenant_id = $1`,
+    [ctx.tenantId],
+  );
+  return Number(rows[0]?.tax_rate_bps ?? 0);
 }

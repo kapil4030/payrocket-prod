@@ -18,7 +18,7 @@ const EST_TONE: Record<EstimateRow['status'], 'info' | 'success' | 'warning' | '
   draft: 'info', sent: 'warning', changes_requested: 'warning', approved: 'success', declined: 'danger', expired: 'danger',
 };
 const INV_TONE: Record<InvoiceRow['status'], 'info' | 'success' | 'warning' | 'danger'> = {
-  draft: 'info', sent: 'warning', paid: 'success', overdue: 'danger', void: 'danger',
+  draft: 'info', sent: 'warning', paid: 'success', overdue: 'danger', void: 'danger', refunded: 'info',
 };
 
 interface DraftItem { description: string; qty: string; price: string }
