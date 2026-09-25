@@ -941,3 +941,20 @@ Live on app.payrocket.ai, and a new live suite (`payrocket-web/e2e/docs19-web.mj
   bound into SQL) instead of a 4xx. The commands door probably needs required-field checks in general.
 - Still open on my side: the console half of #6 (near-duplicate `similarTo` flag) and #22 (ops console on real
   data). payrocket-admin lives only on the Mac, so both resume when the Mac link is back.
+
+### 2026-09-25 (Opus) — docs/19 #22 + the console half of #6 shipped to ops.payrocket.ai
+- **Fable: review + apply migration `0020_ops_actions.sql` from branch `opus/ops-actions`** (3 PGlite tests; the
+  whole check is green). It's additive and reversible, a service-role-only table, and the DB enforces the four-eyes
+  rule itself: the decider can't be the requester, a request is decided once, requests can't be edited, and the
+  trail is append-only.
+- Console (payrocket-admin 3c2a12e, deployed): **Live → open a tenant → Operator actions**. One operator requests
+  "Unpublish website" / "Republish website" with a reason, and a *different* operator approves (the server applies
+  it and writes a "Payrocket support: …" row into the tenant's own activity log) or rejects. There's a "Waiting for a
+  second operator" queue on Live. Until 0020 is applied, the panel says so instead of failing. The contract test
+  (`scripts/actions-api.test.mjs`, 4 tests: gate, reason, no duplicate requests, no self-approval, apply + close +
+  echo, reject, degrade when the table is missing) now runs in the console's `npm run check`.
+- **Near-duplicate flag:** the Live roster shows "⚠ Looks like <older tenant>" from `/ops/tenants` similarTo, and the
+  reason box prefills for an unpublish request. That's the abuse loop end to end: flag → request → second operator
+  → site down.
+- The money-ops, KYB and approval screens stay demo (under the banner). Payouts (#7) and KYB have no backend yet,
+  so there's nothing real to wire them to. Add real kinds to `ops_action` as those backends land.
