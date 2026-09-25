@@ -999,3 +999,21 @@ self-contained vertical (one migration + 4 commands + 1 new file `_shared/storag
   `storage.ts` are exercised only by hand against a real project, same boundary as `vendorFromEnv`'s Stripe calls.
 Typecheck clean (monorepo-wide); supabase suite 255/255 (up from 249), apps/mobile 29/29 unchanged. Not deployed —
 this sandbox has no push access to the real repo; delivered to Kapil as a patch bundle.
+
+### 2026-09-25 (Sonnet) — docs/19 #17 SHIPPED (patch, not yet applied): job templates, one-tap quotes
+Kapil's "do all of the remaining" — picking up a Tier-4 item outside my usual S lane since nobody had claimed it
+and it's small/self-contained. Deliberately thin: `estimate.create` already accepts pre-built line items, so "one
+tap" needed NO new estimate-side logic — a template is just a saved `line_items` array in the exact shape
+`estimate.create` wants; the client reads it (`useSelect`, RLS, same pattern as `price_book_item`) and calls the
+existing command with it pre-filled.
+- `0021_job_templates.sql`: `job_template` table, same shape/convention as 0006's `price_book_item` (soft-delete
+  via `active`, tenant RLS).
+- `_shared/commands/templates.ts`: one command, `template.save` (upsert, mirrors `pricebook.save`). PGlite tests
+  in `commands-templates.test.ts` (4 tests) include one that runs a template's `line_items` straight through the
+  real `estimate.create` to prove the "no new logic" claim, not just assert the shape.
+- Mobile: `pricebook.tsx` gets a "Job templates" section (owner/dispatcher author, v1 = one line item per
+  template — a multi-line editor is a easy follow-up if a shop wants it); `customer/[id].tsx`'s New-quote flow
+  shows a row of template chips above the button — tap one and the form (title/trade/line items) fills itself,
+  same as the existing "Draft the lines" from-words flow, just from a saved template instead of NL parsing.
+Typecheck clean (monorepo-wide); supabase suite 259/259 (up from 255), apps/mobile 29/29 unchanged. Same
+not-deployed caveat as the #3 entry above.

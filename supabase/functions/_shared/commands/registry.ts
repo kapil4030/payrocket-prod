@@ -32,6 +32,7 @@ import { searchQuery } from './search.ts';
 import { cancelPlan, createPlan, listPlans } from './plans.ts';
 import { setNotifyPrefs } from './notify.ts';
 import { attachPhoto, removePhoto, requestPhotoUpload, setPhotoVisibility } from './photos.ts';
+import { saveJobTemplate } from './templates.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Handler = (ctx: CommandCtx, input: any) => Promise<unknown>;
@@ -120,6 +121,8 @@ export const COMMANDS: Record<string, Handler> = {
   'photo.attach': (ctx, i) => attachPhoto(ctx, i),
   'photo.setVisibility': (ctx, i) => setPhotoVisibility(ctx, i),
   'photo.remove': (ctx, i) => removePhoto(ctx, i),
+
+  'template.save': (ctx, i) => saveJobTemplate(ctx, i),
 };
 
 export async function dispatch(name: string, ctx: CommandCtx, input: unknown): Promise<unknown> {

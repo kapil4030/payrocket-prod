@@ -48,6 +48,12 @@ export default function CustomerDetailScreen() {
   const [trade, setTrade] = useState('');
   const [deposit, setDeposit] = useState('');
   const [items, setItems] = useState<DraftItem[]>([{ description: '', qty: '1', price: '' }]);
+  // Job templates (docs/19 #17): the one-tap quote. A template's line_items
+  // are already in estimate.create's shape — picking one just pre-fills this
+  // same form, no separate code path.
+  const templates = useSelect<{ id: string; name: string; trade: string; line_items: { description: string; qty: number; unit_cents: number }[] }>(
+    'job_template', 'active=eq.true&select=id,name,trade,line_items&order=name',
+  );
   // Driveway estimating: plain words → price-book lines (estimate.draftFromWords).
   const [describe, setDescribe] = useState('');
   const [draftMsg, setDraftMsg] = useState('');
@@ -92,6 +98,16 @@ export default function CustomerDetailScreen() {
       out.push({ description: it.description.trim(), qty, unitCents });
     }
     return out.length > 0 ? out : null;
+  }
+
+  // One tap: a saved template opens (and fills) the same quote form below —
+  // review, tweak, send, exactly like any other draft.
+  function startFromTemplate(t: (typeof templates.rows)[number]) {
+    setQuoting(true);
+    setTitle(t.name);
+    setTrade(t.trade);
+    setItems(t.line_items.map((li) => ({ description: li.description, qty: String(li.qty), price: (li.unit_cents / 100).toFixed(2) })));
+    setDraftMsg(`Started from "${t.name}" — check the lines, tweak, send.`);
   }
 
   // The tech says or types what they found; the server matches the price
@@ -178,6 +194,13 @@ export default function CustomerDetailScreen() {
 
       {canQuote && (
         <Button label={quoting ? 'Cancel' : '+ New quote'} variant={quoting ? 'ghost' : 'primary'} onPress={() => setQuoting((v) => !v)} />
+      )}
+      {canQuote && !quoting && templates.rows.length > 0 && (
+        <View style={styles.templateRow}>
+          {templates.rows.map((t) => (
+            <Button key={t.id} label={t.name} variant="ghost" onPress={() => startFromTemplate(t)} />
+          ))}
+        </View>
       )}
       {quoting && (
         <Card>
@@ -351,6 +374,7 @@ export default function CustomerDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  templateRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs, marginTop: Spacing.xs },
   portalUrl: { color: Colors.info, marginTop: Spacing.sm, fontSize: FontSizes.sm },
   describe: { minHeight: 56, textAlignVertical: 'top' },
   draftMsg: { fontSize: FontSizes.xs, color: Colors.slate, fontWeight: '700', marginBottom: Spacing.sm },

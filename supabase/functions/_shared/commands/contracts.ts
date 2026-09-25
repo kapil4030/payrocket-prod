@@ -39,6 +39,7 @@ import type { SearchHit, SearchResult } from './search.ts';
 import type { CreatePlanInput, ServicePlanRow } from './plans.ts';
 import type { NotifyPrefs } from './notify.ts';
 import type { AttachPhotoInput, JobPhotoRow, RemovePhotoInput, RequestPhotoUploadInput, RequestPhotoUploadResult, SetPhotoVisibilityInput } from './photos.ts';
+import type { JobTemplateRow, SaveJobTemplateInput } from './templates.ts';
 
 export type {
   LineItemIn,
@@ -76,6 +77,7 @@ export type {
   CreatePlanInput, ServicePlanRow,
   NotifyPrefs,
   RequestPhotoUploadInput, RequestPhotoUploadResult, AttachPhotoInput, SetPhotoVisibilityInput, RemovePhotoInput, JobPhotoRow,
+  SaveJobTemplateInput, JobTemplateRow,
 };
 
 /** A calendar slot as the job commands take it. */
@@ -172,6 +174,8 @@ export interface CommandContracts {
   'photo.attach': { input: AttachPhotoInput; result: JobPhotoRow };
   'photo.setVisibility': { input: SetPhotoVisibilityInput; result: JobPhotoRow };
   'photo.remove': { input: RemovePhotoInput; result: { id: string } };
+
+  'template.save': { input: SaveJobTemplateInput; result: JobTemplateRow };
 }
 
 export type CommandName = keyof CommandContracts;
@@ -196,6 +200,7 @@ export const COMMAND_NAMES = [
   'proposal.approve', 'proposal.dismiss',
   'invoice.createFromJob', 'invoice.create', 'invoice.send', 'invoice.refund', 'invoice.void', 'payment.record',
   'photo.requestUpload', 'photo.attach', 'photo.setVisibility', 'photo.remove',
+  'template.save',
 ] as const satisfies readonly CommandName[];
 
 // If a contract row exists with no entry above, this line refuses to compile.
