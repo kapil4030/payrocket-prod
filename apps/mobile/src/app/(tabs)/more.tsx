@@ -1,8 +1,10 @@
 /**
- * More — the owner's operating rules and team links. The Assistant's
- * proposal queue and the trust dial moved to their own first-class Agent
- * tab (Sep 22, ported from the prototype) — the product's differentiator
- * deserves its own screen, not a section three scrolls down here.
+ * More — settings, team links, and sign-out; reached from a header button
+ * on every tab (docs/19 #2), not a tab slot of its own, so the bottom bar
+ * stays exactly the sidebar's 7-item (staff) / 6-item (tech) primary list.
+ * Schedule/Work/Inbox moved off this screen's old "Quick links" onto real
+ * tabs for everyone; "My hours"/"Time off" stay here for staff only — tech
+ * already has Time and Time off as their own tabs.
  * Crew rules: commission split + who may close a job — settings.update,
  * owner-only (the server refuses anyone else; the UI hides it too).
  */
@@ -38,6 +40,7 @@ export default function MoreScreen() {
   const cmd = useCommand();
   const me = session.actor;
   const isStaff = me?.role === 'owner' || me?.role === 'dispatcher';
+  const isTech = me?.role === 'technician';
   // My notification switches (0015): stored overrides beat role defaults.
   const myRow = useSelect<{ id: string; notify_prefs: Partial<Record<'leads' | 'payments' | 'failures', boolean>> | null }>(
     'app_user', `id=eq.${me?.actorId ?? 'none'}&select=id,notify_prefs`,
@@ -56,17 +59,6 @@ export default function MoreScreen() {
   return (
     <ScrollView contentContainerStyle={styles.screen}>
       {cmd.error ? <ErrorNote message={cmd.error} onRetry={cmd.clearError} /> : null}
-
-      {/* Phone quick links -- these also live in the desktop sidebar
-          (docs/18-app-nav-parity.md); the bottom tab bar itself is
-          unchanged for now, so More is how a phone reaches them. */}
-      <SectionLabel>Quick links</SectionLabel>
-      <Card>
-        <Button label="Schedule" variant="secondary" onPress={() => router.push('/schedule')} />
-        <Button label="Work" variant="secondary" onPress={() => router.push('/work')} />
-        <Button label="Inbox" variant="secondary" onPress={() => router.push('/inbox')} />
-        <Button label="Time off" variant="secondary" onPress={() => router.push('/time-off')} />
-      </Card>
 
       {isStaff && (
         <>
@@ -146,11 +138,16 @@ export default function MoreScreen() {
         </>
       )}
 
-      <SectionLabel>My hours</SectionLabel>
-      <Card>
-        <Text style={styles.meta}>Every shift you've clocked, totaled by week.</Text>
-        <Button label="View my hours" variant="secondary" onPress={() => router.push('/timesheets')} />
-      </Card>
+      {!isTech && (
+        <>
+          <SectionLabel>My hours</SectionLabel>
+          <Card>
+            <Text style={styles.meta}>Every shift you've clocked, totaled by week.</Text>
+            <Button label="View my hours" variant="secondary" onPress={() => router.push('/timesheets')} />
+            <Button label="Time off" variant="ghost" onPress={() => router.push('/time-off')} />
+          </Card>
+        </>
+      )}
 
       <SectionLabel>My notifications</SectionLabel>
       <Card>

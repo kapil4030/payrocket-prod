@@ -79,15 +79,11 @@ export default function RootLayout() {
           <Stack.Screen name="team" options={{ title: 'Team & crews' }} />
           <Stack.Screen name="pricebook" options={{ title: 'Price book' }} />
           <Stack.Screen name="activity" options={{ title: 'Activity' }} />
-          <Stack.Screen name="timesheets" options={{ title: 'My hours' }} />
           <Stack.Screen name="reports" options={{ title: 'Reports' }} />
           <Stack.Screen name="today" options={{ title: 'Today' }} />
-          <Stack.Screen name="schedule" options={{ title: 'Schedule' }} />
-          <Stack.Screen name="work" options={{ title: 'Work' }} />
           <Stack.Screen name="website" options={{ title: 'Website' }} />
           <Stack.Screen name="messages" options={{ title: 'Messages' }} />
           <Stack.Screen name="thread" options={{ title: 'Conversation' }} />
-          <Stack.Screen name="time-off" options={{ title: 'Time off' }} />
           <Stack.Screen name="search" options={{ title: 'Search' }} />
           <Stack.Screen name="site/[slug]" options={{ headerShown: false }} />
           {/* Customer-facing pages carry their own business header; never show the raw route. */}
