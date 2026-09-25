@@ -233,7 +233,7 @@ export default function CustomerSharePage() {
           <Text style={styles.totalLabel}>Total</Text>
           <Text style={styles.totalAmt}>{fmtCents(view.totalCents)}</Text>
         </View>
-        {view.dueOn && view.status !== 'paid' && view.status !== 'void' ? <Text style={styles.due}>Due {fmtDay(view.dueOn)}</Text> : null}
+        {view.dueOn && view.status !== 'paid' && view.status !== 'void' && view.status !== 'refunded' ? <Text style={styles.due}>Due {fmtDay(view.dueOn)}</Text> : null}
       </Card>
 
       {message ? <Text style={styles.message}>{message}</Text> : null}

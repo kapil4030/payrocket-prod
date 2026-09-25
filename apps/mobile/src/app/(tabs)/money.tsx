@@ -17,7 +17,7 @@ interface InvListRow {
   id: string;
   customer_id: string;
   title: string;
-  status: 'draft' | 'sent' | 'paid' | 'overdue' | 'void';
+  status: 'draft' | 'sent' | 'paid' | 'overdue' | 'void' | 'refunded';
   amount_cents: string | number;
   due_on: string | null;
 }
@@ -169,7 +169,7 @@ export default function MoneyScreen() {
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={styles.title}>{inv.title}</Text>
-                      <Text style={styles.meta}>{inv.status === 'paid' ? 'Paid' : inv.status === 'void' ? 'Cancelled' : inv.due_on ? `Due ${fmtDay(inv.due_on)}` : 'No due date yet'}</Text>
+                      <Text style={styles.meta}>{inv.status === 'paid' ? 'Paid' : inv.status === 'void' ? 'Cancelled' : inv.status === 'refunded' ? 'Refunded' : inv.due_on ? `Due ${fmtDay(inv.due_on)}` : 'No due date yet'}</Text>
                     </View>
                     <Text style={styles.amount}>{fmtCents(inv.amount_cents)}</Text>
                     <Badge label={inv.status} tone={tone} />

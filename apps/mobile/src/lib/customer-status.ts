@@ -6,6 +6,7 @@ export function customerStatus(kind: string, status: string): string {
     if (status === 'overdue') return 'Past due';
     if (status === 'paid') return 'Paid';
     if (status === 'void') return 'Cancelled';
+    if (status === 'refunded') return 'Refunded';
   }
   if (kind === 'estimate' || kind === 'job_change') {
     if (status === 'sent' || status === 'pending' || status === 'needs your OK') return 'Needs your OK';

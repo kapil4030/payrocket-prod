@@ -17,7 +17,7 @@ interface InvRow {
   customer_id: string;
   job_id: string | null;
   title: string;
-  status: 'draft' | 'sent' | 'paid' | 'overdue' | 'void';
+  status: 'draft' | 'sent' | 'paid' | 'overdue' | 'void' | 'refunded';
   amount_cents: string | number;
   issued_on: string | null;
   due_on: string | null;
@@ -39,6 +39,8 @@ export default function InvoiceDetailScreen() {
   const [shareErr, setShareErr] = useState<string | null>(null);
   const [confirmVoid, setConfirmVoid] = useState(false);
   const [pickMethod, setPickMethod] = useState(false);
+  const [confirmRefund, setConfirmRefund] = useState(false);
+  const isOwner = session.actor?.role === 'owner';
 
   const inv = invoices.rows[0];
   const customer = customers.rows[0];
@@ -67,7 +69,14 @@ export default function InvoiceDetailScreen() {
     if (ok) notify('Voided — your books are reversed and the original stays in the activity trail.');
   }
 
-  const tone = inv.status === 'paid' ? 'success' : inv.status === 'sent' ? 'warning' : inv.status === 'overdue' || inv.status === 'void' ? 'danger' : 'info';
+  async function refundInvoice() {
+    if (!confirmRefund) { setConfirmRefund(true); return; }
+    const ok = await cmd.run('invoice.refund', { invoiceId: inv.id });
+    setConfirmRefund(false);
+    if (ok) notify(`Refunded ${fmtCents(inv.amount_cents)} — the sale is reversed on your books. Hand back the check or cash; the original payment stays in the activity trail.`);
+  }
+
+  const tone = inv.status === 'paid' ? 'success' : inv.status === 'sent' ? 'warning' : inv.status === 'overdue' || inv.status === 'void' || inv.status === 'refunded' ? 'danger' : 'info';
 
   return (
     <ScrollView contentContainerStyle={styles.screen}>
@@ -150,6 +159,23 @@ export default function InvoiceDetailScreen() {
             {inv.status === 'sent' && (
               <Text style={styles.meta}>Sent — on the books as receivable until you record the payment. Online card payment arrives with Stripe.</Text>
             )}
+            {inv.status === 'paid' && isOwner && (
+              <>
+                <Button
+                  label={cmd.busy ? 'Working…' : confirmRefund ? `Tap again to refund ${fmtCents(inv.amount_cents)} in full` : 'Refund'}
+                  variant="danger"
+                  onPress={() => void refundInvoice()}
+                  disabled={cmd.busy}
+                />
+                {confirmRefund && (
+                  <>
+                    <Text style={styles.meta}>Full refunds only. Card payments taken online can't be refunded here until card payments are switched on — refund those in Stripe.</Text>
+                    <Button label="Keep it paid" variant="ghost" onPress={() => setConfirmRefund(false)} />
+                  </>
+                )}
+              </>
+            )}
+            {inv.status === 'refunded' && <Text style={styles.meta}>Refunded in full — this invoice is closed.</Text>}
             {inv.job_id && <Button label="Open the job" variant="ghost" onPress={() => router.push(`/job/${inv.job_id}`)} />}
             <Button label={customer ? `Open ${customer.name.split(' ')[0]}'s page` : 'Open customer'} variant="ghost" onPress={() => router.push(`/customer/${inv.customer_id}`)} />
           </Card>

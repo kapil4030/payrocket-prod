@@ -30,6 +30,7 @@ export default function CustomerDetailScreen() {
   const invoices = useSelect<InvoiceRow>('invoice', `customer_id=eq.${id}&order=issued_on.desc.nullslast`);
   const cmd = useCommand();
   const [portalUrl, setPortalUrl] = useState<string | null>(null);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
   // Maintenance plans (0014): the repeat-revenue engine, per customer.
   const plans = useSelect<{ id: string; name: string; cadence_months: number; visit_price_cents: string | number; status: string; next_visit_on: string }>(
     'service_plan', `customer_id=eq.${id}&status=neq.cancelled&order=next_visit_on`,
@@ -222,6 +223,29 @@ export default function CustomerDetailScreen() {
           disabled={cmd.busy}
         />
         {portalUrl ? <Text selectable style={styles.portalUrl}>{portalUrl}</Text> : null}
+        {session.actor?.role !== 'technician' ? (
+          confirmRevoke ? (
+            <>
+              <Text style={{ color: Colors.slate, marginTop: Spacing.sm }}>
+                Every link {c.name.split(' ')[0]} has — portal, quotes, invoices, visit summaries — stops working right away. Use this if a link was forwarded to the wrong person. You can send fresh ones after.
+              </Text>
+              <Button
+                label={cmd.busy ? 'Working…' : 'Turn them all off'}
+                variant="danger"
+                onPress={() => {
+                  void cmd.run('customer.revokeLinks', { customerId: c.id }).then((r) => {
+                    setConfirmRevoke(false);
+                    if (r) { setPortalUrl(null); notify(`Done — every link ${c.name.split(' ')[0]} had is off. Get a fresh portal link above to send a new one.`); }
+                  });
+                }}
+                disabled={cmd.busy}
+              />
+              <Button label="Keep them" variant="ghost" onPress={() => setConfirmRevoke(false)} />
+            </>
+          ) : (
+            <Button label="Turn off sent links" variant="ghost" onPress={() => setConfirmRevoke(true)} />
+          )
+        ) : null}
       </Card>
 
       {canQuote && (
