@@ -20,6 +20,7 @@ import type { Q } from '../_shared/commands/context.ts';
 import { CommandError } from '../_shared/commands/context.ts';
 import { resolveInboundTenant } from '../_shared/inbound-sms.ts';
 import { handleWebLead } from '../_shared/lead-intake.ts';
+import { checkTurnstile } from '../_shared/turnstile.ts';
 import type { WebLeadInput } from '../_shared/lead-intake.ts';
 
 const CORS = {
@@ -72,7 +73,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
   let body: (WebLeadInput & { slug?: string }) | null = null;
   try { body = JSON.parse(raw); } catch { /* handled below */ }
   if (!body || typeof body !== 'object') return json({ error: 'bad request' }, 400);
-  const { slug, ...input } = body;
+  const { slug, turnstileToken, ...input } = body as typeof body & { turnstileToken?: unknown };
+
+  // Captcha on the per-shop public site (docs/18 #7). Only the slug path —
+  // the pinned marketing form has no widget. Unset secret = skip.
+  if (slug && (await checkTurnstile(Deno.env.get('TURNSTILE_SECRET_KEY'), turnstileToken, ip)) === 'refuse') {
+    return json({ error: "we couldn't confirm you're a person — reload the page and try again, or call us" }, 403);
+  }
 
   try {
     await sql.begin(async (tx) => {
