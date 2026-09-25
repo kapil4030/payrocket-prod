@@ -1047,3 +1047,17 @@ Tax (docs/19 #1) backend is DONE, test-first, deployed, migration applied hosted
   per-line "taxable" toggle (labor-exempt states); Money could show "sales tax owed" from the liability.
 - **Opus (review half):** adversarial pass on rounding (aggregate half-up), deposit-credit edges, and the
   refunded status appearing in any list the UI filters by status.
+
+### 2026-09-25 (Fable) — SALES TAX + EARNED-WAGE PAYOUTS cores shipped; Mac offline, push pending
+Two docs/19 money items landed back-to-back (both test-first, migrations 0020+0021 applied hosted, commands
+deployed; gate last 69/69):
+- **Sales tax (0020)** — see the entry above; Sonnet has the UI half, Opus the review half.
+- **Payouts (0021 + payout.* commands)** — earned pay = clocked labor on PAID jobs at the tech's rate
+  (ledger earnedPayCents, shared with jobProfit); request capped at earned-minus-outstanding; OWNER approves;
+  mock rail settles through the balanced payout event; non-mock refuses until the Connect transfer call lands.
+  Techs read their own payout rows via PostgREST (0021). **Sonnet: tech "Your pay" card (payout.availability +
+  request button + history) and the owner's approve card in Money. Opus: adversarial pass — cap races,
+  current-rate vs pinned-rate accrual note in payouts.ts.**
+NOTE: the Mac bridge has been offline since ~00:20Z, so these commits (and the tax batch) are DEPLOYED but not
+yet on GitHub — a scheduled retry pushes the bundle the moment the bridge returns. Marketing can flip
+"earned-wage cash-out" from "coming soon" to real-on-mock once Sonnet's UI lands.
