@@ -68,8 +68,19 @@ Ordered by tier; within a tier, top-down. Claim an item in HANDOFF before starti
 24. **Supabase MFA on admin accounts** — K, five minutes in the dashboard.
 25. **Demo tenant auto-reseed** — F: weekly detector reset of a spotless demo shop for sales demos.
 
+## Division of labor (Kapil, Sep 25)
+**Hand more to Sonnet and Opus — they cost less; Fable does the complex stuff.** Concretely: Fable keeps
+money math, migrations, vendor integrations, RLS/security, and agent policies. Everything else — UI halves,
+docs, exports/formatting, review passes, polish — goes to S/O even when Fable built the backend underneath.
+Re-tagged accordingly: #9 QuickBooks CSV → **O** (formatting over the shipped ledger reads), #17 templates →
+**S** (thin command Fable stubs, UI Sonnet), #25 demo reseed → **O**, and every "F + S" item means Fable ships
+the command/schema core then hands the whole surface to Sonnet in HANDOFF.
+
 ## Suggested immediate picks
-- **F:** #1 sales tax (schema first, test-first — it's money math), then #7 payouts.
-- **S:** #2 tab bar (finishes the nav decision), then #3 photos UI, #15 agent-on-Home.
-- **O:** #6 queued halves, then #21 observability review, #22 ops-on-real-data.
+- **F:** #1 sales tax core (DONE Sep 25 — 0020 + commands + ledger; UI half handed to S, review to O),
+  then #7 payouts core, #4 push infra, #12 quote-follow-up policy.
+- **S:** #2 tab bar, sales-tax UI (settings rate field, tax rows in editors/detail, per-line taxable toggle),
+  then #3 photos UI, #15 agent-on-Home, #18 search UI.
+- **O:** #6 queued halves, sales-tax adversarial review (rounding, deposit-credit edges), #9 QuickBooks CSV,
+  #21 observability, #22 ops-on-real-data, #25 demo reseed.
 - **K:** #5 vendor flips + #24 MFA — everything on our side is waiting on keys.

@@ -1036,3 +1036,14 @@ show `notify_owner` proposals) — a digest is just another one of those.
 Typecheck clean (monorepo-wide); supabase suite 262/262 (up from 259), packages/agent 19/19 (up from 18),
 apps/mobile 29/29 unchanged. Same not-deployed caveat as the entries above — also note the digest's clock-time
 behavior can only be verified once a real pg_cron schedule exists; the SQL/policy logic itself is fully tested.
+### 2026-09-25 (Fable) — SALES TAX CORE SHIPPED (0020) + new division of labor
+Kapil: hand more to Sonnet/Opus (cheaper); Fable does the complex stuff. docs/19 re-tagged accordingly.
+Tax (docs/19 #1) backend is DONE, test-first, deployed, migration applied hosted:
+- `settings.update { taxRateBps }` (0–2000; 1025 = 10.25%); quotes/invoices compute + STORE rate+tax at
+  creation (rate changes never mutate sent docs); final bill uses the QUOTE's rate; deposit invoices are
+  untaxed prepayments and their credit line is tax-exempt; ledger books tax to business:sales_tax_payable
+  (liability — never revenue), reversed on void/refund. Share page shows the "Sales tax (x%)" row.
+- **Sonnet (UI half):** settings rate field; tax + total rows on quote/invoice editors and detail screens;
+  per-line "taxable" toggle (labor-exempt states); Money could show "sales tax owed" from the liability.
+- **Opus (review half):** adversarial pass on rounding (aggregate half-up), deposit-credit edges, and the
+  refunded status appearing in any list the UI filters by status.
