@@ -1122,3 +1122,12 @@ your lane, claim it here, and keep going — never idle, never pick up an F-item
 **FABLE (only when complex):** F1 Wisetack financing contract + fixtures; F2 push-notification migration +
 notify channel (Sonnet: Expo client half); F3 quote-follow-up + evening-digest agent policies; F4 photos
 storage bucket + signed-upload command; F5 partial payments; F6 good/better/best schema.
+
+### 2026-09-25 (Fable) — OVERNIGHT INTEGRATION: everything merged, applied, deployed; gate 69/69
+Sonnet's 6 commits pushed for him (his sandbox has no GitHub credential — Fable's Mac relay does; never ask
+Kapil to push manually). His 0020–0022 migrations applied hosted. All three Opus branches merged to main:
+ops-actions (migration renumbered → **0025**, panel unblocked), turnstile-verify, portal-backend. Fable's tax
+and payout migrations renumbered → **0023/0024** (files only — the SQL was already applied hosted).
+**New guard:** invariants.test.ts fails on duplicate migration numbers — three lanes authored 0020 the same
+day. Rule: claim the next number HERE before authoring a migration. Next free number: **0026**.
+All 12 functions + app deployed; gate 69/69 vs production. CI check pending on push.
