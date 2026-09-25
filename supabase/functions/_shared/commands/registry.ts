@@ -28,6 +28,7 @@ import { listMessages, markThreadRead, sendMessage } from './messages.ts';
 import { addTimeOff, listTimeOff, removeTimeOff } from './timeoff.ts';
 import { crewUtilization, techPerformance } from './reports.ts';
 import { importCustomers } from './import.ts';
+import { approvePayout, listPayouts, payoutAvailability, requestPayout } from './payouts.ts';
 import { searchQuery } from './search.ts';
 import { cancelPlan, createPlan, listPlans } from './plans.ts';
 import { setNotifyPrefs } from './notify.ts';
@@ -107,6 +108,10 @@ export const COMMANDS: Record<string, Handler> = {
   'schedule.planWeek': (ctx, i) => planWeekCommand(ctx, i ?? {}),
   'schedule.applyPlan': (ctx, i) => applyPlan(ctx, i),
 
+  'payout.availability': (ctx, i) => payoutAvailability(ctx, i?.technicianId),
+  'payout.request': (ctx, i) => requestPayout(ctx, i ?? {}),
+  'payout.approve': (ctx, i) => approvePayout(ctx, i?.payoutId),
+  'payout.list': (ctx, i) => listPayouts(ctx, i?.technicianId),
   'proposal.approve': (ctx, i) => approveProposal(ctx, i?.proposalId),
   'proposal.dismiss': (ctx, i) => dismissProposal(ctx, i?.proposalId),
 

@@ -149,13 +149,21 @@ export function rollupProfits(profits: JobProfit[]): JobProfit {
   };
 }
 
+/** Clocked labor at the tech's rate, per-line half-up rounding — the ONE
+ * wage-arithmetic rule (docs/19 #7): jobProfit costs labor with it and the
+ * payout commands compute a tech's earned pay with it, so the business's
+ * labor cost and the tech's earnings can never disagree. */
+export function earnedPayCents(labor: LaborLine[]): number {
+  return labor.reduce((sum, l) => {
+    if (l.minutes < 0 || l.hourlyRateCents < 0) throw new Error('earnedPay: negative labor line');
+    return sum + Math.round((l.minutes * l.hourlyRateCents) / 60);
+  }, 0);
+}
+
 export function jobProfit(priceCents: number, labor: LaborLine[], expenseCents = 0): JobProfit {
   if (!Number.isInteger(priceCents) || priceCents < 0) throw new Error('jobProfit: priceCents must be non-negative integer cents');
   if (!Number.isInteger(expenseCents) || expenseCents < 0) throw new Error('jobProfit: expenseCents must be non-negative integer cents');
-  const laborCostCents = labor.reduce((sum, l) => {
-    if (l.minutes < 0 || l.hourlyRateCents < 0) throw new Error('jobProfit: negative labor line');
-    return sum + Math.round((l.minutes * l.hourlyRateCents) / 60);
-  }, 0);
+  const laborCostCents = earnedPayCents(labor);
   const profitCents = priceCents - laborCostCents - expenseCents;
   return {
     priceCents,

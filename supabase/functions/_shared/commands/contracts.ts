@@ -35,6 +35,7 @@ import type { MessageRow, ThreadKey } from './messages.ts';
 import type { AddTimeOffInput, TimeOffRow } from './timeoff.ts';
 import type { CrewUtilizationRow, ReportRangeInput, TechPerformanceRow } from './reports.ts';
 import type { ImportCustomersInput, ImportCustomersResult } from './import.ts';
+import type { PayoutAvailability, PayoutRow } from './payouts.ts';
 import type { SearchHit, SearchResult } from './search.ts';
 import type { CreatePlanInput, ServicePlanRow } from './plans.ts';
 import type { NotifyPrefs } from './notify.ts';
@@ -160,6 +161,11 @@ export interface CommandContracts {
   'schedule.planWeek': { input: PlanWeekInput; result: PlanWeekResult };
   'schedule.applyPlan': { input: ApplyPlanInput; result: ApplyPlanResult };
 
+  'payout.availability': { input: { technicianId?: string }; result: PayoutAvailability };
+  'payout.request': { input: { amountCents: number; technicianId?: string }; result: PayoutRow };
+  'payout.approve': { input: { payoutId: string }; result: PayoutRow };
+  'payout.list': { input: { technicianId?: string }; result: PayoutRow[] };
+
   'proposal.approve': { input: { proposalId: string }; result: ProposalRow };
   'proposal.dismiss': { input: { proposalId: string }; result: ProposalRow };
 
@@ -197,6 +203,7 @@ export const COMMAND_NAMES = [
   'crew.create', 'crew.update', 'crew.deactivate', 'settings.update', 'settings.trust', 'site.get', 'site.update', 'job.updateDetails',
   'job.clockIn', 'job.clockOut', 'job.assignCrew', 'job.assignTechnician', 'job.advance', 'job.reschedule',
   'schedule.planWeek', 'schedule.applyPlan',
+  'payout.availability', 'payout.request', 'payout.approve', 'payout.list',
   'proposal.approve', 'proposal.dismiss',
   'invoice.createFromJob', 'invoice.create', 'invoice.send', 'invoice.refund', 'invoice.void', 'payment.record',
   'photo.requestUpload', 'photo.attach', 'photo.setVisibility', 'photo.remove',

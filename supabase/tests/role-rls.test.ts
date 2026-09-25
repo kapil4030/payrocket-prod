@@ -79,10 +79,25 @@ async function as(role: string, actorId: string, fn: () => Promise<void>) {
 
 test('a technician cannot read the money book at all', async () => {
   await as('technician', TECH1, async () => {
-    for (const t of ['payment', 'payout', 'ledger_event', 'ledger_posting', 'financing_advance']) {
+    for (const t of ['payment', 'ledger_event', 'ledger_posting', 'financing_advance']) {
       const r = await db.query(`select * from ${t}`);
       assert.equal(r.rows.length, 0, `${t} must be empty for a technician`);
     }
+  });
+});
+
+test('payout (0021): a technician reads their OWN rows only — earned-wage cash-out needs that', async () => {
+  await db.exec(`
+    insert into payout (id, tenant_id, technician_id, amount_cents, destination, speed, status) values
+      ('po-1', '${T}', '${TECH1}', 5000, 'bank', 'standard', 'requested'),
+      ('po-2', '${T}', '${TECH2}', 7000, 'bank', 'standard', 'requested');
+  `);
+  await as('technician', TECH1, async () => {
+    const r = await db.query<{ id: string }>(`select id from payout`);
+    assert.deepEqual(r.rows.map((x) => x.id), ['po-1'], 'own payout visible, teammate\'s not');
+  });
+  await as('owner', OWNER, async () => {
+    assert.equal((await db.query(`select id from payout`)).rows.length, 2, 'owner sees all');
   });
 });
 

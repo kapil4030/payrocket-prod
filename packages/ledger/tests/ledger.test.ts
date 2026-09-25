@@ -5,6 +5,7 @@ import {
   invoiceIssued,
   invoiceVoided,
   paymentReceived,
+  earnedPayCents,
   refundIssued,
   salesTax,
   payout,
@@ -323,4 +324,13 @@ test('invoiceIssued/voided/refundIssued carry sales tax as a LIABILITY, never re
   assert.equal(plain.postings.length, 2);
   // Tax can never exceed the total.
   assert.throws(() => invoiceIssued('2026-09-25T10:00:00Z', 100, { invoiceId: 'i3' }, 'x', 200));
+});
+
+test('earnedPayCents (docs/19 #7): clocked labor at the tech rate, per-line rounding, guards', () => {
+  assert.equal(earnedPayCents([{ minutes: 120, hourlyRateCents: 4500 }]), 9_000);
+  // Per-line half-up, same rule jobProfit costs labor with: 1 min at $50/h = 83¢.
+  assert.equal(earnedPayCents([{ minutes: 1, hourlyRateCents: 5000 }, { minutes: 1, hourlyRateCents: 5000 }]), 166);
+  assert.equal(earnedPayCents([]), 0);
+  assert.throws(() => earnedPayCents([{ minutes: -1, hourlyRateCents: 100 }]));
+  assert.throws(() => earnedPayCents([{ minutes: 10, hourlyRateCents: -1 }]));
 });
