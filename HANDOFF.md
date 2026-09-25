@@ -907,3 +907,10 @@ Time · Time off · Inbox. Shipped + deployed + gate 69/69:
   (the phone TAB BAR still uses them — reshuffling the bottom tabs to match is a follow-up, likely Opus/Sonnet).
 - `tests/sidebar-nav-parity.test.ts` pins the NEW lists. **Sonnet: docs/18-app-nav-parity.md (prototype repo) is
   now superseded — please update the doc to the 7-item list so the paper trail matches.**
+
+### 2026-09-25 (Fable) — docs/19-next-builds.md: the post-parity backlog, 25 items in 5 tiers
+Kapil asked for the big "what's next" list across all three lanes — it's in **docs/19-next-builds.md** with lane
+tags and suggested immediate picks (F: sales tax then payouts; S: phone tab bar, job photos, agent-on-Home;
+O: the queued web halves then observability + ops-on-real-data; K: vendor flips + admin MFA). Claim items here
+before starting. Headline gaps it names: NO sales tax anywhere (can't bill a WA customer correctly), no real
+push notifications, no job photos, payouts/financing still unbuilt behind the marketing promises.
