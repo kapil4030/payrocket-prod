@@ -241,6 +241,20 @@ export async function toDomainEvent(db: Q, tenantId: string, row: OutboxRow): Pr
       return { type: 'message.received', at, threadId: customerId, customerId, text: rows[0].body };
     }
 
+    case 'digest.evening': {
+      // Emit-time payload has everything (detectEveningDigest computed it
+      // all at emit time, unlike most cases here) — no enrichment query needed.
+      const date = str(p.date);
+      if (!date) return null;
+      return {
+        type: 'digest.evening', at, date,
+        jobsCompleted: num(p.jobsCompleted) ?? 0,
+        collected: (num(p.collectedCents) ?? 0) / 100,
+        quotesOut: num(p.quotesOut) ?? 0,
+        needsAttention: num(p.needsAttention) ?? 0,
+      };
+    }
+
     default:
       return null; // no policy speaks this event yet; publish without proposals
   }

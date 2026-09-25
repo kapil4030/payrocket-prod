@@ -27,7 +27,8 @@ export type DomainEvent =
   | { type: 'estimate.changes_requested'; at: string; estimateId: string; title: string; customerName: string; note: string }
   | { type: 'job.change_proposed'; at: string; jobId: string; title: string; customerName: string; description: string; qty: number; unitCents: number }
   | { type: 'job.change_decided'; at: string; jobId: string; title: string; customerName: string; approved: boolean; amountCents: number }
-  | { type: 'share.created'; at: string; shareKind: 'estimate' | 'invoice' | 'job_change'; entityId: string; code: string; title: string; totalCents: number; businessName: string; customerName: string; phone: string | null };
+  | { type: 'share.created'; at: string; shareKind: 'estimate' | 'invoice' | 'job_change'; entityId: string; code: string; title: string; totalCents: number; businessName: string; customerName: string; phone: string | null }
+  | { type: 'digest.evening'; at: string; date: string; jobsCompleted: number; collected: number; quotesOut: number; needsAttention: number };
 
 export type TrustLevel = 'auto' | 'draft' | 'human';
 

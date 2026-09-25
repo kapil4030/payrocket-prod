@@ -1017,3 +1017,22 @@ existing command with it pre-filled.
   same as the existing "Draft the lines" from-words flow, just from a saved template instead of NL parsing.
 Typecheck clean (monorepo-wide); supabase suite 259/259 (up from 255), apps/mobile 29/29 unchanged. Same
 not-deployed caveat as the #3 entry above.
+
+### 2026-09-25 (Sonnet) — docs/19 #13 SHIPPED (patch, not yet applied): evening digest
+"The single feature that makes the agent felt daily" — until now the agent was silent on any day nothing needed a
+decision. No new mobile UI needed: this rides entirely on the Agent tab / Home agent card (#3 above and #15 already
+show `notify_owner` proposals) — a digest is just another one of those.
+- New detector `detectEveningDigest` (`_shared/detectors.ts`), wired into the existing daily `detectors` sweep
+  (bundled for now — a note in `detectors/index.ts` flags where to split it into its own pg_cron time if the shop
+  wants the digest at a different hour than the overdue/expiry checks; this schema has no per-tenant timezone yet,
+  so one global cron time is the honest v1). One event per tenant per day (deterministic id), reading activity_log
+  + the ledger + estimate + proposal — same tables `computeBusinessPulse` (Money tab) already reads, zero new schema.
+- New `digest.evening` DomainEvent (`@field-os/agent`) + `eveningDigest` policy — always `'auto'`, purely
+  informational (same `notify_owner` kind + `executeAction` case already used everywhere else: persisting the
+  proposal IS the delivery, no new send path). Phrasing matches the doc's own example: "Today: 3 jobs done, $2,340
+  collected, 2 quotes out, 1 thing needs you" (a quiet day still gets one, just without the last clause).
+- Tests: `detectors-digest.test.ts` (PGlite, 3 tests, proves the numbers AND the full chain outbox→mapper→policy),
+  plus 1 new pure-policy test in `packages/agent/tests/agent.test.ts` (no PGlite needed there at all).
+Typecheck clean (monorepo-wide); supabase suite 262/262 (up from 259), packages/agent 19/19 (up from 18),
+apps/mobile 29/29 unchanged. Same not-deployed caveat as the entries above — also note the digest's clock-time
+behavior can only be verified once a real pg_cron schedule exists; the SQL/policy logic itself is fully tested.

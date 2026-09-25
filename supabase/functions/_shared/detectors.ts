@@ -119,3 +119,49 @@ export async function generatePlanVisits(db: Q, today: string, leadDays = PLAN_V
     [today, leadDays]);
   return { flipped: 0, emitted: created.length };
 }
+
+/**
+ * One evening summary per tenant per day (docs/19 #13) — jobs completed,
+ * cash collected, quotes still out, and how many things are waiting on a
+ * decision (open proposals). Deterministic id ('digest:<tenant>:<day>') means
+ * running the sweep more than once in a day still emits exactly one; the
+ * NUMBERS themselves reflect whatever has happened as of whenever this runs,
+ * so which clock time counts as "evening" is entirely a pg_cron schedule
+ * decision, not something this function can enforce — this schema has no
+ * per-tenant timezone yet, so a single cron time (evening in the shop's own
+ * timezone) is the honest v1, same simplification the other detectors make.
+ */
+export async function detectEveningDigest(db: Q, today: string): Promise<DetectorResult> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into domain_event_outbox (id, tenant_id, type, payload)
+     select
+       'digest:' || t.id || ':' || $1, t.id, 'digest.evening',
+       jsonb_build_object(
+         'date', $1,
+         'jobsCompleted', coalesce(jc.n, 0),
+         'collectedCents', coalesce(pay.cents, 0),
+         'quotesOut', coalesce(qo.n, 0),
+         'needsAttention', coalesce(na.n, 0)
+       )
+     from tenant t
+     left join lateral (
+       select count(*)::int as n from activity_log a
+       where a.tenant_id = t.id and a.action = 'job_completed' and a.created_at::date = $1::date
+     ) jc on true
+     left join lateral (
+       select coalesce(sum(lp.delta_cents), 0)::bigint as cents
+       from ledger_event le join ledger_posting lp on lp.tenant_id = le.tenant_id and lp.event_id = le.id
+       where le.tenant_id = t.id and le.kind = 'payment_received' and lp.account = 'business:cash' and le.at::date = $1::date
+     ) pay on true
+     left join lateral (
+       select count(*)::int as n from estimate e where e.tenant_id = t.id and e.status = 'sent'
+     ) qo on true
+     left join lateral (
+       select count(*)::int as n from proposal p where p.tenant_id = t.id and p.status = 'pending'
+     ) na on true
+     on conflict (id) do nothing
+     returning id`,
+    [today],
+  );
+  return { flipped: 0, emitted: rows.length };
+}

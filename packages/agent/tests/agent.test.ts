@@ -213,3 +213,22 @@ test('paymentReceipt: every settle texts a receipt; no phone, no send', () => {
   // No phone → nothing to send.
   assert.equal(decide({ ...paid, phone: null }, { now: NOW }).filter((p) => p.action.kind === 'send_receipt').length, 0);
 });
+
+test('eveningDigest: always auto, always informational, phrasing matches the doc example', () => {
+  const busy = decide({ type: 'digest.evening', at: NOW, date: '2026-09-25', jobsCompleted: 3, collected: 234_000, quotesOut: 2, needsAttention: 1 }, ctx());
+  assert.equal(busy.length, 1);
+  assert.equal(busy[0].trust, 'auto');
+  assert.equal(busy[0].action.kind, 'notify_owner');
+  if (busy[0].action.kind === 'notify_owner') {
+    assert.equal(busy[0].action.title, 'Today: 3 jobs done, $234,000.00 collected, 2 quotes out, 1 thing needs you');
+  }
+  // A quiet day still gets a digest (the point is a daily heartbeat), just no "needs you" clause.
+  const quiet = decide({ type: 'digest.evening', at: NOW, date: '2026-09-25', jobsCompleted: 0, collected: 0, quotesOut: 0, needsAttention: 0 }, ctx())[0];
+  if (quiet.action.kind === 'notify_owner') {
+    assert.equal(quiet.action.title, 'Today: 0 jobs done, $0.00 collected, 0 quotes out');
+    assert.match(quiet.action.body, /Nothing needs a decision/);
+  }
+  // The trust dial can only tighten this, same rule as everything else — never loosens the default.
+  const tightened = decide({ type: 'digest.evening', at: NOW, date: '2026-09-25', jobsCompleted: 1, collected: 0, quotesOut: 0, needsAttention: 0 }, ctx({ trustOverrides: { notify_owner: 'draft' } }))[0];
+  assert.equal(tightened.trust, 'draft');
+});

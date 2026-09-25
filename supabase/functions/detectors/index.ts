@@ -7,7 +7,7 @@
 import { sql } from '../_shared/db.ts';
 import { json } from '../_shared/http.ts';
 import { asQ } from '../_shared/q-adapter.ts';
-import { detectExpiredEstimates, detectOverdueInvoices, generatePlanVisits } from '../_shared/detectors.ts';
+import { detectEveningDigest, detectExpiredEstimates, detectOverdueInvoices, generatePlanVisits } from '../_shared/detectors.ts';
 
 // Only the pg_cron tick (or an operator with the secret) may trigger a run:
 // this surface drafts invoices and sends messages, not a public button.
@@ -27,7 +27,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const overdue = await detectOverdueInvoices(q, today);
     const expired = await detectExpiredEstimates(q, today);
     const planVisits = await generatePlanVisits(q, today);
-    return { today, overdue, expired, planVisits };
+    // docs/19 #13: bundled into the same sweep as everything else above for
+    // now — if the shop wants the digest at a distinct time of day from the
+    // overdue/expiry checks, this is the call to split into its own
+    // pg_cron-triggered function later.
+    const digest = await detectEveningDigest(q, today);
+    return { today, overdue, expired, planVisits, digest };
   });
 
   return json(result);

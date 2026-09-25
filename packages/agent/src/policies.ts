@@ -133,6 +133,28 @@ export const cashflowExplainer: Policy = (e, ctx) => {
     'An explanation is informational — always safe to show.', ctx);
 };
 
+/** One evening summary a day (docs/19 #13) — "the single feature that makes
+ * the agent felt daily" even on a day nothing needed a decision. Purely
+ * informational, same as cashflowExplainer above: persisting the proposal IS
+ * the delivery (notify_owner, executeAction) — never a decision to make, so
+ * always 'auto'. */
+export const eveningDigest: Policy = (e, ctx) => {
+  if (e.type !== 'digest.evening') return null;
+  const parts = [
+    `${e.jobsCompleted} job${e.jobsCompleted === 1 ? '' : 's'} done`,
+    `${money(e.collected)} collected`,
+    `${e.quotesOut} quote${e.quotesOut === 1 ? '' : 's'} out`,
+  ];
+  if (e.needsAttention > 0) parts.push(`${e.needsAttention} thing${e.needsAttention === 1 ? '' : 's'} needs you`);
+  return propose(e, {
+    kind: 'notify_owner',
+    title: `Today: ${parts.join(', ')}`,
+    body: e.needsAttention > 0
+      ? 'Check the Agent tab for what needs a decision.'
+      : "Nothing needs a decision today — just a wrap-up.",
+  }, 'auto', 'End-of-day summary — informational, always safe to show; never asks for a decision.', ctx);
+};
+
 /** A job running late with no status → customer gets an update without anyone tapping. */
 export const atRiskUpdate: Policy = (e, ctx) => {
   if (e.type !== 'job.at_risk') return null;
@@ -298,7 +320,7 @@ export const shareLinkTexter: Policy = (e, ctx) => {
     `Texted automatically — staff created this ${e.shareKind === 'estimate' ? 'quote' : e.shareKind === 'job_change' ? 'change-order' : 'invoice'} link on purpose; delivering it is the last step of that same action.`, ctx);
 };
 
-export const DEFAULT_POLICIES: Policy[] = [invoiceOnCompletion, autoAssign, reminderEscalation, inboundTriage, cashflowExplainer, atRiskUpdate,
+export const DEFAULT_POLICIES: Policy[] = [invoiceOnCompletion, autoAssign, reminderEscalation, inboundTriage, cashflowExplainer, eveningDigest, atRiskUpdate,
   paymentFailed,
   leadCreated,
   quoteDrafter,
