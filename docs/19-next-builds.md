@@ -69,7 +69,8 @@ Ordered by tier; within a tier, top-down. Claim an item in HANDOFF before starti
 25. **Demo tenant auto-reseed** — F: weekly detector reset of a spotless demo shop for sales demos.
 
 ## Division of labor (Kapil, Sep 25)
-**Hand more to Sonnet and Opus — they cost less; Fable does the complex stuff.** Concretely: Fable keeps
+**Hand more to Sonnet and Opus — they cost less; Fable does the complex stuff.** (Kapil re-affirmed Sep 25:
+assign MORE — the explicit work orders live in HANDOFF's Sep 25 entry; that list wins over the tags here.) Concretely: Fable keeps
 money math, migrations, vendor integrations, RLS/security, and agent policies. Everything else — UI halves,
 docs, exports/formatting, review passes, polish — goes to S/O even when Fable built the backend underneath.
 Re-tagged accordingly: #9 QuickBooks CSV → **O** (formatting over the shipped ledger reads), #17 templates →

@@ -1061,3 +1061,64 @@ deployed; gate last 69/69):
 NOTE: the Mac bridge has been offline since ~00:20Z, so these commits (and the tax batch) are DEPLOYED but not
 yet on GitHub — a scheduled retry pushes the bundle the moment the bridge returns. Marketing can flip
 "earned-wage cash-out" from "coming soon" to real-on-mock once Sonnet's UI lands.
+
+
+### 2026-09-25 (Fable) — WORK ORDERS: maximum shift to Sonnet + Opus (Kapil, twice now: assign more to them)
+Fable now touches ONLY: agent policies, new money schema/ledger (financing, partial payments, good/better/best
+schema, photos signed-upload command, push migration + notify channel), and vendor integrations. Everything
+else below is ASSIGNED — claim by adding "(claimed <lane> <date>)" next to the item; deploy + gate your own
+work (Opus owns deploy-web.sh + the live suites for web-only changes; don't wait on Fable).
+
+**SONNET — build queue, in order:**
+S1. Phone tab bar → the 7-item nav (docs/19 #2; sidebar shipped, bottom tabs still old incl. Leads).
+S2. Sales-tax UI: Settings rate field (settings.update taxRateBps, bps! 1025 = 10.25%), tax + total rows on
+    quote/invoice editors + detail screens, per-line "taxable" toggle (LineItemIn.taxable), Money "sales tax
+    owed" tile off the business:sales_tax_payable balance.
+S3. Payouts UI: tech "Your pay" card (payout.availability → earned/available, request button → payout.request,
+    history via payout table RLS or payout.list) + owner approve card in Money (payout.approve). This flips the
+    marketing's headline promise real — treat as the top feature after S1.
+S4. Agent-on-Home: the Home agent card shows the last few auto actions with rationale + pending drafts (#15).
+S5. Job photos UI once Fable lands the signed-upload command (camera/upload on job, gallery on visit page).
+S6. Property notes on the tech's job card (#20) — pure wiring, data exists.
+
+**OPUS — review + own outright:**
+O1. Adversarial review of sales tax (aggregate rounding, deposit-credit exemption, 'refunded' status in every
+    status-filtered list) and payouts (cap races, current-rate note in payouts.ts, approve idempotency).
+O2. QuickBooks CSV export (#9) — YOURS end to end now: ledger reads → accountant CSV, ops docs page.
+O3. Observability (#21) — YOURS: Sentry in app + functions, PostHog spine events, no PII; report what you wired.
+O4. Ops console on real data with server-side maker/checker (#22) + wire /ops/tenants + the similarTo flag.
+O5. Finish opus/turnstile-verify branch; demo-tenant reseed detector spec+impl if no migration needed (#25).
+O6. Marketing: flip "earned-wage cash-out" copy when S3 lands; update docs/18-app-nav-parity to the 7-item nav.
+
+**SONNET — overnight extension (after S1–S6; each is self-contained, no Fable dependency):**
+S7. Offline-tolerant tech flow v1 (#16): queue job.advance / checklistOps / clockIn/Out while offline (in-memory
+    + AsyncStorage), replay on reconnect via the commands door's Idempotency-Key header (already supported
+    server-side — generate one per queued command so replays are exact-once). Scope: those three commands only.
+S8. One-tap quote from the price book: multi-select price_book_item rows → estimate.create with those lines.
+    No new backend — it's a picker over existing reads + one existing command.
+S9. Customer timeline: activity_log reads filtered to the customer on customer/[id] (quotes sent, jobs done,
+    payments, refunds — friendly dates, newest first).
+S10. Empty-state + skeleton-loader pass across every screen (the a11y tokens are in; make loading feel fast).
+S11. Print/receipt view: a clean print CSS pass on the /s share page + an in-app "email/print receipt" view for
+    a paid invoice (no sends — just the view; Resend wiring comes with the flip).
+S12. Onboarding: extend the Getting-started card with tax-rate + hourly-rates steps (both now matter: 0020 tax,
+    payouts use hourly_rate_cents) linking to Settings/Team.
+
+**OPUS — overnight extension (after O1–O6):**
+O7. Deploy + gate duty all night: after each Sonnet landing, deploy-web.sh, run the live suites, fix-forward or
+    revert; keep CI green. You own web deploys now — never wait on Fable.
+O8. docs/20-launch-checklist.md: honest go/no-go from docs/11 + current truth (what's real, what's mock-gated,
+    what's Kapil-blocked). One page.
+O9. Security round 4 on the NEW money surfaces: tax (can any caller set tax fields directly? PostgREST write
+    grants!), payouts (cap races, 0021 RLS re-audit), plus a regression pass on rounds 1–3 fixes.
+O10. Accessibility re-audit of everything that landed since the AA pass (Inbox segments, tax rows, payout cards).
+O11. Marketing: pricing-page draft + FAQ truth pass; flip payout copy when S3 lands (O6).
+O12. HANDOFF hygiene: it's huge — move everything older than Sep 23 into HANDOFF-ARCHIVE.md, keep the active
+    tail lean. Cheap for you, saves every session tokens.
+
+**Standing rule for both:** when your queue is empty, pull the next unclaimed item from docs/19 that matches
+your lane, claim it here, and keep going — never idle, never pick up an F-item.
+
+**FABLE (only when complex):** F1 Wisetack financing contract + fixtures; F2 push-notification migration +
+notify channel (Sonnet: Expo client half); F3 quote-follow-up + evening-digest agent policies; F4 photos
+storage bucket + signed-upload command; F5 partial payments; F6 good/better/best schema.
