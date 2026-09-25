@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => {
@@ -17,7 +18,7 @@ function files(dir: string): string[] {
   });
 }
 
-const ROOT = new URL('../src', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('../src', import.meta.url));
 
 test('no hook is called after an early return in a component', () => {
   const problems: string[] = [];
