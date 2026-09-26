@@ -12,6 +12,9 @@ import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
 import { inboundAuthPolicy, resolveInboundTenant } from '../_shared/inbound-sms.ts';
 import { handleWebLead } from '../_shared/lead-intake.ts';
+import { afterResponse, captureException, logFailure, obsFromEnv } from '../_shared/observability.ts';
+
+const obs = obsFromEnv((k) => Deno.env.get(k));
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -63,7 +66,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json({ ok: true });
   } catch (e) {
     if (e instanceof CommandError) return json({ error: e.message, code: e.code }, 400);
-    console.error('inbound-email failed:', e);
+    logFailure('inbound-email failed:', e);
+    afterResponse(captureException(obs, e, { fn: 'inbound-email' }));
     return json({ error: 'internal error' }, 500);
   }
 });

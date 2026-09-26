@@ -22,6 +22,9 @@ import { resolveInboundTenant } from '../_shared/inbound-sms.ts';
 import { handleWebLead } from '../_shared/lead-intake.ts';
 import { checkTurnstile } from '../_shared/turnstile.ts';
 import type { WebLeadInput } from '../_shared/lead-intake.ts';
+import { afterResponse, captureException, logFailure, obsFromEnv } from '../_shared/observability.ts';
+
+const obs = obsFromEnv((k) => Deno.env.get(k));
 
 const CORS = {
   'access-control-allow-origin': '*',
@@ -99,7 +102,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const status = e.code === 'not_found' ? 404 : e.code === 'rate_limited' ? 429 : 400;
       return json({ error: e.message, code: e.code }, status);
     }
-    console.error('lead-intake failed:', e);
+    logFailure('lead-intake failed:', e);
+    afterResponse(captureException(obs, e, { fn: 'lead-intake' }));
     return json({ error: 'something went wrong — please call us instead' }, 500);
   }
 });

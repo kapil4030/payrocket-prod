@@ -20,6 +20,11 @@ import type { OutboxRow } from '../_shared/domain-events.ts';
 import { messagingFromEnv } from '../_shared/messaging.ts';
 import type { Messaging } from '../_shared/messaging.ts';
 import type { Tx } from '../_shared/db.ts';
+import { afterResponse, captureException, logFailure, obsFromEnv, track } from '../_shared/observability.ts';
+
+const obs = obsFromEnv((k) => Deno.env.get(k));
+// agent_action analytics collected during a drain, sent after the transaction commits.
+const agentEvents: { tenantId: string; policy: string; trust: string; outcome: string }[] = [];
 
 async function drainOne(tx: Tx, row: OutboxRow, rails: Messaging): Promise<number> {
   const tenantId = row.tenant_id;
@@ -83,6 +88,7 @@ async function drainOne(tx: Tx, row: OutboxRow, rails: Messaging): Promise<numbe
       await tx`select id, status from proposal where outbox_id = ${row.id} and action ->> 'kind' = ${p.action.kind} limit 1`
     )[0] as { id: string; status: string } | undefined;
     if (!stored || stored.status !== 'pending') continue;
+    if (p.trust !== 'auto' || !actor) agentEvents.push({ tenantId, policy: p.action.kind, trust: p.trust, outcome: 'drafted' });
 
     // Execute the auto ones through the SAME executor the approve command
     // uses (commands/proposals.ts). Each execution runs in a savepoint so one
@@ -95,6 +101,7 @@ async function drainOne(tx: Tx, row: OutboxRow, rails: Messaging): Promise<numbe
           };
           const { summary } = await executeAction(cctx, p.action);
           const ent = entityOf(p.action);
+          agentEvents.push({ tenantId, policy: p.action.kind, trust: p.trust, outcome: 'executed' });
           await sp`update proposal set status = 'executed', executed_at = now(), decided_by = ${actor.id} where id = ${stored.id}`;
           await sp`
             insert into activity_log (id, tenant_id, actor_id, actor_role, action, entity_type, entity_id, description, proposal_id)
@@ -104,6 +111,8 @@ async function drainOne(tx: Tx, row: OutboxRow, rails: Messaging): Promise<numbe
         // Loud failure: stamp failed + queue a pending heads-up for a person
         // (commands/proposals.ts). Rail and partner errors never pass silently.
         const msg = err instanceof Error ? err.message : String(err);
+        agentEvents.push({ tenantId, policy: p.action.kind, trust: p.trust, outcome: 'failed' });
+        afterResponse(captureException(obs, err, { fn: 'agent-worker', action: p.action.kind }));
         await recordProposalFailure(asQ(tx), tenantId, { id: stored.id, event: p.event, action: p.action }, msg);
       }
     }
@@ -126,7 +135,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== 'POST' && req.method !== 'GET') return json({ error: 'GET or POST' }, 405);
 
   const rails = messagingFromEnv((k) => Deno.env.get(k));
-  const result = await sql.begin(async (tx) => {
+  agentEvents.length = 0;
+  let result: { drained: number; proposals: number };
+  try {
+  result = await sql.begin(async (tx) => {
     const rows = (await tx`
       select id, tenant_id, type, payload, created_at from domain_event_outbox
       where published_at is null
@@ -138,6 +150,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
     for (const row of rows) proposals += await drainOne(tx, row, rails);
     return { drained: rows.length, proposals };
   });
-
+  } catch (e) {
+    logFailure('agent-worker failed:', e);
+    afterResponse(captureException(obs, e, { fn: 'agent-worker' }));
+    return json({ error: 'internal error' }, 500);
+  }
+  // A failed-then-rolled-back drain sends nothing; these are committed outcomes. The tenant is the
+  // distinct id: the agent acts for the business, not for a person.
+  for (const ev of agentEvents.splice(0)) {
+    afterResponse(track(obs, 'agent_action', ev.tenantId, ev.tenantId, { policy: ev.policy, trust_level: ev.trust, outcome: ev.outcome }));
+  }
   return json(result);
 });

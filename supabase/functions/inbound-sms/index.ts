@@ -14,6 +14,9 @@ import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
 import { CENTRAL_UNKNOWN_REPLY, TWIML_EMPTY, handleInboundSms, inboundAuthPolicy, resolveInboundTenant, verifyTwilioSignatureLenientScheme } from '../_shared/inbound-sms.ts';
 import { classifySmsKeyword } from '../_shared/optout.ts';
+import { afterResponse, captureException, last4, logFailure, obsFromEnv, scrubText } from '../_shared/observability.ts';
+
+const obs = obsFromEnv((k) => Deno.env.get(k));
 
 const twiml = (status = 200) => new Response(TWIML_EMPTY, { status, headers: { 'content-type': 'text/xml' } });
 const twimlMessage = (text: string) => new Response(
@@ -39,7 +42,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (auth.mode === 'verify') {
     const ok = await verifyTwilioSignatureLenientScheme(authToken, req.url, params, req.headers.get('x-twilio-signature') ?? '');
     if (!ok) {
-      console.warn('inbound-sms rejected bad signature (From:', params.From ?? '?', ', url as seen:', req.url, ')');
+      // Last 4 only (docs/20): a caller's number is personal data, and the URL scheme is all that helps debug.
+      console.warn('inbound-sms rejected bad signature (From', last4(params.From), ', scheme', new URL(req.url).protocol, ')');
       return new Response('bad signature', { status: 403 });
     }
   }
@@ -61,10 +65,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return classifySmsKeyword(params.Body ?? '') ? twiml() : twimlMessage(CENTRAL_UNKNOWN_REPLY);
     }
     if (e instanceof CommandError) {
-      console.error('inbound-sms refused:', e.code, e.message);
+      console.error('inbound-sms refused:', e.code, scrubText(e.message));
       return twiml(); // 200 to Twilio either way — retries won't fix config
     }
-    console.error('inbound-sms failed:', e);
+    logFailure('inbound-sms failed:', e);
+    afterResponse(captureException(obs, e, { fn: 'inbound-sms' }));
     return new Response('error', { status: 500 }); // real bug: let Twilio retry
   }
 });

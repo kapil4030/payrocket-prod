@@ -10,6 +10,9 @@ import { startSharePayment } from '../_shared/pay.ts';
 import { loadPortalExtras, portalAction } from '../_shared/portal.ts';
 import { messagingFromEnv } from '../_shared/messaging.ts';
 import { ownJwtSecret } from '../_shared/jwt.ts';
+import { afterResponse, captureException, logFailure, obsFromEnv, track } from '../_shared/observability.ts';
+
+const obs = obsFromEnv((k) => Deno.env.get(k));
 import { storageFromEnv } from '../_shared/storage.ts';
 
 function html(body: string, status = 200): Response {
@@ -131,6 +134,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const { view, message, depositShareCode } = await sql.begin(async (tx) => {
         const q = asQ(tx);
         const out = await decideShare(q, secret, code, decision, note);
+        if (out.approved) {
+          const v = await loadShare(q, secret, code);
+          // A customer isn't our user: the event is attributed to the tenant itself.
+          afterResponse(track(obs, 'quote_approved', v.tenantId, v.tenantId, { total_cents: v.totalCents, via: 'customer_link' }));
+        }
         return {
           view: await loadShare(q, secret, code),
           depositShareCode: out.depositShareCode,
@@ -156,7 +164,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (wantsJson) return asJson({ ok: false, error: e.code, message: e.message }, 422);
       return oops(e.code === 'invalid_link' ? 'This link is not valid or has expired' : e.message, 400);
     }
-    console.error('share failed:', e);
+    logFailure('share failed:', e);
+    afterResponse(captureException(obs, e, { fn: 'share', method: req.method }));
     if (wantsJson) return asJson({ ok: false, error: 'internal', message: 'Something went wrong' }, 500);
     return oops('Something went wrong', 500);
   }

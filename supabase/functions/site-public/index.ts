@@ -6,6 +6,9 @@
 // app's /site/[slug] screen renders; the visitor's "Request service" form
 // posts to lead-intake with { slug }, not here (this function is read-only).
 import { sql } from '../_shared/db.ts';
+import { afterResponse, captureException, logFailure, obsFromEnv } from '../_shared/observability.ts';
+
+const obs = obsFromEnv((k) => Deno.env.get(k));
 
 const CORS = {
   'access-control-allow-origin': '*',
@@ -67,7 +70,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       },
     });
   } catch (e) {
-    console.error('site-public failed:', e);
+    logFailure('site-public failed:', e);
+    afterResponse(captureException(obs, e, { fn: 'site-public' }));
     return json({ ok: false, error: 'something went wrong' }, 500);
   }
 });

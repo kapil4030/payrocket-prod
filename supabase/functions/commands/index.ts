@@ -26,6 +26,9 @@ import { createShareLink } from '../_shared/share.ts';
 import { messagingFromEnv } from '../_shared/messaging.ts';
 import { vendorFromEnv } from '../_shared/vendor.ts';
 import { storageFromEnv } from '../_shared/storage.ts';
+import { afterResponse, captureException, logFailure, obsFromEnv, spineEventFor, track } from '../_shared/observability.ts';
+
+const obs = obsFromEnv((k) => Deno.env.get(k));
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') return preflight();
@@ -65,6 +68,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // an actor first.
     if (name === 'tenant.signup') {
       const result = await sql.begin(async (tx) => signupTenant(asQ(tx), sub, input as never));
+      afterResponse(track(obs, 'signup_completed', result.actorId, result.tenantId, { trades_count: Array.isArray((input as { trades?: unknown[] })?.trades) ? (input as { trades: unknown[] }).trades.length : 0 }));
       return json({ ok: true, result }, 200);
     }
 
@@ -101,11 +105,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // trips the primary key; we then return the committed result verbatim.
     const idemKey = req.headers.get('idempotency-key');
     let tenantForReplay = '';
+    const who: { actorId?: string; role?: string } = {};
     try {
       const result = await sql.begin(async (tx) => {
         const q = asQ(tx);
         const actor = await resolveActor(q, sub);
         tenantForReplay = actor.tenantId;
+        who.actorId = actor.actorId; who.role = actor.actorRole;
         if (idemKey) await claimIdempotencyKey(q, actor.tenantId, idemKey, name);
         const r = await dispatch(name, {
           db: q,
@@ -120,6 +126,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
         if (idemKey) await storeIdempotentResult(q, actor.tenantId, idemKey, r ?? null);
         return r;
       });
+      // Spine analytics (docs/20): ids, enums and cents only; after the response, never blocking it.
+      const spine = who.actorId ? spineEventFor(name, result, who.role ?? '') : null;
+      if (spine && who.actorId) afterResponse(track(obs, spine.event, who.actorId, tenantForReplay, spine.props));
       return json({ ok: true, result }, 200);
     } catch (e) {
       if (idemKey && tenantForReplay && isUniqueViolation(e)) {
@@ -130,7 +139,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
   } catch (e) {
     if (e instanceof CommandError) return json({ error: e.message, code: e.code }, statusFor(e.code));
-    console.error(`commands/${name} failed:`, e);
+    logFailure(`commands/${name} failed:`, e);
+    afterResponse(captureException(obs, e, { fn: 'commands', command: name }));
     return json({ error: 'internal error' }, 500);
   }
 });

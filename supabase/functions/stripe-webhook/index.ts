@@ -12,6 +12,9 @@ import { messagingFromEnv } from '../_shared/messaging.ts';
 import { notifyTeam } from '../_shared/commands/notify.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import { markPaymentFailed, settleStripePayment } from '../_shared/rail-events.ts';
+import { afterResponse, captureException, logFailure, obsFromEnv } from '../_shared/observability.ts';
+
+const obs = obsFromEnv((k) => Deno.env.get(k));
 
 const WEBHOOK_SECRET = Deno.env.get('STRIPE_WEBHOOK_SECRET') ?? '';
 
@@ -58,7 +61,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
             await sql.begin(async (tx) =>
               notifyTeam({ db: asQ(tx), tenantId: settled.tenantId, actorId: '', actorRole: 'owner', now: () => new Date().toISOString(), rails },
                 'payments', `Payment received online: $${(settled.amountCents / 100).toFixed(2)}.`));
-          } catch (e) { console.warn('staff payment ping failed:', e); }
+          } catch (e) { logFailure('staff payment ping failed:', e); }
         }
         break;
       }
@@ -85,7 +88,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // returning 200 here meant a dropped settle was gone forever). Replays
     // are safe: per-event ledger idempotency + unique (rail, rail_ref) +
     // the paid-invoice guard above.
-    console.error('stripe-webhook error', event.type, e);
+    logFailure(`stripe-webhook error ${event.type}`, e);
+    afterResponse(captureException(obs, e, { fn: 'stripe-webhook', event_type: event.type }));
     return json({ error: 'internal — retry' }, 500);
   }
 

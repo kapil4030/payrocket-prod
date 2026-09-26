@@ -1,12 +1,14 @@
 import { Stack, usePathname, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect } from 'react';
+import type { ErrorBoundaryProps } from 'expo-router';
+import React, { useEffect, useRef } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 
 import { SidebarNav } from '@/components/SidebarNav';
 import { useLayout } from '@/lib/layout';
 import { NoticeHost } from '@/lib/notice';
 import { SessionProvider, useSession } from '@/lib/session-context';
+import { installCrashHandlers, reportCrash, setTelemetryUser, trackScreen } from '@/lib/telemetry';
 import { Colors } from '@/lib/theme';
 
 /**
@@ -32,6 +34,17 @@ function AppFrame({ children }: { children: React.ReactNode }) {
   const showSidebar = hasSidebar && !isPublic && session.status === 'signed_in';
   const router = useRouter();
   const canSearch = !isPublic && session.status === 'signed_in';
+
+  // Telemetry (docs/20): who is signed in (internal ids only), screen views by route pattern,
+  // and browser-level crash hooks. All no-ops until the build carries a key.
+  const pathRef = useRef(pathname);
+  pathRef.current = pathname;
+  const actor = session.status === 'signed_in' ? session.actor : null;
+  useEffect(() => {
+    setTelemetryUser(actor ? { actorId: actor.actorId, tenantId: actor.tenantId, role: actor.role } : null);
+  }, [actor]);
+  useEffect(() => { installCrashHandlers(() => pathRef.current); }, []);
+  useEffect(() => { if (actor) trackScreen(pathname); }, [pathname, actor]);
 
   // ⌘K / Ctrl+K opens global search from anywhere in the signed-in app (docs/19 #18).
   useEffect(() => {
@@ -93,6 +106,34 @@ export default function RootLayout() {
       </AppFrame>
       <NoticeHost />
     </SessionProvider>
+  );
+}
+
+/** Any render crash below the root lands here (expo-router's route ErrorBoundary): report it, then
+ * offer a way back instead of a blank screen — the Sep 23 job-page crash was a blank screen. */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  const pathname = usePathname();
+  useEffect(() => { reportCrash(error, pathname); }, [error, pathname]);
+  return (
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: Colors.paper }}>
+      <Text style={{ fontSize: 20, fontWeight: '800', color: Colors.navy, marginBottom: 8 }}>Something broke on this screen.</Text>
+      <Text style={{ color: Colors.slate, textAlign: 'center', marginBottom: 16 }}>Try again, or head home. If it keeps happening, tell us what you tapped.</Text>
+      <View style={{ flexDirection: 'row', gap: 12 }}>
+        <Pressable onPress={() => void retry()} accessibilityRole="button" style={{ backgroundColor: Colors.accent, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 10 }}>
+          <Text style={{ color: Colors.white, fontWeight: '700' }}>Try again</Text>
+        </Pressable>
+        <HomeLinkDark />
+      </View>
+    </View>
+  );
+}
+
+function HomeLinkDark() {
+  const router = useRouter();
+  return (
+    <Pressable onPress={() => router.replace('/home' as never)} accessibilityRole="button" style={{ borderWidth: 1, borderColor: Colors.line, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 10 }}>
+      <Text style={{ color: Colors.navy, fontWeight: '700' }}>Home</Text>
+    </Pressable>
   );
 }
 

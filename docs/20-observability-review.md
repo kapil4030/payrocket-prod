@@ -1,7 +1,38 @@
 # 20 · Observability review: what Sentry and PostHog may see (docs/19 #21, O half)
 
-*Opus, Sep 25. Written before the wiring lands (Fable owns wiring Sentry and PostHog). This is the contract
-that wiring must meet. After it ships, Opus reviews the first 24 hours of real events against this list.*
+*Opus, Sep 25; **wired Sep 26 (HANDOFF O3)**. The contract below is enforced in code and tests.*
+
+## What is wired (Sep 26)
+
+No vendor SDKs anywhere. Both sides send plain `fetch` calls built from our own code, so nothing leaves
+without passing `scrubText` and a property allowlist. Everything is a no-op until a key is set, never
+throws, and runs after the response (`EdgeRuntime.waitUntil`).
+
+- **Functions** (`_shared/observability.ts`, 7 tests):
+  - Sentry envelopes from every catch-all: commands, share, lead-intake, site-public, stripe-webhook,
+    inbound-sms/voice/email, agent-worker.
+  - `logFailure` replaces raw `console.error` (it keeps the Postgres code and constraint and drops the
+    detail).
+  - Inbound signature logs show the last 4 digits only.
+  - PostHog spine events are emitted from the commands door by `spineEventFor` (command + result): signup,
+    customer, quote sent/approved (in-app **and** through the customer's link), job scheduled/completed,
+    invoice sent/paid/refunded, payout requested, search used (result count, never the query), and one
+    `agent_action` per proposal (policy, trust, outcome).
+- **App** (`apps/mobile/src/lib/telemetry.ts`, 4 tests, including one that the app scrubber matches the
+  server scrubber):
+  - Crash reports from a root `ErrorBoundary`, which also replaces the blank screen with "Something broke
+    on this screen, Try again / Home".
+  - Crash reports from `window` `error` and `unhandledrejection`.
+  - Staff `screen_viewed` events with the route **pattern** only.
+  - Nothing is sent from /s, /p or /site, or when signed out.
+- **Keys needed (Kapil):**
+  - In Supabase secrets: `SENTRY_DSN` (a "payrocket-functions" project), `POSTHOG_KEY`, and optionally
+    `POSTHOG_HOST` (default US cloud).
+  - In the root `.env.local` for app builds: `SENTRY_DSN_APP` (a "payrocket-app" project), `POSTHOG_KEY`.
+  - In both Sentry projects, turn **off** "Store client IP" and turn **on** the default data scrubbers as a
+    second net.
+  - Readable app stack traces need source-map upload (a `SENTRY_AUTH_TOKEN`). That's a follow-up; crash
+    reports without it still carry the scrubbed message and route.
 
 ## The one rule that matters most: URLs here are keys
 

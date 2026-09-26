@@ -15,6 +15,9 @@ import { inboundAuthPolicy, resolveInboundTenant, verifyTwilioSignatureLenientSc
 import { isOptedOut } from '../_shared/optout.ts';
 import { TWIML_CENTRAL, TWIML_MISSED, handleMissedCall } from '../_shared/inbound-voice.ts';
 import { messagingFromEnv, sameNumber } from '../_shared/messaging.ts';
+import { afterResponse, captureException, last4, logFailure, obsFromEnv, scrubText } from '../_shared/observability.ts';
+
+const obs = obsFromEnv((k) => Deno.env.get(k));
 
 const xml = (body: string, status = 200) => new Response(body, { status, headers: { 'content-type': 'text/xml' } });
 const EMPTY = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
@@ -39,7 +42,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (auth.mode === 'verify') {
     const ok = await verifyTwilioSignatureLenientScheme(authToken, req.url, params, req.headers.get('x-twilio-signature') ?? '');
     if (!ok) {
-      console.warn('inbound-voice rejected bad signature (From:', params.From ?? '?', ')');
+      console.warn('inbound-voice rejected bad signature (From', last4(params.From), ')');
       return new Response('bad signature', { status: 403 });
     }
   }
@@ -61,15 +64,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const optedOut = await sql.begin(async (tx) => isOptedOut(asQ(tx), tenantId, params.From ?? ''));
       if (!optedOut) await sql.begin(async (tx) => rails.sendSms(params.From ?? '', out.textBack, { db: asQ(tx), tenantId }));
     } catch (e) {
-      console.error('inbound-voice text-back failed (lead saved):', e);
+      logFailure('inbound-voice text-back failed (lead saved):', e);
     }
     return xml(TWIML_MISSED(businessName));
   } catch (e) {
     if (e instanceof CommandError) {
-      console.error('inbound-voice refused:', e.code, e.message);
+      console.error('inbound-voice refused:', e.code, scrubText(e.message));
       return xml(EMPTY); // 200 to Twilio — retries won't fix config
     }
-    console.error('inbound-voice failed:', e);
+    logFailure('inbound-voice failed:', e);
+    afterResponse(captureException(obs, e, { fn: 'inbound-voice' }));
     return new Response('error', { status: 500 }); // real bug: let Twilio retry
   }
 });

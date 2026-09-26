@@ -15,6 +15,11 @@ export EXPO_PUBLIC_SUPABASE_ANON_KEY="$(env_get SUPABASE_ANON_KEY)"
 export EXPO_PUBLIC_SHARE_BASE_URL="https://app.payrocket.ai/s/"
 # Optional: Cloudflare Turnstile on /site forms (public key; the secret lives in Supabase as TURNSTILE_SECRET_KEY).
 export EXPO_PUBLIC_TURNSTILE_SITE_KEY="$(env_get TURNSTILE_SITE_KEY || true)"
+# Optional telemetry (docs/20): public ingest keys only — both are no-ops when unset.
+export EXPO_PUBLIC_SENTRY_DSN="$(env_get SENTRY_DSN_APP || true)"
+export EXPO_PUBLIC_POSTHOG_KEY="$(env_get POSTHOG_KEY || true)"
+export EXPO_PUBLIC_POSTHOG_HOST="$(env_get POSTHOG_HOST || true)"
+export EXPO_PUBLIC_RELEASE="app@$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 [ -n "$EXPO_PUBLIC_SUPABASE_URL" ] && [ -n "$EXPO_PUBLIC_SUPABASE_ANON_KEY" ] || { echo "missing SUPABASE_URL/ANON_KEY in .env.local"; exit 1; }
 
 rm -rf dist
