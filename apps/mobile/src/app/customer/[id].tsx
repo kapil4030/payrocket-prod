@@ -21,7 +21,7 @@ const INV_TONE: Record<InvoiceRow['status'], 'info' | 'success' | 'warning' | 'd
   draft: 'info', sent: 'warning', paid: 'success', overdue: 'danger', void: 'danger', refunded: 'info',
 };
 
-interface DraftItem { description: string; qty: string; price: string }
+interface DraftItem { description: string; qty: string; price: string; taxable: boolean }
 
 export default function CustomerDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -47,7 +47,7 @@ export default function CustomerDetailScreen() {
   const [title, setTitle] = useState('');
   const [trade, setTrade] = useState('');
   const [deposit, setDeposit] = useState('');
-  const [items, setItems] = useState<DraftItem[]>([{ description: '', qty: '1', price: '' }]);
+  const [items, setItems] = useState<DraftItem[]>([{ description: '', qty: '1', price: '', taxable: true }]);
   // Job templates (docs/19 #17): the one-tap quote. A template's line_items
   // are already in estimate.create's shape — picking one just pre-fills this
   // same form, no separate code path.
@@ -64,7 +64,7 @@ export default function CustomerDetailScreen() {
   // invoice" covers the job-attached case, this covers the rest.
   const [invoicing, setInvoicing] = useState(false);
   const [invTitle, setInvTitle] = useState('');
-  const [invItems, setInvItems] = useState<DraftItem[]>([{ description: '', qty: '1', price: '' }]);
+  const [invItems, setInvItems] = useState<DraftItem[]>([{ description: '', qty: '1', price: '', taxable: true }]);
 
   const c = customers.rows[0];
   if (customers.loading && !c) return <Loading label="Loading customer…" />;
@@ -95,7 +95,7 @@ export default function CustomerDetailScreen() {
       const unitCents = parseCents(it.price);
       const qty = parseInt(it.qty, 10);
       if (!it.description.trim() || unitCents === null || !Number.isInteger(qty) || qty <= 0) return null;
-      out.push({ description: it.description.trim(), qty, unitCents });
+      out.push({ description: it.description.trim(), qty, unitCents, ...(it.taxable ? {} : { taxable: false }) });
     }
     return out.length > 0 ? out : null;
   }
@@ -106,7 +106,7 @@ export default function CustomerDetailScreen() {
     setQuoting(true);
     setTitle(t.name);
     setTrade(t.trade);
-    setItems(t.line_items.map((li) => ({ description: li.description, qty: String(li.qty), price: (li.unit_cents / 100).toFixed(2) })));
+    setItems(t.line_items.map((li) => ({ description: li.description, qty: String(li.qty), price: (li.unit_cents / 100).toFixed(2), taxable: true })));
     setDraftMsg(`Started from "${t.name}" — check the lines, tweak, send.`);
   }
 
@@ -120,7 +120,7 @@ export default function CustomerDetailScreen() {
       setDraftMsg('No price-book match yet — add the service under Price book, or write the lines below.');
       return;
     }
-    setItems(out.lineItems.map((li) => ({ description: li.description, qty: String(li.qty), price: (li.unitCents / 100).toFixed(2) })));
+    setItems(out.lineItems.map((li) => ({ description: li.description, qty: String(li.qty), price: (li.unitCents / 100).toFixed(2), taxable: true })));
     setDraftMsg(`Drafted ${out.lineItems.length} line${out.lineItems.length === 1 ? '' : 's'} from your words — check them, tweak, send.`);
   }
 
@@ -131,7 +131,7 @@ export default function CustomerDetailScreen() {
       const unitCents = parseCents(it.price);
       const qty = parseInt(it.qty, 10);
       if (!it.description.trim() || unitCents === null || !Number.isInteger(qty) || qty <= 0) return null;
-      out.push({ description: it.description.trim(), qty, unitCents });
+      out.push({ description: it.description.trim(), qty, unitCents, ...(it.taxable ? {} : { taxable: false }) });
     }
     return out.length > 0 ? out : null;
   }
@@ -143,7 +143,7 @@ export default function CustomerDetailScreen() {
     if (inv) {
       setInvoicing(false);
       setInvTitle('');
-      setInvItems([{ description: '', qty: '1', price: '' }]);
+      setInvItems([{ description: '', qty: '1', price: '', taxable: true }]);
       notify('Draft invoice created — review it, then send it to the customer.');
       router.push(`/invoice/${inv.id}`);
     }
@@ -161,7 +161,7 @@ export default function CustomerDetailScreen() {
       setTitle('');
       setTrade('');
       setDeposit('');
-      setItems([{ description: '', qty: '1', price: '' }]);
+      setItems([{ description: '', qty: '1', price: '', taxable: true }]);
       notify('Draft quote created — review it, then send it to the customer.');
       router.push(`/estimate/${est.id}`);
     }
@@ -219,13 +219,16 @@ export default function CustomerDetailScreen() {
           <Button label={cmd.busy ? 'Working…' : 'Draft the lines'} variant="ghost" onPress={() => void draftLines()} disabled={cmd.busy || !describe.trim()} />
           {draftMsg ? <Text style={styles.draftMsg}>{draftMsg}</Text> : null}
           {items.map((it, i) => (
-            <View key={i} style={styles.itemRow}>
-              <TextInput style={[styles.input, { flex: 2, minWidth: 0, marginBottom: 0 }]} placeholder="Line item" placeholderTextColor={Colors.gray} value={it.description} onChangeText={(t) => setItems((arr) => arr.map((x, j) => (j === i ? { ...x, description: t } : x)))} accessibilityLabel={`Item ${i + 1} description`} />
-              <TextInput style={[styles.input, styles.small]} placeholder="Qty" placeholderTextColor={Colors.gray} keyboardType="number-pad" value={it.qty} onChangeText={(t) => setItems((arr) => arr.map((x, j) => (j === i ? { ...x, qty: t } : x)))} accessibilityLabel={`Item ${i + 1} quantity`} />
-              <TextInput style={[styles.input, styles.small]} placeholder="$ each" placeholderTextColor={Colors.gray} keyboardType="decimal-pad" value={it.price} onChangeText={(t) => setItems((arr) => arr.map((x, j) => (j === i ? { ...x, price: t } : x)))} accessibilityLabel={`Item ${i + 1} unit price`} />
+            <View key={i}>
+              <View style={styles.itemRow}>
+                <TextInput style={[styles.input, { flex: 2, minWidth: 0, marginBottom: 0 }]} placeholder="Line item" placeholderTextColor={Colors.gray} value={it.description} onChangeText={(t) => setItems((arr) => arr.map((x, j) => (j === i ? { ...x, description: t } : x)))} accessibilityLabel={`Item ${i + 1} description`} />
+                <TextInput style={[styles.input, styles.small]} placeholder="Qty" placeholderTextColor={Colors.gray} keyboardType="number-pad" value={it.qty} onChangeText={(t) => setItems((arr) => arr.map((x, j) => (j === i ? { ...x, qty: t } : x)))} accessibilityLabel={`Item ${i + 1} quantity`} />
+                <TextInput style={[styles.input, styles.small]} placeholder="$ each" placeholderTextColor={Colors.gray} keyboardType="decimal-pad" value={it.price} onChangeText={(t) => setItems((arr) => arr.map((x, j) => (j === i ? { ...x, price: t } : x)))} accessibilityLabel={`Item ${i + 1} unit price`} />
+              </View>
+              <Button label={it.taxable ? 'Taxable' : 'Tax-exempt'} variant="ghost" onPress={() => setItems((arr) => arr.map((x, j) => (j === i ? { ...x, taxable: !x.taxable } : x)))} />
             </View>
           ))}
-          <Button label="+ Add line" variant="ghost" onPress={() => setItems((arr) => [...arr, { description: '', qty: '1', price: '' }])} />
+          <Button label="+ Add line" variant="ghost" onPress={() => setItems((arr) => [...arr, { description: '', qty: '1', price: '', taxable: true }])} />
           <Button label={cmd.busy ? 'Creating…' : 'Create draft quote'} onPress={createQuote} disabled={cmd.busy || !title.trim() || !trade.trim() || !toLineItems()} />
         </Card>
       )}
@@ -344,13 +347,16 @@ export default function CustomerDetailScreen() {
           <Text style={styles.hint}>For a charge that isn't tied to a job (a maintenance plan, materials-only) — a job's own invoice drafts from "Draft the invoice" on the job.</Text>
           <TextInput style={styles.input} placeholder="Title (e.g. Spring maintenance plan)" placeholderTextColor={Colors.gray} value={invTitle} onChangeText={setInvTitle} accessibilityLabel="Invoice title" />
           {invItems.map((it, i) => (
-            <View key={i} style={styles.itemRow}>
-              <TextInput style={[styles.input, { flex: 2, minWidth: 0, marginBottom: 0 }]} placeholder="Line item" placeholderTextColor={Colors.gray} value={it.description} onChangeText={(t) => setInvItems((arr) => arr.map((x, j) => (j === i ? { ...x, description: t } : x)))} accessibilityLabel={`Invoice item ${i + 1} description`} />
-              <TextInput style={[styles.input, styles.small]} placeholder="Qty" placeholderTextColor={Colors.gray} keyboardType="number-pad" value={it.qty} onChangeText={(t) => setInvItems((arr) => arr.map((x, j) => (j === i ? { ...x, qty: t } : x)))} accessibilityLabel={`Invoice item ${i + 1} quantity`} />
-              <TextInput style={[styles.input, styles.small]} placeholder="$ each" placeholderTextColor={Colors.gray} keyboardType="decimal-pad" value={it.price} onChangeText={(t) => setInvItems((arr) => arr.map((x, j) => (j === i ? { ...x, price: t } : x)))} accessibilityLabel={`Invoice item ${i + 1} unit price`} />
+            <View key={i}>
+              <View style={styles.itemRow}>
+                <TextInput style={[styles.input, { flex: 2, minWidth: 0, marginBottom: 0 }]} placeholder="Line item" placeholderTextColor={Colors.gray} value={it.description} onChangeText={(t) => setInvItems((arr) => arr.map((x, j) => (j === i ? { ...x, description: t } : x)))} accessibilityLabel={`Invoice item ${i + 1} description`} />
+                <TextInput style={[styles.input, styles.small]} placeholder="Qty" placeholderTextColor={Colors.gray} keyboardType="number-pad" value={it.qty} onChangeText={(t) => setInvItems((arr) => arr.map((x, j) => (j === i ? { ...x, qty: t } : x)))} accessibilityLabel={`Invoice item ${i + 1} quantity`} />
+                <TextInput style={[styles.input, styles.small]} placeholder="$ each" placeholderTextColor={Colors.gray} keyboardType="decimal-pad" value={it.price} onChangeText={(t) => setInvItems((arr) => arr.map((x, j) => (j === i ? { ...x, price: t } : x)))} accessibilityLabel={`Invoice item ${i + 1} unit price`} />
+              </View>
+              <Button label={it.taxable ? 'Taxable' : 'Tax-exempt'} variant="ghost" onPress={() => setInvItems((arr) => arr.map((x, j) => (j === i ? { ...x, taxable: !x.taxable } : x)))} />
             </View>
           ))}
-          <Button label="+ Add line" variant="ghost" onPress={() => setInvItems((arr) => [...arr, { description: '', qty: '1', price: '' }])} />
+          <Button label="+ Add line" variant="ghost" onPress={() => setInvItems((arr) => [...arr, { description: '', qty: '1', price: '', taxable: true }])} />
           <Button label={cmd.busy ? 'Creating…' : 'Create draft invoice'} onPress={createInvoice} disabled={cmd.busy || !invTitle.trim() || !toInvoiceLineItems()} />
         </Card>
       )}

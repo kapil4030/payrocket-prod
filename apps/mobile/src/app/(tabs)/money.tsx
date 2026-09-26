@@ -90,6 +90,11 @@ export default function MoneyScreen() {
   const router = useRouter();
   const receivables = balances.rows.find((b) => b.account === 'business:receivables');
   const revenue = balances.rows.find((b) => b.account === 'business:revenue');
+  // Sales tax (docs/19 #1): collected on behalf of the state, never the
+  // business's own money — a liability, so it's posted the same way revenue
+  // is (negative on the way in), flipped here to read as "you owe this".
+  const salesTaxPayable = balances.rows.find((b) => b.account === 'business:sales_tax_payable');
+  const salesTaxOwedCents = -Number(salesTaxPayable?.balance_cents ?? 0);
 
   // The business's books are the office's, not the crew's (docs/17 P0-7). The tab is already hidden
   // for techs; this closes the direct link. (Row-level policies are Fable's — HANDOFF.)
@@ -159,8 +164,17 @@ export default function MoneyScreen() {
               <Text style={styles.balanceLabel}>Billed all-time</Text>
               <Text style={styles.balanceAmt}>{fmtCents(-Number(revenue?.balance_cents ?? 0))}</Text>
             </View>
+            {salesTaxOwedCents !== 0 && (
+              <View style={{ flex: 1 }}>
+                <Text style={styles.balanceLabel}>Sales tax owed</Text>
+                <Text style={styles.balanceAmt}>{fmtCents(salesTaxOwedCents)}</Text>
+              </View>
+            )}
           </View>
           <Text style={styles.balanceNote}>Straight from your books — every dollar recorded at the moment it moved, nothing estimated.</Text>
+          {salesTaxOwedCents !== 0 && (
+            <Text style={styles.balanceNote}>Sales tax is collected on the state's behalf, not yours — set aside {fmtCents(salesTaxOwedCents)} for your next filing.</Text>
+          )}
           {session.actor?.role === 'owner' && (
             <View style={{ marginTop: Spacing.sm }}>
               <Text style={styles.balanceNote}>Export for your accountant — QuickBooks journal CSV:</Text>

@@ -18,6 +18,18 @@ import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Spacing } from '@/lib/theme';
 import { Button, Card, ErrorNote, SectionLabel } from '@/lib/ui';
 
+/** bps ↔ the percent string an owner actually types (1025 ↔ "10.25"). */
+function bpsToPercentStr(bps: number): string {
+  return bps === 0 ? '' : (bps / 100).toString();
+}
+function percentStrToBps(s: string): number | null {
+  const trimmed = s.trim();
+  if (trimmed === '') return 0;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || n < 0 || n > 20) return null;
+  return Math.round(n * 100);
+}
+
 const SPLITS = ['hours', 'equal', 'role'] as const;
 
 // Mirror of the server's role defaults (commands/notify.ts) so the toggles
@@ -41,6 +53,7 @@ export default function MoreScreen() {
   const me = session.actor;
   const isStaff = me?.role === 'owner' || me?.role === 'dispatcher';
   const isTech = me?.role === 'technician';
+  const [taxErr, setTaxErr] = React.useState<string | null>(null);
   // My notification switches (0015): stored overrides beat role defaults.
   const myRow = useSelect<{ id: string; notify_prefs: Partial<Record<'leads' | 'payments' | 'failures', boolean>> | null }>(
     'app_user', `id=eq.${me?.actorId ?? 'none'}&select=id,notify_prefs`,
@@ -105,6 +118,31 @@ export default function MoreScreen() {
                 });
               }}
             />
+            <Text style={[styles.subhead, { marginTop: Spacing.md }]}>Sales tax rate</Text>
+            <Text style={styles.meta}>
+              Applied to every new quote and invoice at the moment it's created — a later change here never
+              rewrites a quote a customer already saw. Leave blank if you don't charge sales tax.
+            </Text>
+            <View style={styles.taxRow}>
+              <TextInput
+                style={[styles.linkInput, { flex: 1, marginTop: 0 }]}
+                defaultValue={bpsToPercentStr(me.settings.tax_rate_bps)}
+                onChangeText={() => setTaxErr(null)}
+                placeholder="0.0"
+                placeholderTextColor={Colors.gray}
+                keyboardType="decimal-pad"
+                accessibilityLabel="Sales tax rate percent"
+                onEndEditing={(ev) => {
+                  const bps = percentStrToBps(ev.nativeEvent.text);
+                  if (bps === null) { setTaxErr('Enter a percent between 0 and 20, like 8.5'); return; }
+                  void cmd.run('settings.update', { taxRateBps: bps }).then((r) => {
+                    if (r) { notify(bps === 0 ? 'Sales tax turned off for new quotes and invoices.' : `Sales tax set to ${(bps / 100).toFixed(2)}% for new quotes and invoices.`); void store.reloadActor(); }
+                  });
+                }}
+              />
+              <Text style={styles.meta}>%</Text>
+            </View>
+            {taxErr ? <Text style={[styles.meta, { color: Colors.danger }]}>{taxErr}</Text> : null}
             <Text style={[styles.subhead, { marginTop: Spacing.md }]}>Who can close a job</Text>
             <Button
               label={me.settings.any_member_can_close ? 'Any crew member (tap for lead-only)' : 'Crew lead only (tap to allow any member)'}
@@ -186,6 +224,7 @@ const styles = StyleSheet.create({
   meta: { fontSize: FontSizes.xs, color: Colors.slate, marginTop: 1, marginBottom: Spacing.xs },
   subhead: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.ink },
   splitRow: { flexDirection: 'row', gap: Spacing.xs, marginTop: Spacing.xs },
+  taxRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, marginTop: Spacing.xs },
   notifyRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: Spacing.xs },
   notifyLabel: { fontSize: FontSizes.base, fontWeight: '700', color: Colors.ink },
 });

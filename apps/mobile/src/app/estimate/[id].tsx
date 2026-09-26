@@ -23,7 +23,9 @@ interface EstRow {
   status: 'draft' | 'sent' | 'changes_requested' | 'approved' | 'declined' | 'expired';
   total_cents: string | number;
   deposit_cents: string | number;
-  line_items: { description: string; qty: number; unit_cents: number }[];
+  tax_cents: string | number;
+  tax_rate_bps: number;
+  line_items: { description: string; qty: number; unit_cents: number; taxable?: boolean }[];
 }
 
 export default function EstimateDetailScreen() {
@@ -41,7 +43,7 @@ export default function EstimateDetailScreen() {
   const [shareErr, setShareErr] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
-  const [editItems, setEditItems] = useState<{ description: string; qty: string; price: string }[]>([]);
+  const [editItems, setEditItems] = useState<{ description: string; qty: string; price: string; taxable: boolean }[]>([]);
   const [editDeposit, setEditDeposit] = useState('');
 
   const e = estimates.rows[0];
@@ -64,7 +66,7 @@ export default function EstimateDetailScreen() {
 
   function startEditing() {
     setEditTitle(e.title);
-    setEditItems(e.line_items.map((li) => ({ description: li.description, qty: String(li.qty), price: (li.unit_cents / 100).toFixed(2) })));
+    setEditItems(e.line_items.map((li) => ({ description: li.description, qty: String(li.qty), price: (li.unit_cents / 100).toFixed(2), taxable: li.taxable !== false })));
     setEditDeposit(Number(e.deposit_cents) > 0 ? (Number(e.deposit_cents) / 100).toFixed(2) : '');
     setEditing(true);
   }
@@ -76,7 +78,7 @@ export default function EstimateDetailScreen() {
       const unitCents = parseCents(it.price);
       const qty = parseInt(it.qty, 10);
       if (!it.description.trim() || unitCents === null || !Number.isInteger(qty) || qty <= 0) return null;
-      out.push({ description: it.description.trim(), qty, unitCents });
+      out.push({ description: it.description.trim(), qty, unitCents, ...(it.taxable ? {} : { taxable: false }) });
     }
     return out.length > 0 ? out : null;
   }
@@ -113,10 +115,22 @@ export default function EstimateDetailScreen() {
 
         {e.line_items.map((li, i) => (
           <View key={i} style={styles.itemRow}>
-            <Text style={styles.itemDesc}>{li.description}{li.qty > 1 ? `  ×${li.qty}` : ''}</Text>
+            <Text style={styles.itemDesc}>{li.description}{li.qty > 1 ? `  ×${li.qty}` : ''}{li.taxable === false ? ' (exempt)' : ''}</Text>
             <Text style={styles.itemAmt}>{fmtCents(li.unit_cents)}{li.qty > 1 ? ' ea' : ''}</Text>
           </View>
         ))}
+        {Number(e.tax_cents) > 0 && (
+          <View style={styles.itemRow}>
+            <Text style={styles.itemDesc}>Subtotal</Text>
+            <Text style={styles.itemAmt}>{fmtCents(Number(e.total_cents) - Number(e.tax_cents))}</Text>
+          </View>
+        )}
+        {Number(e.tax_cents) > 0 && (
+          <View style={styles.itemRow}>
+            <Text style={styles.itemDesc}>Sales tax ({(e.tax_rate_bps / 100).toFixed(2)}%)</Text>
+            <Text style={styles.itemAmt}>{fmtCents(e.tax_cents)}</Text>
+          </View>
+        )}
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>Total</Text>
           <Text style={styles.totalAmt}>{fmtCents(e.total_cents)}</Text>
@@ -144,13 +158,20 @@ export default function EstimateDetailScreen() {
               <>
                 <TextInput style={styles.input} value={editTitle} onChangeText={setEditTitle} placeholder="Quote title" placeholderTextColor={Colors.gray} accessibilityLabel="Quote title" />
                 {editItems.map((it, i) => (
-                  <View key={i} style={styles.itemEditRow}>
-                    <TextInput style={[styles.input, { flex: 2, minWidth: 0, marginBottom: 0 }]} value={it.description} onChangeText={(t) => setEditItems((arr) => arr.map((x, j) => (j === i ? { ...x, description: t } : x)))} placeholder="Line item" placeholderTextColor={Colors.gray} accessibilityLabel={`Item ${i + 1} description`} />
-                    <TextInput style={[styles.input, styles.small]} value={it.qty} onChangeText={(t) => setEditItems((arr) => arr.map((x, j) => (j === i ? { ...x, qty: t } : x)))} keyboardType="number-pad" placeholder="Qty" placeholderTextColor={Colors.gray} accessibilityLabel={`Item ${i + 1} quantity`} />
-                    <TextInput style={[styles.input, styles.small]} value={it.price} onChangeText={(t) => setEditItems((arr) => arr.map((x, j) => (j === i ? { ...x, price: t } : x)))} keyboardType="decimal-pad" placeholder="$ each" placeholderTextColor={Colors.gray} accessibilityLabel={`Item ${i + 1} unit price`} />
+                  <View key={i}>
+                    <View style={styles.itemEditRow}>
+                      <TextInput style={[styles.input, { flex: 2, minWidth: 0, marginBottom: 0 }]} value={it.description} onChangeText={(t) => setEditItems((arr) => arr.map((x, j) => (j === i ? { ...x, description: t } : x)))} placeholder="Line item" placeholderTextColor={Colors.gray} accessibilityLabel={`Item ${i + 1} description`} />
+                      <TextInput style={[styles.input, styles.small]} value={it.qty} onChangeText={(t) => setEditItems((arr) => arr.map((x, j) => (j === i ? { ...x, qty: t } : x)))} keyboardType="number-pad" placeholder="Qty" placeholderTextColor={Colors.gray} accessibilityLabel={`Item ${i + 1} quantity`} />
+                      <TextInput style={[styles.input, styles.small]} value={it.price} onChangeText={(t) => setEditItems((arr) => arr.map((x, j) => (j === i ? { ...x, price: t } : x)))} keyboardType="decimal-pad" placeholder="$ each" placeholderTextColor={Colors.gray} accessibilityLabel={`Item ${i + 1} unit price`} />
+                    </View>
+                    <Button
+                      label={it.taxable ? 'Taxable' : 'Tax-exempt (e.g. labor)'}
+                      variant="ghost"
+                      onPress={() => setEditItems((arr) => arr.map((x, j) => (j === i ? { ...x, taxable: !x.taxable } : x)))}
+                    />
                   </View>
                 ))}
-                <Button label="+ Add line" variant="ghost" onPress={() => setEditItems((arr) => [...arr, { description: '', qty: '1', price: '' }])} />
+                <Button label="+ Add line" variant="ghost" onPress={() => setEditItems((arr) => [...arr, { description: '', qty: '1', price: '', taxable: true }])} />
                 <TextInput style={styles.input} value={editDeposit} onChangeText={setEditDeposit} keyboardType="decimal-pad" placeholder="Deposit on approval ($ — optional)" placeholderTextColor={Colors.gray} accessibilityLabel="Deposit amount" />
                 <Button label={cmd.busy ? 'Saving…' : 'Save changes'} onPress={saveEdits} disabled={cmd.busy || !editTitle.trim() || !editedLineItems()} />
                 <Button label="Cancel" variant="ghost" onPress={() => setEditing(false)} />

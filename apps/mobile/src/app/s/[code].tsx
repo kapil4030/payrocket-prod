@@ -26,6 +26,8 @@ interface ShareView {
   dueOn: string | null;
   decidable: boolean;
   depositCents?: number;
+  taxCents?: number;
+  taxRateBps?: number;
 }
 
 interface VisitView {
@@ -240,6 +242,18 @@ export default function CustomerSharePage() {
             <Text style={styles.itemAmt}>{fmtCents(li.unit_cents)}{li.qty > 1 ? ' ea' : ''}</Text>
           </View>
         ))}
+        {view.taxCents ? (
+          <View style={styles.itemRow}>
+            <Text style={styles.itemDesc}>Subtotal</Text>
+            <Text style={styles.itemAmt}>{fmtCents(view.totalCents - view.taxCents)}</Text>
+          </View>
+        ) : null}
+        {view.taxCents ? (
+          <View style={styles.itemRow}>
+            <Text style={styles.itemDesc}>Sales tax ({((view.taxRateBps ?? 0) / 100).toFixed(2)}%)</Text>
+            <Text style={styles.itemAmt}>{fmtCents(view.taxCents)}</Text>
+          </View>
+        ) : null}
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>Total</Text>
           <Text style={styles.totalAmt}>{fmtCents(view.totalCents)}</Text>

@@ -21,7 +21,9 @@ interface InvRow {
   amount_cents: string | number;
   issued_on: string | null;
   due_on: string | null;
-  line_items: { description: string; qty: number; unit_cents: number }[];
+  tax_cents: string | number;
+  tax_rate_bps: number;
+  line_items: { description: string; qty: number; unit_cents: number; taxable?: boolean }[];
 }
 
 export default function InvoiceDetailScreen() {
@@ -96,10 +98,22 @@ export default function InvoiceDetailScreen() {
 
         {inv.line_items.map((li, i) => (
           <View key={i} style={styles.itemRow}>
-            <Text style={styles.itemDesc}>{li.description}{li.qty > 1 ? `  ×${li.qty}` : ''}</Text>
+            <Text style={styles.itemDesc}>{li.description}{li.qty > 1 ? `  ×${li.qty}` : ''}{li.taxable === false ? ' (exempt)' : ''}</Text>
             <Text style={styles.itemAmt}>{fmtCents(li.unit_cents)}{li.qty > 1 ? ' ea' : ''}</Text>
           </View>
         ))}
+        {Number(inv.tax_cents) > 0 && (
+          <View style={styles.itemRow}>
+            <Text style={styles.itemDesc}>Subtotal</Text>
+            <Text style={styles.itemAmt}>{fmtCents(Number(inv.amount_cents) - Number(inv.tax_cents))}</Text>
+          </View>
+        )}
+        {Number(inv.tax_cents) > 0 && (
+          <View style={styles.itemRow}>
+            <Text style={styles.itemDesc}>Sales tax ({(inv.tax_rate_bps / 100).toFixed(2)}%)</Text>
+            <Text style={styles.itemAmt}>{fmtCents(inv.tax_cents)}</Text>
+          </View>
+        )}
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>Amount</Text>
           <Text style={styles.totalAmt}>{fmtCents(inv.amount_cents)}</Text>
