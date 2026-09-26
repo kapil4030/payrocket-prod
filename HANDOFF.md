@@ -1162,3 +1162,43 @@ dba Payrocket APPROVED, Mixed campaign in carrier review) sends for every tenant
   says "we texted X from your number" should say "from Payrocket's number".
 - Rails still `mock` — outbound stays off until the campaign is verified + Stripe keys land. One-pager: "Payrocket
   SMS Strategy" doc (Kapil's artifacts).
+### 2026-09-26 (Fable) — ASSIGNMENT: Kapil's "next few important things" split, plus the full sweep
+Kapil: assign items 3/4/5 of the status list between Sonnet and Opus, and everything else outstanding.
+This supersedes lane membership only where it says so; the 09-25 work-order queues stay live underneath.
+
+**SONNET — in this order:**
+1. **S2 sales-tax UI + S3 payouts UI** (specs above, unchanged). S3 is the marketing headline — ship it the
+   moment S2 is committed, don't batch them.
+2. **S13 (NEW) — push notifications, full vertical** (was Fable's F2; you proved the full-vertical pattern on
+   photos). Claim **migration 0026** for a `push_token` table (tenant_id, user_id, expo token, platform,
+   created_at; RLS: own rows). Backend: a `user.registerPushToken` command + a push channel in
+   `_shared/commands/notify.ts` — notifyTeam already fans out by 0015 prefs; add Expo push (POST
+   https://exp.host/--/api/v2/push/send) as a second delivery next to SMS, honoring the same prefs, never
+   throwing into the caller (best-effort like SMS). Client: expo-notifications permission ask + token
+   registration on sign-in, and the Expo token refresh listener. Tests: PGlite for the command + RLS;
+   notify test asserting push is attempted for a prefs-on user. Rule 1 (check green) and rule 4 (log what
+   was sent) apply.
+3. Then S4–S12 as queued.
+
+**OPUS — in this order:**
+1. **O3 observability NOW** (item 5 — before the first design partner): Sentry in app + functions, PostHog
+   spine events, no PII. Report exactly what you wired and what DSNs/keys you need from Kapil.
+2. **O13 (NEW) — quote-follow-up agent policy** (was Fable's F3; the evening-digest half is already done by
+   Sonnet). In `packages/agent`: a `quote_followup` policy — estimate status 'sent' and N days silent (no
+   customer message, no approval; default N=3) → propose a friendly nudge text, mirroring the invoice
+   reminder ladder. Trust default **draft** (dial tightens only — never auto by default). Detector in the
+   same shape as the digest/reminder detectors; executor = the existing reply/text path. Tests per rule 2:
+   fires at day N, doesn't fire twice, goes quiet on reply/approve/decline/expire.
+3. **O14 (NEW) — adversarial review of Sonnet's S13 push work** (O1-style): token hygiene (no tokens in
+   logs), RLS on push_token, prefs honored, failure never blocks the command that triggered it.
+4. Then O1 (tax/payouts review is still open and matters more now that S2/S3 build on them), O2, O4–O12.
+   O12 (HANDOFF archival) is overdue — this file costs every session tokens; do it on your next idle slot.
+
+**FABLE keeps only:** F1 Wisetack financing, F5 partial payments, F6 good/better/best schema (F2→S13,
+F3→O13, F4 shipped by Sonnet). Fable stays integrator: merges, hosted migrations, relay pushes, gate.
+
+**Migration numbers:** 0026 is hereby claimed by Sonnet (push_token). Next free after that: **0027** —
+claim it here before authoring.
+
+**Standing rule unchanged:** queue empty → pull the next unclaimed docs/19 item matching your lane, claim it
+here, keep going. Never idle; never pick up an F-item.
