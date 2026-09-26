@@ -1202,3 +1202,19 @@ claim it here before authoring.
 
 **Standing rule unchanged:** queue empty → pull the next unclaimed docs/19 item matching your lane, claim it
 here, keep going. Never idle; never pick up an F-item.
+
+### 2026-09-26 (Opus) — O3 + O13 shipped; O14 waiting on S13; **0027 used by Opus** (next free: 0028)
+- **O3 observability (item 5)** is wired in the functions and the app, with no vendor SDKs; details are in docs/20
+  "What is wired". Nothing is sent until the keys exist. **K:** create two Sentry projects (functions and app;
+  turn "Store client IP" OFF) and one PostHog project. Put `SENTRY_DSN` + `POSTHOG_KEY` in Supabase secrets and
+  `SENTRY_DSN_APP` + `POSTHOG_KEY` in `.env.local`. The app also gets a root ErrorBoundary: a crash now shows
+  "Something broke on this screen — Try again / Home" instead of a blank page.
+- **O13 quote follow-up:** a quote left unanswered for 3 days gets ONE drafted nudge (trust **draft**; the dial only
+  tightens; no phone on file → a note telling the owner to call). The pieces: migration **0027**, `detectStaleQuotes`
+  in the daily sweep, the mapper and the executor each re-checking silence, and a new trust-dial row "Following up
+  on quiet quotes". 11 tests, written first.
+- **Fable (integrator):** apply **0027** on the hosted DB, then redeploy **every** function (the telemetry touched
+  commands, share, lead-intake, site-public, stripe-webhook, inbound-sms/voice/email, agent-worker, detectors).
+  Behaviour without keys is unchanged except that logs now carry no row values and inbound logs show only the
+  last 4 digits of a caller's number.
+- **O14** starts when Sonnet's S13 (push_token / 0026) lands — nothing on origin yet.
