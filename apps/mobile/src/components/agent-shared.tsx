@@ -28,6 +28,7 @@ export const DIAL_KINDS: { kind: string; label: string }[] = [
   { kind: 'draft_estimate', label: 'Drafting quotes from new leads' },
   { kind: 'send_share_link', label: 'Texting customers their links' },
   { kind: 'send_reminder', label: 'Payment reminders' },
+  { kind: 'send_quote_followup', label: 'Following up on quiet quotes' },
   { kind: 'send_review_ask', label: 'Review asks after payment' },
   { kind: 'reply_customer', label: 'Replying to customers' },
   { kind: 'notify_owner', label: 'Notifying you' },
@@ -41,6 +42,7 @@ export function describeAction(a: ProposalListRow['action']): string {
     case 'draft_estimate': return `Draft a quote: ${String(a.title ?? 'from a new lead')}`;
     case 'send_share_link': return `Text the ${String(a.shareKind ?? 'document')} link to the customer`;
     case 'send_reminder': return `Send a payment reminder (${String(a.channel ?? 'email')})`;
+    case 'send_quote_followup': return 'Text a follow-up on a quiet quote';
     case 'send_review_ask': return 'Text a review ask to a paying customer';
     case 'reply_customer': return 'Reply to a customer message';
     case 'page_oncall': return 'Page the on-call tech';

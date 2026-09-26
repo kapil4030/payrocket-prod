@@ -28,7 +28,8 @@ export type DomainEvent =
   | { type: 'job.change_proposed'; at: string; jobId: string; title: string; customerName: string; description: string; qty: number; unitCents: number }
   | { type: 'job.change_decided'; at: string; jobId: string; title: string; customerName: string; approved: boolean; amountCents: number }
   | { type: 'share.created'; at: string; shareKind: 'estimate' | 'invoice' | 'job_change'; entityId: string; code: string; title: string; totalCents: number; businessName: string; customerName: string; phone: string | null }
-  | { type: 'digest.evening'; at: string; date: string; jobsCompleted: number; collected: number; quotesOut: number; needsAttention: number };
+  | { type: 'digest.evening'; at: string; date: string; jobsCompleted: number; collected: number; quotesOut: number; needsAttention: number }
+  | { type: 'estimate.stale'; at: string; estimateId: string; customerId: string; title: string; totalCents: number; daysSinceSent: number; customerName: string; phone: string | null; businessName: string };
 
 export type TrustLevel = 'auto' | 'draft' | 'human';
 
@@ -41,6 +42,8 @@ export type AgentAction =
   | { kind: 'draft_invoice'; jobId: string; amount: number }
   | { kind: 'draft_estimate'; leadId: string; title: string; trade: string; lineItems: { description: string; qty: number; unitCents: number }[] }
   | { kind: 'send_reminder'; invoiceId: string; channel: 'sms' | 'email' | 'call'; text: string }
+  /** A nudge on a quote that went quiet; `{link}` is filled with a fresh quote link at send time. */
+  | { kind: 'send_quote_followup'; estimateId: string; phone: string; text: string }
   | { kind: 'send_share_link'; shareKind: 'estimate' | 'invoice' | 'job_change'; id: string; code: string; phone: string; text: string }
   | { kind: 'send_review_ask'; invoiceId: string; phone: string; text: string }
   | { kind: 'send_receipt'; invoiceId: string; phone: string; text: string }

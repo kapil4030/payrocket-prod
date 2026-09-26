@@ -155,6 +155,30 @@ export const eveningDigest: Policy = (e, ctx) => {
   }, 'auto', 'End-of-day summary — informational, always safe to show; never asks for a decision.', ctx);
 };
 
+/** Days a sent quote may sit unanswered before the agent drafts a nudge (O13). */
+export const QUOTE_FOLLOWUP_DAYS = 3;
+
+/** A quote that went quiet → ONE friendly nudge, the quote-side twin of the
+ * invoice reminder ladder. Quotes are the revenue moment and nothing followed
+ * them up. Default DRAFT, not auto: a sales touch in the owner's voice is a
+ * judgment call (too pushy on a $4,900 furnace loses it), so a person taps
+ * send. The detector guarantees once-per-quote and silence on reply,
+ * approve, decline or expiry; the executor re-checks both at send time. */
+export const quoteFollowup: Policy = (e, ctx) => {
+  if (e.type !== 'estimate.stale' || e.daysSinceSent < QUOTE_FOLLOWUP_DAYS) return null;
+  const amount = money(e.totalCents / 100);
+  if (!e.phone) {
+    return propose(e, { kind: 'notify_owner', title: `Quote gone quiet: ${e.title}`, body: `${e.customerName} hasn't answered the ${amount} quote in ${e.daysSinceSent} days and there's no phone on file — worth a call.` }, 'human',
+      `Quote sent ${e.daysSinceSent} days ago with no reply, and no number to text — a person decides how to follow up.`, ctx);
+  }
+  const first = e.customerName.split(' ')[0] || 'there';
+  return propose(e, {
+    kind: 'send_quote_followup', estimateId: e.estimateId, phone: e.phone,
+    text: `Hi ${first} — just checking in on the quote for "${e.title}" (${amount}) from ${e.businessName}. Any questions? You can approve it here: {link}`,
+  }, 'draft',
+    `Quote sent ${e.daysSinceSent} days ago with no reply — a friendly nudge drafted for you to send. Follow-ups touch the sale, so a person decides; tighten this in Trust settings.`, ctx);
+};
+
 /** A job running late with no status → customer gets an update without anyone tapping. */
 export const atRiskUpdate: Policy = (e, ctx) => {
   if (e.type !== 'job.at_risk') return null;
@@ -331,4 +355,5 @@ export const DEFAULT_POLICIES: Policy[] = [invoiceOnCompletion, autoAssign, remi
   reviewAsk,
   estimateApproved,
   shareLinkTexter,
+  quoteFollowup,
 ];

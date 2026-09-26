@@ -165,3 +165,35 @@ export async function detectEveningDigest(db: Q, today: string): Promise<Detecto
   );
   return { flipped: 0, emitted: rows.length };
 }
+
+/** O13: days a sent quote may sit unanswered before the agent drafts a nudge.
+ * Mirrors @field-os/agent's QUOTE_FOLLOWUP_DAYS (the policy re-checks it). */
+export const QUOTE_FOLLOWUP_DAYS = 3;
+
+/**
+ * Sent quotes with no answer for N days → one `estimate.stale` event per quote
+ * per SEND ('qfu:<estimate>:<sent day>'), so a re-sent quote can be nudged
+ * again but a sweep run twice, or every day after, never repeats. "No answer"
+ * = still 'sent' (not approved / declined / expired / changes requested) and
+ * no inbound customer message since it was sent. The mapper re-checks both at
+ * drain time and the executor again at send time.
+ */
+export async function detectStaleQuotes(db: Q, today: string, days = QUOTE_FOLLOWUP_DAYS): Promise<DetectorResult> {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into domain_event_outbox (id, tenant_id, type, payload)
+     select 'qfu:' || e.id || ':' || e.sent_at::date, e.tenant_id, 'estimate.stale',
+            jsonb_build_object('estimateId', e.id, 'customerId', e.customer_id,
+                               'daysSinceSent', ($1::date - e.sent_at::date))
+     from estimate e
+     where e.status = 'sent' and e.sent_at is not null
+       and e.sent_at::date <= ($1::date - make_interval(days => $2))::date
+       and not exists (
+         select 1 from message m
+         where m.tenant_id = e.tenant_id and m.customer_id = e.customer_id
+           and m.direction = 'in' and m.created_at > e.sent_at)
+     on conflict (id) do nothing
+     returning id`,
+    [today, days],
+  );
+  return { flipped: 0, emitted: rows.length };
+}

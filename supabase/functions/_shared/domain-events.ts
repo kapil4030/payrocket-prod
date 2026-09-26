@@ -255,6 +255,29 @@ export async function toDomainEvent(db: Q, tenantId: string, row: OutboxRow): Pr
       };
     }
 
+    case 'estimate.stale': {
+      // O13. Enrich at drain time AND re-check the silence: a quote approved,
+      // declined or replied to between the sweep and the drain maps to nothing.
+      const estimateId = str(p.estimateId);
+      if (!estimateId) return null;
+      const { rows } = await db.query<{ title: string; total_cents: string | number; customer_id: string; name: string; phone: string; business: string; answered: boolean }>(
+        `select e.title, e.total_cents, e.customer_id, c.name, c.phone, t.name as business,
+                exists (select 1 from message m where m.tenant_id = e.tenant_id and m.customer_id = e.customer_id
+                          and m.direction = 'in' and m.created_at > e.sent_at) as answered
+         from estimate e join customer c on c.tenant_id = e.tenant_id and c.id = e.customer_id
+         join tenant t on t.id = e.tenant_id
+         where e.tenant_id = $1 and e.id = $2 and e.status = 'sent'`,
+        [tenantId, estimateId],
+      );
+      if (rows.length === 0 || rows[0].answered) return null;
+      const r = rows[0];
+      return {
+        type: 'estimate.stale', at, estimateId, customerId: r.customer_id, title: r.title,
+        totalCents: Number(r.total_cents), daysSinceSent: num(p.daysSinceSent) ?? 0,
+        customerName: r.name, phone: r.phone?.trim() ? r.phone : null, businessName: r.business,
+      };
+    }
+
     default:
       return null; // no policy speaks this event yet; publish without proposals
   }

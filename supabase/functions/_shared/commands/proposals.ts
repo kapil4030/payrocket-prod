@@ -36,6 +36,8 @@ export function entityOf(action: AgentAction): { type: string; id: string } {
       return { type: 'job', id: action.jobId };
     case 'draft_estimate':
       return { type: 'lead', id: action.leadId };
+    case 'send_quote_followup':
+      return { type: 'estimate', id: action.estimateId };
     case 'send_reminder':
     case 'send_review_ask':
     case 'send_receipt':
@@ -101,6 +103,29 @@ export async function executeAction(ctx: CommandCtx, action: AgentAction): Promi
       await assertSmsAllowed(ctx.db, ctx.tenantId, action.phone);
       await rails.sendSms(action.phone, action.text.replaceAll('{link}', url), { db: ctx.db, tenantId: ctx.tenantId });
       return { summary: `Texted the ${action.shareKind === 'estimate' ? 'quote' : 'invoice'} link to ${action.phone} (${rails.mode})` };
+    }
+    // O13: the quote nudge. Re-check silence at SEND time (a draft can sit in
+    // the Agent tab for days): still 'sent', and no customer message since.
+    case 'send_quote_followup': {
+      const rails = ctx.rails;
+      if (!rails) throw new CommandError('unsupported_action', 'no messaging rails configured');
+      const { rows } = await ctx.db.query<{ status: string; answered: boolean }>(
+        `select e.status::text as status,
+                exists (select 1 from message m where m.tenant_id = e.tenant_id and m.customer_id = e.customer_id
+                          and m.direction = 'in' and m.created_at > e.sent_at) as answered
+         from estimate e where e.tenant_id = $1 and e.id = $2`,
+        [ctx.tenantId, action.estimateId],
+      );
+      if (rows.length === 0) throw new CommandError('not_found', 'no such quote');
+      if (rows[0].status !== 'sent' || rows[0].answered) {
+        throw new CommandError('no_longer_needed', rows[0].status !== 'sent'
+          ? `the quote is already ${rows[0].status} — no follow-up needed`
+          : 'the customer has replied since — answer them in the thread instead');
+      }
+      await assertSmsAllowed(ctx.db, ctx.tenantId, action.phone);
+      const link = await createShareLink(ctx.db, rails.shareSecret, { tenantId: ctx.tenantId, actorRole: ctx.actorRole }, 'estimate', action.estimateId);
+      await rails.sendSms(action.phone, action.text.replaceAll('{link}', rails.shareBaseUrl + link.code), { db: ctx.db, tenantId: ctx.tenantId });
+      return { summary: `Quote follow-up texted to ${action.phone} (${rails.mode})` };
     }
     case 'send_reminder': {
       const rails = ctx.rails;
@@ -184,6 +209,7 @@ function describeFailure(a: AgentAction): string {
   switch (a.kind) {
     case 'send_share_link': return `The assistant tried to text the ${a.shareKind === 'estimate' ? 'quote' : 'invoice'} link to ${a.phone}.`;
     case 'send_reminder': return `The assistant tried to send a payment reminder by ${a.channel} for invoice ${a.invoiceId}.`;
+    case 'send_quote_followup': return `The assistant tried to text a follow-up on quote ${a.estimateId}.`;
     case 'assign_job': return `The assistant tried to assign ${a.technicianName ?? 'a tech'} to a job.`;
     case 'draft_invoice': return 'The assistant tried to draft an invoice for a finished job.';
     default: return `The assistant tried to run "${a.kind}" automatically.`;
