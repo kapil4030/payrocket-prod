@@ -230,7 +230,7 @@ export async function advanceJobStatus(ctx: CommandCtx, jobId: string): Promise<
           const link = await createShareLink(ctx.db, ctx.rails.shareSecret,
             { tenantId: ctx.tenantId, actorRole: ctx.actorRole }, 'visit', jobId);
           await ctx.rails.sendSms(cust[0].phone,
-            `Hi ${cust[0].name.split(' ')[0]} — today's work on "${job.title}" is done. Your visit summary from ${cust[0].tenant_name}: ${ctx.rails.shareBaseUrl}${link.code}`);
+            `Hi ${cust[0].name.split(' ')[0]} — today's work on "${job.title}" is done. Your visit summary from ${cust[0].tenant_name}: ${ctx.rails.shareBaseUrl}${link.code}`, { db: ctx.db, tenantId: ctx.tenantId });
         }
       } catch { /* the summary text is a courtesy, not part of the state change */ }
     }

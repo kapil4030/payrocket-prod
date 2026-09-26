@@ -84,14 +84,14 @@ export async function executeAction(ctx: CommandCtx, action: AgentAction): Promi
       const rails = ctx.rails;
       if (!rails) throw new CommandError('unsupported_action', 'no messaging rails configured');
       await assertSmsAllowed(ctx.db, ctx.tenantId, action.phone);
-      await rails.sendSms(action.phone, action.text);
+      await rails.sendSms(action.phone, action.text, { db: ctx.db, tenantId: ctx.tenantId });
       return { summary: `Review ask texted to ${action.phone} (${rails.mode})` };
     }
     case 'send_receipt': {
       const rails = ctx.rails;
       if (!rails) throw new CommandError('unsupported_action', 'no messaging rails configured');
       await assertSmsAllowed(ctx.db, ctx.tenantId, action.phone);
-      await rails.sendSms(action.phone, action.text);
+      await rails.sendSms(action.phone, action.text, { db: ctx.db, tenantId: ctx.tenantId });
       return { summary: `Receipt texted to ${action.phone} (${rails.mode})` };
     }
     case 'send_share_link': {
@@ -99,7 +99,7 @@ export async function executeAction(ctx: CommandCtx, action: AgentAction): Promi
       if (!rails) throw new CommandError('unsupported_action', 'no messaging rails configured');
       const url = rails.shareBaseUrl + action.code;
       await assertSmsAllowed(ctx.db, ctx.tenantId, action.phone);
-      await rails.sendSms(action.phone, action.text.replaceAll('{link}', url));
+      await rails.sendSms(action.phone, action.text.replaceAll('{link}', url), { db: ctx.db, tenantId: ctx.tenantId });
       return { summary: `Texted the ${action.shareKind === 'estimate' ? 'quote' : 'invoice'} link to ${action.phone} (${rails.mode})` };
     }
     case 'send_reminder': {
@@ -117,7 +117,7 @@ export async function executeAction(ctx: CommandCtx, action: AgentAction): Promi
         { tenantId: ctx.tenantId, actorRole: ctx.actorRole }, 'invoice', action.invoiceId);
       const body = `${action.text} Pay or view your invoice: ${rails.shareBaseUrl}${link.code}`;
       if (action.channel === 'email') await rails.sendEmail(to, 'Payment reminder', body);
-      else { await assertSmsAllowed(ctx.db, ctx.tenantId, to); await rails.sendSms(to, body); }
+      else { await assertSmsAllowed(ctx.db, ctx.tenantId, to); await rails.sendSms(to, body, { db: ctx.db, tenantId: ctx.tenantId }); }
       return { summary: `Reminder sent by ${action.channel} to ${to} (${rails.mode})` };
     }
     // Approving the drafted quote converts the lead and creates the draft
@@ -146,7 +146,7 @@ export async function executeAction(ctx: CommandCtx, action: AgentAction): Promi
          values ($1, $2, $3, 'out', 'sms', '', $4)`,
         [ctx.tenantId, newId(), action.threadId, action.text],
       );
-      await rails.sendSms(rows[0].phone, action.text);
+      await rails.sendSms(rows[0].phone, action.text, { db: ctx.db, tenantId: ctx.tenantId });
       return { summary: `Replied to the customer (${rails.mode}): ${action.text.slice(0, 80)}` };
     }
     default:

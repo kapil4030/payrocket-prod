@@ -8,6 +8,7 @@
 // each appended as name+value)) in the X-Twilio-Signature header.
 
 import type { CommandCtx, Q } from './commands/context.ts';
+import { sameNumber } from './messaging.ts';
 import type { Messaging } from './messaging.ts';
 import { CommandError } from './commands/context.ts';
 import { createLead } from './commands/leads.ts';
@@ -77,15 +78,25 @@ export async function verifyTwilioSignatureLenientScheme(authToken: string, url:
 // ---------------------------------------------------------------- routing
 
 /**
- * Which business does this text/call belong to? The number it arrived ON
- * (business_settings.inbound_number, migration 0005) wins; then the explicit
- * env pin (single-tenant launch case); then, if exactly one tenant exists,
- * it's theirs.
+ * Which business does this text/call belong to? (docs/16 SMS number strategy)
+ * 1. It arrived on a business's DEDICATED number (business_settings.inbound_number,
+ *    the paid upgrade) → that business.
+ * 2. It arrived on Payrocket's CENTRAL number (TWILIO_FROM_NUMBER, shared by
+ *    every tenant) → the business that most recently dealt with the SENDER
+ *    (customer thread, job, quote, invoice, or lead). Nobody known → throws
+ *    `unknown_sender`; the door answers with a courtesy auto-reply.
+ * 3. Otherwise the explicit env pin (single-tenant launch case); then, if
+ *    exactly one tenant exists, it's theirs.
  */
-export async function resolveInboundTenant(db: Q, envTenantId?: string, toNumber?: string): Promise<string> {
+export async function resolveInboundTenant(
+  db: Q,
+  envTenantId?: string,
+  toNumber?: string,
+  opts: { from?: string; centralNumber?: string } = {},
+): Promise<string> {
   if (toNumber) {
     const digits = toNumber.replace(/\D/g, '');
-    if (digits) {
+    if (digits && !sameNumber(toNumber, opts.centralNumber)) {
       const { rows } = await db.query<{ tenant_id: string }>(
         `select tenant_id from business_settings
          where inbound_number <> '' and right(regexp_replace(inbound_number, '\\D', '', 'g'), 10) = right($1, 10) limit 1`,
@@ -93,6 +104,11 @@ export async function resolveInboundTenant(db: Q, envTenantId?: string, toNumber
       );
       if (rows.length > 0) return rows[0].tenant_id;
     }
+  }
+  if (opts.centralNumber && sameNumber(toNumber, opts.centralNumber)) {
+    const tenants = await tenantsForSender(db, opts.from ?? '');
+    if (tenants.length > 0) return tenants[0];
+    throw new CommandError('unknown_sender', 'this number is not a customer of any business on Payrocket');
   }
   if (envTenantId) {
     const { rows } = await db.query<{ id: string }>(`select id from tenant where id = $1`, [envTenantId]);
@@ -103,6 +119,35 @@ export async function resolveInboundTenant(db: Q, envTenantId?: string, toNumber
   if (rows.length === 1) return rows[0].id;
   throw new CommandError('ambiguous_tenant', 'we could not tell which business this was for — please call instead');
 }
+
+/** Every business that knows this phone (as a customer or a lead), most
+ * recent contact first: the latest of the customer's thread messages, jobs,
+ * quotes and invoices, or the lead's creation. */
+export async function tenantsForSender(db: Q, from: string): Promise<string[]> {
+  const digits = from.replace(/\D/g, '').slice(-10);
+  if (digits.length < 7) return [];
+  const { rows } = await db.query<{ tenant_id: string }>(
+    `select tenant_id from (
+       select c.tenant_id, greatest(
+           c.created_at,
+           (select max(m.created_at) from message m where m.tenant_id = c.tenant_id and m.customer_id = c.id),
+           (select max(j.updated_at) from job j where j.tenant_id = c.tenant_id and j.customer_id = c.id),
+           (select max(e.created_at) from estimate e where e.tenant_id = c.tenant_id and e.customer_id = c.id),
+           (select max(i.created_at) from invoice i where i.tenant_id = c.tenant_id and i.customer_id = c.id)
+         ) as ts
+       from customer c where right(regexp_replace(c.phone, '\\D', '', 'g'), 10) = $1
+       union all
+       select l.tenant_id, l.created_at from lead l where right(regexp_replace(l.phone, '\\D', '', 'g'), 10) = $1
+     ) x group by tenant_id order by max(ts) desc`,
+    [digits],
+  );
+  return rows.map((r) => r.tenant_id);
+}
+
+/** Courtesy reply when someone texts the central number and no business
+ * knows them — nobody is expected to text it cold. */
+export const CENTRAL_UNKNOWN_REPLY =
+  "Payrocket: this number sends updates for local service businesses and isn't monitored. Please contact your service provider directly. Reply STOP to opt out.";
 
 // ---------------------------------------------------------------- the lead
 
@@ -138,6 +183,7 @@ export async function handleInboundSms(
   msg: { from: string; body: string },
   now: () => string = () => new Date().toISOString(),
   rails?: Messaging,
+  opts: { viaCentral?: boolean } = {},
 ): Promise<InboundResult> {
   const from = msg.from.trim();
   const body = msg.body.trim();
@@ -148,12 +194,17 @@ export async function handleInboundSms(
   // sms_opt_out (0018) gates every later send. START clears it. HELP is
   // answered by Twilio's own service reply; we just don't make it a lead.
   const kw = classifySmsKeyword(body);
+  // On the CENTRAL number one STOP covers every business texting through it
+  // (Twilio blocks the number-pair anyway) — record it for all of them so no
+  // app screen offers a send that the carrier would refuse.
+  const keywordTenants = async (): Promise<string[]> =>
+    opts.viaCentral ? [...new Set([tenantId, ...(await tenantsForSender(db, from))])] : [tenantId];
   if (kw === 'stop') {
-    await recordOptOut(db, tenantId, from);
+    for (const t of await keywordTenants()) await recordOptOut(db, t, from);
     return { appended: false, keyword: 'stop' };
   }
   if (kw === 'start') {
-    await clearOptOut(db, tenantId, from);
+    for (const t of await keywordTenants()) await clearOptOut(db, t, from);
     return { appended: false, keyword: 'start' };
   }
   if (kw === 'help') {

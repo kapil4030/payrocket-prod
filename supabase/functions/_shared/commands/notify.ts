@@ -48,7 +48,7 @@ export async function notifyTeam(ctx: CommandCtx, key: NotifyKey, message: strin
     if (sent >= MAX_RECIPIENTS) break;
     if (!prefEnabled(u.notify_prefs, u.role, key)) continue;
     try {
-      await ctx.rails.sendSms(u.phone, message);
+      await ctx.rails.sendSms(u.phone, message, { db: ctx.db, tenantId: ctx.tenantId });
       sent++;
     } catch { /* one bad number never blocks the rest */ }
   }

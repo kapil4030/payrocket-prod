@@ -13,8 +13,8 @@ import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
 import { inboundAuthPolicy, resolveInboundTenant, verifyTwilioSignatureLenientScheme } from '../_shared/inbound-sms.ts';
 import { isOptedOut } from '../_shared/optout.ts';
-import { TWIML_MISSED, handleMissedCall } from '../_shared/inbound-voice.ts';
-import { messagingFromEnv } from '../_shared/messaging.ts';
+import { TWIML_CENTRAL, TWIML_MISSED, handleMissedCall } from '../_shared/inbound-voice.ts';
+import { messagingFromEnv, sameNumber } from '../_shared/messaging.ts';
 
 const xml = (body: string, status = 200) => new Response(body, { status, headers: { 'content-type': 'text/xml' } });
 const EMPTY = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
@@ -44,6 +44,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
   }
 
+  // The central number is shared by every business and takes no calls.
+  const central = Deno.env.get('TWILIO_FROM_NUMBER') ?? '';
+  if (sameNumber(params.To, central)) return xml(TWIML_CENTRAL);
+
   try {
     const { out, businessName, tenantId } = await sql.begin(async (tx) => {
       const q = asQ(tx);
@@ -55,7 +59,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // lead. STOP means stop (0018): an opted-out caller gets no text-back.
     try {
       const optedOut = await sql.begin(async (tx) => isOptedOut(asQ(tx), tenantId, params.From ?? ''));
-      if (!optedOut) await rails.sendSms(params.From ?? '', out.textBack);
+      if (!optedOut) await sql.begin(async (tx) => rails.sendSms(params.From ?? '', out.textBack, { db: asQ(tx), tenantId }));
     } catch (e) {
       console.error('inbound-voice text-back failed (lead saved):', e);
     }

@@ -49,17 +49,23 @@ supabase functions deploy --project-ref zzugqzhsihfxowndsxnn
   HELP never becomes a lead. Keep Twilio **Advanced Opt-Out** enabled on the
   Messaging Service so the carrier-mandated confirmation replies come from
   Twilio — our table is the send-side bookkeeping.
-- **Number strategy (decided, docs/17 #6):** one Twilio number PER TENANT,
-  bought at onboarding, stored as `business_settings.inbound_number` (the
-  claim below) and used as that tenant's `from`. `TWILIO_FROM_NUMBER` stays
-  only as the single-tenant/dev fallback; multi-tenant routing of inbound
-  already keys on the To number (0005). Per-tenant numbers keep STOP scoped
-  to one shop (carrier rules treat each number's traffic separately) and
-  avoid one shop's spam burning every shop's deliverability. When messaging
-  goes live with >1 tenant, add: number purchase in onboarding, and
-  `from` resolution per tenant in messaging.ts (small change, flagged there).
-- In the app, the owner claims the number: More → settings.update
-  `inboundNumber` (routes multi-tenant inbound to their shop — 0005).
+- **Number strategy (REVISED Sep 26, 2026 — Kapil: "start lean"; supersedes
+  the per-tenant decision of docs/17 #6):** ONE central Payrocket number
+  (`TWILIO_FROM_NUMBER`, +1 425-699-7300, campaign: Mobikasa LLC dba Payrocket,
+  Mixed) sends for every tenant. `composeTenantSms` (messaging.ts) brands every
+  text "<Business> via Payrocket: … Reply STOP to opt out." Replies to the
+  central number route to the tenant that most recently dealt with the sender
+  (`tenantsForSender`: customer thread/job/quote/invoice or lead); a stranger
+  gets one courtesy auto-reply and never becomes a lead; calls to it hear a
+  "this line takes no calls" message. STOP there is recorded for EVERY tenant
+  that knows the phone. Nobody can claim the central number (`number_taken`).
+- **Dedicated number = the paid upgrade (not built yet):** a tenant's own
+  `business_settings.inbound_number` is its dedicated number — sends go out
+  from it branded "<Business>: …", inbound on it routes by the To number, and
+  missed-call text-back + "text us" leads work only there. Building it = a
+  per-tenant brand + campaign via Twilio's ISV API at signup, number purchase
+  or hosted SMS on the shop's existing line, and an onboarding status screen.
+  One-pager with use cases and costs: the "Payrocket SMS Strategy" doc.
 - Everything that texts starts texting for real, at once: quote/invoice
   links, portal welcome, visit summaries, deposit asks, receipts, reminders,
   review asks, agent replies, staff lead/payment pings. Consider flipping

@@ -1145,3 +1145,20 @@ confirmed a real text landed). Outbound stays mock until `FIELD_OS_RAILS=sandbox
   guard in mind) + owner claims the number in Settings + per-tenant `from` at the second texting tenant.
 - Sonnet: your commits were pushed via my Mac relay an hour ago (credentialed helper at ~/.gh_token) — that is
   the standing path; never ask Kapil to push by hand. Your two stashes on the Mac were left untouched.
+
+### 2026-09-26 (Kapil session) — SMS strategy REVISED: one central number; dedicated number = upgrade
+Kapil's call: start lean. **One central Payrocket number** (+1 425-699-7300 = `TWILIO_FROM_NUMBER`; brand Mobikasa LLC
+dba Payrocket APPROVED, Mixed campaign in carrier review) sends for every tenant. Supersedes "one number per tenant"
+(docs/16 rewritten). Shipped in `supabase/` (tests: `sms-central.test.ts`, 9 incl. a static guard):
+- `sendSms(to, body, { db, tenantId })` — the 3rd arg is now REQUIRED by a guard test. `composeTenantSms` brands
+  "<Business> via Payrocket: … Reply STOP to opt out." (central) or "<Business>: …" (tenant's own number).
+- Inbound on the central number routes to the tenant that most recently dealt with the sender (`tenantsForSender`);
+  a stranger gets one TwiML auto-reply, never a lead; STOP/START there apply to every tenant that knows the phone.
+- Calls to the central number: a "this line takes no calls" TwiML, no lead, no text-back (missed-call text-back is
+  now a dedicated-number feature).
+- `settings.update` refuses `inboundNumber` = central (`number_taken`). Kapil403's claim on it was cleared.
+- **Opus/Sonnet (UI):** Settings' "texting number" field is now the *dedicated-number upgrade* only — relabel it
+  ("Your own business texting number — upgrade") and don't prompt owners to claim the central number. Any copy that
+  says "we texted X from your number" should say "from Payrocket's number".
+- Rails still `mock` — outbound stays off until the campaign is verified + Stripe keys land. One-pager: "Payrocket
+  SMS Strategy" doc (Kapil's artifacts).

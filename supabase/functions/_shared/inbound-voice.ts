@@ -75,3 +75,8 @@ export async function handleMissedCall(
  * the text-back does the real work. */
 export const TWIML_MISSED = (businessName: string): string =>
   `<?xml version="1.0" encoding="UTF-8"?><Response><Say>Thanks for calling ${businessName.replace(/[<>&]/g, '')}. We can't pick up right now, so we just sent you a text. Reply there and we'll get right back to you.</Say></Response>`;
+
+/** A call to Payrocket's CENTRAL number (docs/16): nobody answers it and no
+ * business owns it, so no lead and no text-back — just point the caller home. */
+export const TWIML_CENTRAL =
+  '<?xml version="1.0" encoding="UTF-8"?><Response><Say>You have reached Payrocket, which sends text updates for local service businesses. This line does not take calls. Please call your service provider directly. Goodbye.</Say></Response>';

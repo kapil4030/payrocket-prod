@@ -98,7 +98,7 @@ export async function sendMessage(ctx: CommandCtx, input: ThreadKey & { body?: s
   // refused visibly, and the throw rolls the message row back with it.
   if (phone && ctx.rails) {
     await assertSmsAllowed(ctx.db, ctx.tenantId, phone);
-    await ctx.rails.sendSms(phone, body);
+    await ctx.rails.sendSms(phone, body, { db: ctx.db, tenantId: ctx.tenantId });
   }
   return inserted[0];
 }

@@ -3,6 +3,7 @@
 // the close policy is a business decision, so it lands in the activity log
 // like any other action.
 
+import { sameNumber } from '../messaging.ts';
 import type { CommandCtx } from './context.ts';
 import { CommandError, logActivity, requireRole } from './context.ts';
 
@@ -83,6 +84,9 @@ export async function updateSettings(ctx: CommandCtx, patch: UpdateSettingsInput
   }
   if (patch.inboundNumber !== undefined && patch.inboundNumber.trim() !== '' && patch.inboundNumber.replace(/\D/g, '').length < 10) {
     throw new CommandError('invalid_settings', 'inboundNumber needs at least 10 digits (or blank to release it)');
+  }
+  if (patch.inboundNumber !== undefined && sameNumber(patch.inboundNumber, ctx.rails?.centralNumber)) {
+    throw new CommandError('number_taken', "that's Payrocket's shared texting number — it can't belong to one business");
   }
   if (patch.commissionSplit !== undefined && !['hours', 'equal', 'role'].includes(patch.commissionSplit)) {
     throw new CommandError('invalid_settings', 'commissionSplit must be hours, equal, or role');

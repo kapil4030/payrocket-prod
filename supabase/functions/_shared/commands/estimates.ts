@@ -248,7 +248,7 @@ export async function approveEstimate(ctx: CommandCtx, estimateId: string): Prom
         if (cust[0]?.phone) {
           await assertSmsAllowed(ctx.db, ctx.tenantId, cust[0].phone);
           await ctx.rails.sendSms(cust[0].phone,
-            `Thanks for approving "${est.title}"! One tap to pay your ${money(deposit)} deposit and lock in your spot: ${ctx.rails.shareBaseUrl}${depositShareCode}`);
+            `Thanks for approving "${est.title}"! One tap to pay your ${money(deposit)} deposit and lock in your spot: ${ctx.rails.shareBaseUrl}${depositShareCode}`, { db: ctx.db, tenantId: ctx.tenantId });
           depositTexted = !String(ctx.rails.mode).startsWith('mock');
         }
       } catch { /* the text is a courtesy; the invoice itself is committed */ }

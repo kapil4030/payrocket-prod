@@ -52,7 +52,7 @@ export async function createCustomer(ctx: CommandCtx, input: CreateCustomerInput
       const { rows: t } = await ctx.db.query<{ name: string }>(`select name from tenant where id = $1`, [ctx.tenantId]);
       const url = `${ctx.rails.shareBaseUrl.replace(/\/s\/$/, '/p/')}${link.code}`;
       await assertSmsAllowed(ctx.db, ctx.tenantId, phone);
-      await ctx.rails.sendSms(phone, `Hi ${name.split(' ')[0]} — ${t[0]?.name ?? 'your service pro'} here. Your customer page (quotes, invoices, approvals, one tap to pay): ${url}`);
+      await ctx.rails.sendSms(phone, `Hi ${name.split(' ')[0]}, here's your customer page with ${t[0]?.name ?? 'us'} (quotes, invoices, approvals, one tap to pay): ${url}`, { db: ctx.db, tenantId: ctx.tenantId });
     } catch { /* best-effort: never fail the create over messaging */ }
   }
   return rows[0];
