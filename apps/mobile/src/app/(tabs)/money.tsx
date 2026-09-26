@@ -30,6 +30,7 @@ const GROUPS: { key: InvListRow['status'][]; label: string; tone: 'danger' | 'wa
 ];
 
 interface BalanceRow { account: string; balance_cents: string | number }
+interface PendingPayoutRow { id: string; technician_id: string; amount_cents: string | number; created_at: string }
 
 type ExportPeriod = 'last_month' | 'this_month' | 'this_year' | 'all';
 const EXPORT_PERIODS: { key: ExportPeriod; label: string }[] = [
@@ -90,6 +91,19 @@ export default function MoneyScreen() {
   const router = useRouter();
   const receivables = balances.rows.find((b) => b.account === 'business:receivables');
   const revenue = balances.rows.find((b) => b.account === 'business:revenue');
+  // Earned-wage cash-out (docs/19 #7): the owner/dispatcher's approve queue.
+  // RLS opens payout to office staff tenant-wide (only technicians are
+  // scoped to their own rows), so a plain select works here.
+  const isOwner = session.actor?.role === 'owner';
+  const pendingPayouts = useSelect<PendingPayoutRow>(
+    'payout', 'status=eq.requested&select=id,technician_id,amount_cents,created_at&order=created_at.asc',
+  );
+  const team = useSelect<{ id: string; name: string }>('app_user', 'select=id,name');
+  const techName = (id: string) => team.rows.find((u) => u.id === id)?.name?.split(' ')[0] ?? 'A technician';
+  async function approvePayout(payoutId: string) {
+    const ok = await cmd.run('payout.approve', { payoutId });
+    if (ok) { notify('Approved — settled on the mock rail; the tech sees it as paid.'); pendingPayouts.refresh(); }
+  }
   // Sales tax (docs/19 #1): collected on behalf of the state, never the
   // business's own money — a liability, so it's posted the same way revenue
   // is (negative on the way in), flipped here to read as "you owe this".
@@ -186,6 +200,28 @@ export default function MoneyScreen() {
             </View>
           )}
         </Card>
+      )}
+
+      {pendingPayouts.rows.length > 0 && (
+        <>
+          <SectionLabel>{`Cash-out requests · ${pendingPayouts.rows.length}`}</SectionLabel>
+          <Card style={{ paddingVertical: Spacing.xs }}>
+            {pendingPayouts.rows.map((p, i) => (
+              <View key={p.id} style={[styles.row, i < pendingPayouts.rows.length - 1 && styles.rowBorder]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.title}>{techName(p.technician_id)}'s earned pay</Text>
+                  <Text style={styles.meta}>Requested {fmtDay(p.created_at.slice(0, 10))}</Text>
+                </View>
+                <Text style={styles.amount}>{fmtCents(p.amount_cents)}</Text>
+                {isOwner ? (
+                  <Button label={cmd.busy ? 'Working…' : 'Approve'} onPress={() => void approvePayout(p.id)} disabled={cmd.busy} />
+                ) : (
+                  <Badge label="needs owner" tone="warning" />
+                )}
+              </View>
+            ))}
+          </Card>
+        </>
       )}
 
       {invoices.loading && invoices.rows.length === 0 ? (

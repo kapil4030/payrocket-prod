@@ -1,10 +1,11 @@
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { useSelect } from '@/lib/data';
+import { useCommand, useSelect } from '@/lib/data';
+import { notify } from '@/lib/notice';
 import { useSession, useSessionStore } from '@/lib/session-context';
-import { fmtCents } from '@/lib/money';
+import { fmtCents, parseCents } from '@/lib/money';
 import type { BusinessPulse } from '@field-os/client';
 import { agentStyles, describeAction, TRUST_TONE, type ProposalListRow } from '@/components/agent-shared';
 import { Colors, FontSizes, Spacing } from '@/lib/theme';
@@ -51,6 +52,33 @@ export default function HomeScreen() {
   const anyQuote = useSelect<{ id: string }>('estimate', 'select=id&limit=1');
   const anyInvoice = useSelect<{ id: string }>('invoice', 'select=id&limit=1');
   const [seeding, setSeeding] = useState(false);
+  // Earned-wage cash-out (docs/19 #7) — a tech's own "your pay" card.
+  const cmd = useCommand();
+  const [payoutAvail, setPayoutAvail] = useState<{ earnedCents: number; paidOutCents: number; availableCents: number } | null>(null);
+  const [cashingOut, setCashingOut] = useState(false);
+  const [cashAmount, setCashAmount] = useState('');
+  const payoutHistory = useSelect<{ id: string; amount_cents: string | number; status: string; created_at: string }>(
+    'payout', isTech ? 'select=id,amount_cents,status,created_at&order=created_at.desc&limit=10' : 'select=id&limit=0',
+  );
+  const loadPayoutAvail = React.useCallback(() => {
+    if (!isTech || session.status !== 'signed_in') return;
+    store.client().command('payout.availability', {}).then((p) => setPayoutAvail(p)).catch(() => {});
+  }, [store, session.status, isTech]);
+  useEffect(loadPayoutAvail, [loadPayoutAvail]);
+
+  async function requestCashOut() {
+    const cents = cashAmount.trim() ? parseCents(cashAmount) : payoutAvail?.availableCents ?? null;
+    if (!cents || cents <= 0) return;
+    const ok = await cmd.run('payout.request', { amountCents: cents });
+    if (ok) {
+      setCashingOut(false);
+      setCashAmount('');
+      notify(`Cash-out requested — $${(cents / 100).toFixed(2)} is with your owner for approval.`);
+      loadPayoutAvail();
+      payoutHistory.refresh();
+    }
+  }
+
   const today = new Date().toISOString().slice(0, 10);
   const myJobs = board.rows.filter(
     (j) =>
@@ -110,6 +138,47 @@ export default function HomeScreen() {
           ) : (
             myJobs.map((job) => <JobCard key={job.id} job={job} onPress={() => router.push(`/job/${job.id}`)} />)
           )}
+        </>
+      )}
+
+      {isTech && payoutAvail && (
+        <>
+          <SectionLabel>Your pay</SectionLabel>
+          <Card>
+            {cmd.error ? <Text style={[styles.stat, { color: Colors.danger }]}>{cmd.error}</Text> : null}
+            <View style={styles.keyRow}>
+              <KeyStat label="Earned" value={fmtCents(payoutAvail.earnedCents)} sub="clocked labor on paid jobs" />
+              <KeyStat label="Available to cash out" value={fmtCents(payoutAvail.availableCents)} sub={`${fmtCents(payoutAvail.paidOutCents)} already paid out`} />
+            </View>
+            {payoutAvail.availableCents > 0 && !cashingOut && (
+              <Button label="Cash out" onPress={() => setCashingOut(true)} />
+            )}
+            {cashingOut && (
+              <>
+                <TextInput
+                  style={styles.cashInput}
+                  value={cashAmount}
+                  onChangeText={setCashAmount}
+                  keyboardType="decimal-pad"
+                  placeholder={`Up to $${(payoutAvail.availableCents / 100).toFixed(2)} — blank = all of it`}
+                  placeholderTextColor={Colors.gray}
+                  accessibilityLabel="Cash-out amount"
+                />
+                <Button label={cmd.busy ? 'Sending…' : 'Request cash-out'} onPress={() => void requestCashOut()} disabled={cmd.busy} />
+                <Button label="Never mind" variant="ghost" onPress={() => { setCashingOut(false); setCashAmount(''); cmd.clearError(); }} />
+              </>
+            )}
+            {payoutHistory.rows.length > 0 && (
+              <>
+                <Text style={[styles.agentGroupLabel, { marginTop: Spacing.md }]}>Recent requests</Text>
+                {payoutHistory.rows.map((p) => (
+                  <Text key={p.id} style={styles.meta}>
+                    {fmtCents(p.amount_cents)} · {p.status} · {new Date(p.created_at).toLocaleDateString()}
+                  </Text>
+                ))}
+              </>
+            )}
+          </Card>
         </>
       )}
 
@@ -259,5 +328,9 @@ const styles = StyleSheet.create({
   stat: { fontSize: FontSizes.sm, color: Colors.ink, marginBottom: Spacing.sm },
   statNum: { fontWeight: '900', fontSize: FontSizes.lg, color: Colors.accent },
   step: { fontSize: FontSizes.sm, fontWeight: '700', color: Colors.ink, paddingVertical: 6 },
+  cashInput: {
+    borderWidth: 1, borderColor: Colors.line, borderRadius: 10, backgroundColor: Colors.white,
+    paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm, fontSize: FontSizes.sm, color: Colors.ink, marginBottom: Spacing.sm,
+  },
   stepDone: { color: Colors.gray, textDecorationLine: 'line-through', fontWeight: '600' },
 });
