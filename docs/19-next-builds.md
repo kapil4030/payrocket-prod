@@ -10,6 +10,7 @@ Ordered by tier; within a tier, top-down. Claim an item in HANDOFF before starti
 1. **Sales tax on quotes + invoices** — F schema/commands (per-tenant default rate in business_settings,
    per-line taxable flag, tax as its own ledger posting), S quote/invoice editors + share pages, O review.
    Today the app cannot bill a WA customer correctly. Biggest single gap left.
+   F core ✅ shipped (0023). S half ✅ **shipped** (Sonnet, Sep 26) — see HANDOFF. O review still open.
 2. **Phone tab bar → the 7-item nav** — S. Desktop sidebar is simplified (Home/Agent/Inbox/…); the
    bottom tabs still show the old world incl. Leads. Also update docs/18-app-nav-parity.md (superseded).
 3. **Job photos (before/after)** — F: Supabase Storage bucket + signed-upload command + customer-safe
