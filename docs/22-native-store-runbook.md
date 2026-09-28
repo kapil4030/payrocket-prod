@@ -49,6 +49,15 @@ Everything else below is done or scripted.
 
 ## 3. Build and ship to testers
 
+EAS builds don't read `.env.local`. Set the app's public build values once as EAS environment variables. Without
+them the build ships with `eas.json`'s `SET_FROM_…` placeholder and every screen fails to load.
+
+```
+npx eas env:create --environment production --name EXPO_PUBLIC_SUPABASE_ANON_KEY --value <same value as the web build> --visibility plaintext
+npx eas env:create --environment production --name EXPO_PUBLIC_SENTRY_DSN --value <app DSN>  --visibility plaintext   # optional (docs/20)
+npx eas env:create --environment production --name EXPO_PUBLIC_POSTHOG_KEY --value <key>     --visibility plaintext   # optional
+```
+
 ```
 cd apps/mobile
 npx eas build --profile production --platform all        # cloud builds; the free tier queues

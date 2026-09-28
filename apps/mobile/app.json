@@ -38,6 +38,16 @@
               "scheme": "https",
               "host": "app.payrocket.ai",
               "pathPrefix": "/p"
+            },
+            {
+              "scheme": "https",
+              "host": "app.payrocket.ai",
+              "pathPrefix": "/sign-in"
+            },
+            {
+              "scheme": "https",
+              "host": "app.payrocket.ai",
+              "pathPrefix": "/reset-password"
             }
           ],
           "category": [
