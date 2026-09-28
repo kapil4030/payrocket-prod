@@ -119,6 +119,25 @@ test('a technician reads only their own thread; customer threads stay office-sid
   });
 });
 
+test('push_token (0026): everyone — even the owner — reads only their OWN device rows', async () => {
+  await db.exec(`
+    insert into push_token (id, tenant_id, user_id, expo_token, platform) values
+      ('pt-1', '${T}', '${TECH1}', 'ExponentPushToken[tech1]', 'ios'),
+      ('pt-2', '${T}', '${TECH2}', 'ExponentPushToken[tech2]', 'android'),
+      ('pt-3', '${T}', '${OWNER}', 'ExponentPushToken[owner]', 'ios');
+  `);
+  await as('technician', TECH1, async () => {
+    const r = await db.query<{ id: string }>(`select id from push_token`);
+    assert.deepEqual(r.rows.map((x) => x.id), ['pt-1'], 'own token visible, teammates\' not');
+  });
+  await as('owner', OWNER, async () => {
+    // Unlike payout, there is no office-wide read here — a device token is
+    // useful to nobody but its own device and the server (service role).
+    const r = await db.query<{ id: string }>(`select id from push_token`);
+    assert.deepEqual(r.rows.map((x) => x.id), ['pt-3'], 'owner sees only their own device, not the whole team\'s');
+  });
+});
+
 test('owner and dispatcher read everything in the tenant, unchanged', async () => {
   for (const role of ['owner', 'dispatcher']) {
     await as(role, OWNER, async () => {

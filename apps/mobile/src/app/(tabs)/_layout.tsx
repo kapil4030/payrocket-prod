@@ -4,7 +4,9 @@ import React from 'react';
 import { Pressable } from 'react-native';
 
 import { TAB_HIDDEN_ALWAYS, TAB_STAFF, TAB_TECH, toTabName } from '@/components/tabs-nav-data';
+import { useCommand } from '@/lib/data';
 import { useLayout } from '@/lib/layout';
+import { usePushRegistration } from '@/lib/push';
 import { useSession } from '@/lib/session-context';
 import { Colors } from '@/lib/theme';
 
@@ -47,6 +49,10 @@ export default function TabsLayout() {
   // rendering the bottom bar too would be double chrome — prototype parity.
   const { hasSidebar } = useLayout();
   const router = useRouter();
+  const cmd = useCommand();
+  // Every signed-in role wants push (docs/19 #4) — not staff-only like Agent.
+  // Hooks run unconditionally, before the signed-out redirect below.
+  usePushRegistration(session.status === 'signed_in', cmd);
   if (session.status === 'signed_out') return <Redirect href="/sign-in" />;
 
   // Technicians live in Home (their day) and Jobs; the sales and money

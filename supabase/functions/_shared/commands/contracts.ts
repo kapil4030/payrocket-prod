@@ -29,6 +29,7 @@ import type { MeResult } from './me.ts';
 import type { SignupInput, SignupResult } from './signup.ts';
 import type { CreateUserInput, StaffRow } from './users.ts';
 import type { AcceptResult, InviteResult } from '../invites.ts';
+import type { PushTokenRow, RegisterPushTokenInput } from './pushTokens.ts';
 import type { ShareKind, ShareLink } from '../share.ts';
 import type { ApplyPlanInput, ApplyPlanResult, PlanWeekInput, PlanWeekResult, PlannedMove } from './schedule.ts';
 import type { SeedExamplesResult } from './seed.ts';
@@ -80,6 +81,7 @@ export type {
   NotifyPrefs,
   RequestPhotoUploadInput, RequestPhotoUploadResult, AttachPhotoInput, SetPhotoVisibilityInput, RemovePhotoInput, JobPhotoRow,
   SaveJobTemplateInput, JobTemplateRow,
+  RegisterPushTokenInput, PushTokenRow,
 };
 
 /** A calendar slot as the job commands take it. */
@@ -99,6 +101,8 @@ export interface CommandContracts {
   'tenant.seedExamples': { input: Record<string, never>; result: SeedExamplesResult };
   'user.create': { input: CreateUserInput; result: StaffRow };
   'user.setNotifyPrefs': { input: { userId?: string; prefs: NotifyPrefs }; result: { userId: string; prefs: NotifyPrefs } };
+  'user.registerPushToken': { input: RegisterPushTokenInput; result: PushTokenRow };
+  'user.unregisterPushToken': { input: { expoToken: string }; result: { removed: boolean } };
 
   'customer.create': { input: CreateCustomerInput; result: CustomerRow };
   'customer.update': { input: { customerId: string; patch: UpdateCustomerInput }; result: CustomerRow };
@@ -193,7 +197,7 @@ export type CommandName = keyof CommandContracts;
 /** Every command name, as data — the compiler holds this equal to the map's
  * keys, and commands-platform.test.ts holds it equal to the registry's. */
 export const COMMAND_NAMES = [
-  'me.get', 'user.create', 'user.setNotifyPrefs', 'tenant.seedExamples',
+  'me.get', 'user.create', 'user.setNotifyPrefs', 'user.registerPushToken', 'user.unregisterPushToken', 'tenant.seedExamples',
   'customer.create', 'customer.update', 'customer.portalLink', 'customer.revokeLinks', 'customer.import', 'search.query',
   'plan.create', 'plan.cancel', 'plan.list',
   'message.send', 'message.list', 'message.markRead',

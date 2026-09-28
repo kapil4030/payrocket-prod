@@ -11,6 +11,7 @@
 import { newId } from '@field-os/types';
 
 import type { Messaging } from '../messaging.ts';
+import type { PushSender } from '../push.ts';
 
 /** Minimal parameterized-query surface both PGlite and postgres-js can satisfy. */
 export interface Q {
@@ -28,6 +29,9 @@ export interface CommandCtx {
   /** Messaging rails (_shared/messaging.ts) — only the executor's send actions
    * use them; commands that don't message never touch this. Absent → sends refuse. */
   rails?: Messaging;
+  /** Expo push (_shared/push.ts) — docs/19 #4, same injection pattern as
+   * rails above. Absent → notifyTeam sends SMS only, exactly like today. */
+  push?: PushSender;
   /** Vendor money calls, INJECTED by the transport (commands/index.ts builds
    * them from env) so this layer stays pure and PGlite-testable. Absent →
    * the command refuses honestly rather than pretending. */

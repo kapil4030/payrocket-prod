@@ -11,14 +11,13 @@ Ordered by tier; within a tier, top-down. Claim an item in HANDOFF before starti
    per-line taxable flag, tax as its own ledger posting), S quote/invoice editors + share pages, O review.
    Today the app cannot bill a WA customer correctly. Biggest single gap left.
    F core ✅ shipped (0023). S half ✅ **shipped** (Sonnet, Sep 26) — see HANDOFF. O review still open.
-2. **Phone tab bar → the 7-item nav** — S. Desktop sidebar is simplified (Home/Agent/Inbox/…); the
-   bottom tabs still show the old world incl. Leads. Also update docs/18-app-nav-parity.md (superseded).
-3. **Job photos (before/after)** — F: Supabase Storage bucket + signed-upload command + customer-safe
-   subset on the visit summary; S: camera/upload on the job screen, gallery on visit page.
-   Table stakes in trades; also the tech's proof-of-work.
+2. **Phone tab bar → the 7-item nav** — S. ✅ **shipped** (mirrors sidebar PRIMARY_STAFF/PRIMARY_TECH
+   exactly; `docs/18-app-nav-parity.md` is superseded).
+3. **Job photos (before/after)** — F/S. ✅ **shipped, full vertical** (Storage bucket, signed-upload
+   command, camera/upload on the job screen, customer-safe gallery on the visit summary).
 4. **Push notifications** — F: Expo push tokens table + a push channel in notify.ts (same 0015 prefs);
    S: permission prompt + token registration. Today "notifications" = SMS pings on a mock rail = nothing
-   actually reaches a phone.
+   actually reaches a phone. **In progress (Sonnet, Sep 28) — migration 0026, claimed in HANDOFF.**
 5. **Vendor flips** — K: Stripe test keys, Twilio number, Resend + Supabase Pro (branded auth email is the
    silent killer — Supabase's built-in mailer only delivers to team members). Everything code-side is
    pre-built (docs/16); each flip is keys + one deploy.
@@ -41,21 +40,19 @@ Ordered by tier; within a tier, top-down. Claim an item in HANDOFF before starti
 
 ## Tier 3 — agent moat (make the Agent tab earn its keep)
 
-12. **Quote follow-up policy** — F: estimate sent + N days silent → draft nudge (the invoice reminder
-    ladder exists; quotes — the revenue moment — have nothing).
-13. **Evening digest** — F: detector + notify ("Today: 3 jobs done, $2,340 collected, 2 quotes out,
-    1 thing needs you"); the single feature that makes the agent felt daily.
+12. **Quote follow-up policy** — F. ✅ **shipped as O13** (migration 0027: estimate sent + 3 days silent
+    → ONE drafted nudge, trust dial "Following up on quiet quotes").
+13. **Evening digest** — F. ✅ **shipped** (detector + notify: "Today: N jobs done, $X collected, …").
 14. **Review asks after the paid job** — wire the existing send_review_ask action to an invoice.paid
     trigger + per-tenant review link in settings (F), settings field (S).
-15. **Agent shows its work on Home** — S: the Home agent card lists the last few auto actions with
-    rationale + pending drafts. Trust is built by visibility, not by the tab existing.
+15. **Agent shows its work on Home** — S. ✅ **shipped**.
 
 ## Tier 4 — field usability
 
 16. **Offline-tolerant tech flow** — S (big): queue commands offline, replay on signal; techs work in
     basements. Scope v1 to job status + checklist + clock in/out.
-17. **Job templates from the price book** — F command + S one-tap "Furnace tune-up" quote.
-18. **Global search UI** — S: search bar / cmd-K over the shipped search.query (5 entity types, ready).
+17. **Job templates from the price book** — F/S. ✅ **shipped** (one-tap "Furnace tune-up" quote).
+18. **Global search UI** — S. ✅ **shipped** (Opus — ⌘K/Ctrl+K, sidebar, phone header).
 19. **Good/better/best quotes** — F schema + share page, S editor. Proven conversion lever on big tickets.
 20. **Property notes surfaced on the tech's job card** — S wiring (gate codes, dog's name — data exists).
 

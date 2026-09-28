@@ -1,7 +1,10 @@
 // Staff notifications (0015): the shop's phone buzzes when its life happens.
-// notifyTeam() texts every teammate whose preferences (or role defaults)
+// notifyTeam() reaches every teammate whose preferences (or role defaults)
 // say yes for that category — best-effort, capped, never inside the blast
-// radius of the calling command (a failed text never rolls back a lead).
+// radius of the calling command (a failed send never rolls back a lead).
+// Two channels share the same 0015 prefs (docs/19 #4): SMS on ctx.rails (the
+// only one that existed until now) and Expo push on ctx.push, added below —
+// either, both, or neither may be configured; notifyTeam degrades quietly.
 //
 // Role defaults, deliberately boring: the OWNER hears everything, a
 // dispatcher hears new work, a technician hears nothing until they opt in.
@@ -31,26 +34,53 @@ export function prefEnabled(prefs: NotifyPrefs | null | undefined, role: string,
 
 const MAX_RECIPIENTS = 5;
 
+const PUSH_TITLES: Record<NotifyKey, string> = {
+  leads: 'New lead',
+  payments: 'Payment',
+  failures: 'Needs attention',
+};
+
 /**
- * Text every opted-in teammate. Call OUTSIDE anything that must not fail:
- * each send is try/caught individually and the whole thing is a no-op
- * without rails. Returns how many texts went out (for tests).
+ * Reach every opted-in teammate over whichever channels are configured (SMS
+ * via ctx.rails, push via ctx.push). Call OUTSIDE anything that must not
+ * fail: each send is try/caught individually and the whole thing is a no-op
+ * with neither rail. Returns how many teammates got AT LEAST one channel
+ * (for tests) — a person with both a phone and a device isn't double-counted.
  */
 export async function notifyTeam(ctx: CommandCtx, key: NotifyKey, message: string): Promise<number> {
-  if (!ctx.rails) return 0;
+  if (!ctx.rails && !ctx.push) return 0;
+  // No `phone <> ''` filter here anymore: a push-only teammate (no phone on
+  // file yet) still deserves their push, so filtering happens per-channel
+  // below instead of at the query.
   const { rows } = await ctx.db.query<{ id: string; role: string; phone: string; notify_prefs: NotifyPrefs | null }>(
     `select id, role::text as role, phone, notify_prefs from app_user
-     where tenant_id = $1 and role <> 'customer' and phone <> ''`,
+     where tenant_id = $1 and role <> 'customer'`,
     [ctx.tenantId],
   );
   let sent = 0;
   for (const u of rows) {
     if (sent >= MAX_RECIPIENTS) break;
     if (!prefEnabled(u.notify_prefs, u.role, key)) continue;
-    try {
-      await ctx.rails.sendSms(u.phone, message, { db: ctx.db, tenantId: ctx.tenantId });
-      sent++;
-    } catch { /* one bad number never blocks the rest */ }
+    let delivered = false;
+    if (ctx.rails && u.phone) {
+      try {
+        await ctx.rails.sendSms(u.phone, message, { db: ctx.db, tenantId: ctx.tenantId });
+        delivered = true;
+      } catch { /* one bad number never blocks the rest */ }
+    }
+    if (ctx.push) {
+      try {
+        const { rows: tokens } = await ctx.db.query<{ expo_token: string }>(
+          `select expo_token from push_token where tenant_id = $1 and user_id = $2`,
+          [ctx.tenantId, u.id],
+        );
+        for (const t of tokens) {
+          const { ok } = await ctx.push.sendPush(t.expo_token, PUSH_TITLES[key], message);
+          if (ok) delivered = true;
+        }
+      } catch { /* a push-lookup failure never blocks SMS or the rest */ }
+    }
+    if (delivered) sent++;
   }
   return sent;
 }

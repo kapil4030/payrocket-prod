@@ -35,6 +35,7 @@ import { cancelPlan, createPlan, listPlans } from './plans.ts';
 import { setNotifyPrefs } from './notify.ts';
 import { attachPhoto, listPhotos, removePhoto, requestPhotoUpload, setPhotoVisibility } from './photos.ts';
 import { saveJobTemplate } from './templates.ts';
+import { registerPushToken, unregisterPushToken } from './pushTokens.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Handler = (ctx: CommandCtx, input: any) => Promise<unknown>;
@@ -44,6 +45,8 @@ export const COMMANDS: Record<string, Handler> = {
   'tenant.seedExamples': (ctx) => seedExamples(ctx),
   'user.create': (ctx, i) => createUser(ctx, i),
   'user.setNotifyPrefs': (ctx, i) => setNotifyPrefs(ctx, i ?? {}),
+  'user.registerPushToken': (ctx, i) => registerPushToken(ctx, i ?? {}),
+  'user.unregisterPushToken': (ctx, i) => unregisterPushToken(ctx, i ?? {}),
 
   'customer.create': (ctx, i) => createCustomer(ctx, i),
   'customer.update': (ctx, i) => updateCustomer(ctx, i?.customerId, i?.patch ?? {}),
