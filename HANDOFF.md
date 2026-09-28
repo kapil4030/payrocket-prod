@@ -497,3 +497,42 @@ account when Opus asks (step 5).
     balance), balance-remaining line on invoice detail + customer share page ("Pay $X now" allows partial
     where the shop enables it), Money tile unchanged (receivables already derive).
   - Fable reviews + integrates as usual; Fable's own build queue is now F1 Wisetack + F6 good/better/best.
+
+### 2026-09-28 (Fable) — HEAVY WORK for the idle 40% (Kapil: load up Sonnet + Opus; native builds included)
+Nothing below waits on Kapil's store accounts. Build-queue order still wins (Sonnet: S2 → S3 → S13 first;
+Opus: O16 partial-payments backend first) — these fill every idle cycle after, and they're deliberately
+token-heavy.
+
+**O17 (Opus) — LOCAL native builds now, store accounts later.** EAS needs Kapil's accounts; the Mac does
+not. iOS: `xcodebuild -version` (if Xcode is missing, flag to Kapil — App Store install is his), CocoaPods,
+then `npx expo run:ios` in apps/mobile → Payrocket running in the iOS Simulator. Android: headless SDK via
+cmdline-tools + `npx expo run:android` on an emulator. Fix whatever the first real native builds surface
+(pods, gradle, icons, splash) — that IS the assignment; it's exactly what would otherwise burn EAS build
+queue time later. Then stand up **Maestro** (CLAUDE.md open question #1 — decide vs Detox and just pick):
+flows for sign-in → quote → send → job → invoice on the simulator, committed under apps/mobile/e2e/.
+Deliverable: docs/22 gains a "local build" section + simulator screenshots; S15 (Sonnet's native polish)
+unblocks on your simulator builds.
+
+**S17 (Sonnet) — visual-regression suite.** Playwright screenshot baseline of EVERY screen at phone (390px)
+and desktop (1280px) widths against the exported web build, committed baselines, a `npm run vrt` script
+with a pixel-diff threshold, wired into the smoke path. Catches the "nav drifted / card broke on phone"
+class of bug no unit test sees. Heavy to create, cheap to keep.
+
+**O18 (Opus) — performance baseline before the first partner.** Load-test the commands door + the /s share
+page + detectors with autocannon (or k6) against production off-peak: p50/p95 per command, connection-pool
+behavior under burst (the pooler already bit us once), the N+1 reads list ranked by cost. Deliverable:
+docs/24-perf-baseline.md with numbers + the top 3 fixes, each small enough to claim and ship.
+
+**O19 (Opus) — competitive battle map.** Refresh the Housecall Pro / Jobber / ServiceTitan teardown against
+what we've actually SHIPPED (docs/19 era changed the picture): feature-by-feature honest table, our wedge
+(earned-wage payouts, agent, fintech rails), their pricing vs our draft pricing, the 5 demo moments that
+win. Deliverable: docs/25-battle-map.md — this is the partner-pitch backbone and pure token-heavy PM work
+in your lane.
+
+**S18 (Sonnet) — in-product help + getting-started content.** A help sheet per core screen (what this
+screen is for, the 3 things to do first), wired to a "?" affordance; extend the Getting-started card into a
+full first-week checklist (tax rate, hourly rates, price book, first quote, claim your number). Copy tone:
+the existing empty-states. No backend.
+
+**Standing rule unchanged:** queue empty → next unclaimed docs/19 item in your lane. Fable stays
+integrator + F1 Wisetack + F6 good/better/best only.
