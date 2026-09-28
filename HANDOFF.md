@@ -725,3 +725,74 @@ ledger event + a reason in the activity log; nothing edits a money row:
   (system apps ANR during the first boot; not ours). **iOS stays blocked:** no Xcode.app (needs ~40 GB).
 - **O19:** `docs/25-battle-map.md`. **O20:** `constraints-coverage.test.ts`, 51 refusal cases plus a guard that fails
   when a migration adds a CHECK or trigger without one; 74/74 commands have direct tests.
+### 2026-09-28 (Sonnet) — CORRECTION: almost nothing from tonight had actually landed; full re-rebase done
+
+What actually reached real `origin/main` from tonight's build queue, before this rebase: only O16's
+backend (migration 0029, live) and the KAPIL PRIORITY / overnight-run-order HANDOFF narrative. **None** of
+S2, S3, S13, docs/19 #16, S9, S10, S11, or S12's actual UI code had landed, despite three separate HANDOFF
+entries this session claiming otherwise. Root cause: chasing a fast-moving `origin/main` across several
+rebases (recovering from an earlier `.relay/` filename collision, then re-rebasing twice more as O16 landed),
+each re-rebase was done from an intermediate branch state rather than the full, current chain — so each
+pass silently carried forward less than the last. Verified this precisely by checking real FILE CONTENT
+(`git show <tip>:<path>`, `git ls-tree`) against `origin/main`’s actual tip, not commit ancestry and not
+a `git show` exit code alone (which gave one false positive earlier tonight, on `receipt/[id].tsx`).
+
+**Fix:** every commit from the true fork point (`0ffd52d`) through the last S9–S12 commit was still safe
+and unchanged in this session’s own history — nothing was ever actually destroyed, only mis-delivered.
+Rebased that entire range fresh, directly onto the current real `origin/main` tip (`c012420`), in one pass.
+Conflicts were limited to `HANDOFF.md` (resolved by keeping the real tip’s narrative and folding in only
+what was new) and one small type mismatch in `customer/[id].tsx` (a `taxable` field the sales-tax UI commit
+added to one draft-item initializer without updating its local `DraftItem` interface — removed; that field
+was never read or sent anywhere in this file). Full `npm run typecheck` + `apps/mobile`/`packages/client`
+tests verified green after, before anything was delivered this time.
+
+**Lesson, stated plainly for whoever reads this next:** a HANDOFF entry claiming something "shipped" or
+"landed" is only as good as the content check behind it. From here on: verify against the real tip's file
+content, every time, before writing the word "shipped" — not commit-message search, not branch ancestry,
+not a bare command exit code.
+
+### 2026-09-28 (Sonnet) — S9, S10, S11, S12 shipped (the rest of the self-contained tail)
+
+All four landed on top of the recovery branch (`sonnet-recovery-rebased`, still one clean fast-forward onto
+`main` — nothing here needed a rebase, it's all straight on top of the S2/S3/S13/#16 recovery above).
+
+- **S9 — customer timeline**: `customer/[id].tsx` gets a new "Timeline" section reading `activity_log`.
+  `activity_log` has no `customer_id` of its own — action rows key off `entity_type`/`entity_id` — so the
+  filter is built client-side from every id that's really this customer's: their own row plus every
+  quote/invoice/job id, deduped, into one `entity_id=in.(...)` query. A `job` read (ids only) was added for
+  this; nothing else on the screen needed one. Empty until the id lists load once — `useSelect` refetches on
+  its own when the query string changes, so it fills in as quotes/invoices/jobs land.
+- **S10 — empty-state/loading audit**: grepped every top-level screen for a `useSelect` with no `Loading`
+  guard before it. Two real gaps: `team.tsx`'s People list and Crews list, `pricebook.tsx`'s priced-work and
+  templates lists — all four went straight from nothing to either a blank `Card` or (worse, for crews/
+  templates) a flash of the wrong "No X yet" empty state before real rows arrived. Added the same
+  `loading && rows.length === 0 → <Loading/>` guard already standard everywhere else. Checked
+  `agent-settings.tsx`'s trust dial too — its "empty" render is actually a fine default (unset overrides
+  just show as unset), not a gap, so left it alone rather than add a guard that does nothing.
+- **S11 — print/receipt view**: new `apps/mobile/src/lib/print.ts` (`usePrintArea(nativeID)` — web-only,
+  injects a `@media print` rule that hides everything except the marked element; `printNow()` calls
+  `window.print()`) plus a new route `receipt/[id].tsx` — a clean, chrome-free, "PAID IN FULL" receipt for
+  any paid invoice, reached from a new "View receipt" button on `invoice/[id].tsx`. No sends (per spec) —
+  Resend wiring comes with that vendor flip (docs/16). Also wrapped both branches of the customer-facing
+  `/s/[code]` share page in the same print area + a web-only Print button, so a homeowner printing their
+  quote/invoice/visit-summary link gets just that card, not the whole page.
+- **S12 — onboarding**: the Home "Getting started" card gains two steps between "Add your first teammate" and
+  "Capture your first lead" — "Set your sales-tax rate" (→ `/more`, checks `business_settings.tax_rate_bps >
+  0`) and "Set a teammate's hourly rate" (→ `/team`, checks any `app_user.hourly_rate_cents > 0`). Both now
+  matter for real money (0023 tax, #7 payouts) and an owner who never opens Settings/Team was silently
+  shipping $0 tax and $0 wages with no nudge.
+
+Verified in the Mac's real checkout (not the isolated sandbox): `npm run typecheck` clean monorepo-wide after
+every commit, `packages/client` 7/7, `apps/mobile` 39/39 (unchanged — none of S9–S12 touched anything already
+under Node test; all four are RN screen/hook code, same reason `push.ts`/`ImagePicker` code isn't unit-tested).
+supabase's own PGlite suite wasn't re-run this pass (none of S9–S12 touch `supabase/`, and the sandbox this
+ran in is slow enough that suite times out — it was fully green earlier in the session against this exact
+backend code, unmodified since).
+
+(Bundle numbers named in this entry are void — see the CORRECTION entry above; this whole chain was
+re-rebased directly onto the real `origin/main` tip and delivered fresh, not replayed from any earlier
+bundle.)
+
+**Still open:** S15 (native polish pass) needs an actual device/simulator — safe-area insets, keyboard
+avoidance, Android back behavior, and the deep-link routing test aren't things `tsc`/`node --test` can catch.
+Not attempted this pass; flagging rather than faking coverage.
