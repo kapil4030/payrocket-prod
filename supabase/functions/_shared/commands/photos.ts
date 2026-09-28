@@ -39,13 +39,21 @@ function extFor(contentType: string): string {
   return 'jpg';
 }
 
-function toRow(ctx: CommandCtx, row: { id: string; job_id: string; storage_path: string; caption: string | null; customer_visible: boolean; created_by: string; created_at: string }): JobPhotoRow {
+/** The bucket is private (docs/21 PH1): every read URL is signed and
+ * short-lived, minted fresh per command call. TTL lives in storage.ts. */
+const READ_TTL_SEC = 3600;
+
+function toRow(row: { id: string; job_id: string; storage_path: string; caption: string | null; customer_visible: boolean; created_by: string; created_at: string }, url: string): JobPhotoRow {
   return {
-    id: row.id, jobId: row.job_id, path: row.storage_path,
-    url: ctx.storage?.publicUrl?.(row.storage_path) ?? '',
+    id: row.id, jobId: row.job_id, path: row.storage_path, url,
     caption: row.caption, customerVisible: row.customer_visible,
     createdBy: row.created_by, createdAt: row.created_at,
   };
+}
+
+async function signOne(ctx: CommandCtx, path: string): Promise<string> {
+  const urls = await ctx.storage?.signReadUrls?.([path], READ_TTL_SEC).catch(() => ({}) as Record<string, string>);
+  return urls?.[path] ?? '';
 }
 
 export interface RequestPhotoUploadInput { jobId: string; contentType: string }
@@ -81,7 +89,23 @@ export async function attachPhoto(ctx: CommandCtx, input: AttachPhotoInput): Pro
     [ctx.tenantId, id, input.jobId, input.path, caption, customerVisible, ctx.actorId],
   );
   await logActivity(ctx, 'job_photo_added', 'job', input.jobId, customerVisible ? 'added a photo (visible to customer)' : 'added a photo');
-  return toRow(ctx, { id, job_id: input.jobId, storage_path: input.path, caption, customer_visible: customerVisible, created_by: ctx.actorId, created_at: ctx.now() });
+  return toRow({ id, job_id: input.jobId, storage_path: input.path, caption, customer_visible: customerVisible, created_by: ctx.actorId, created_at: ctx.now() }, await signOne(ctx, input.path));
+}
+
+export interface ListPhotosInput { jobId: string }
+
+/** The job screen's photo grid: rows plus freshly signed read URLs (the
+ * private bucket means the app can no longer compose URLs itself). */
+export async function listPhotos(ctx: CommandCtx, input: ListPhotosInput): Promise<JobPhotoRow[]> {
+  requireRole(ctx, ['owner', 'dispatcher', 'technician']);
+  await requireJob(ctx, input.jobId);
+  const { rows } = await ctx.db.query<{ id: string; job_id: string; storage_path: string; caption: string | null; customer_visible: boolean; created_by: string; created_at: string }>(
+    `select id, job_id, storage_path, caption, customer_visible, created_by, created_at::text as created_at
+     from job_photo where tenant_id = $1 and job_id = $2 order by created_at desc`,
+    [ctx.tenantId, input.jobId],
+  );
+  const urls = rows.length === 0 ? {} : await ctx.storage?.signReadUrls?.(rows.map((r) => r.storage_path), READ_TTL_SEC).catch(() => ({}) as Record<string, string>) ?? {};
+  return rows.map((r) => toRow(r, urls[r.storage_path] ?? ''));
 }
 
 export interface SetPhotoVisibilityInput { photoId: string; customerVisible: boolean }
@@ -96,7 +120,7 @@ export async function setPhotoVisibility(ctx: CommandCtx, input: SetPhotoVisibil
     [ctx.tenantId, input.photoId, input.customerVisible],
   );
   if (rows.length === 0) throw new CommandError('not_found', 'photo not found');
-  return toRow(ctx, { ...rows[0], customer_visible: input.customerVisible });
+  return toRow({ ...rows[0], customer_visible: input.customerVisible }, await signOne(ctx, rows[0].storage_path));
 }
 
 export interface RemovePhotoInput { photoId: string }

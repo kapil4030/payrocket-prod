@@ -43,7 +43,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return asJson({ ok: true, portal });
       }
       if (claims?.st === 'visit') {
-        const visit = await sql.begin(async (tx) => loadVisit(asQ(tx), secret, code, Date.now(), storageFromEnv((k) => Deno.env.get(k))?.publicUrl));
+        const visit = await sql.begin(async (tx) => loadVisit(asQ(tx), secret, code, Date.now(), storageFromEnv((k) => Deno.env.get(k))?.signReadUrls));
         return asJson({ ok: true, visit });
       }
       const view = await sql.begin(async (tx) => loadShare(asQ(tx), secret, code));

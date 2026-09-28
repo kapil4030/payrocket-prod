@@ -42,9 +42,9 @@ export interface CommandCtx {
   storage?: {
     /** A one-time signed PUT URL for a brand-new object at `path`. */
     signUpload?: (path: string) => Promise<{ uploadUrl: string }>;
-    /** Deterministic public URL for a path already uploaded — no API call
-     * (the bucket is public-read; see storage.ts). */
-    publicUrl?: (path: string) => string;
+    /** Short-lived signed READ URLs for already-uploaded paths (docs/21 PH1:
+     * the bucket is private). Paths that fail to sign are simply absent. */
+    signReadUrls?: (paths: string[], expiresInSec: number) => Promise<Record<string, string>>;
     /** Best-effort delete of the stored object; callers still remove their
      * own DB row even if this throws. */
     remove?: (path: string) => Promise<void>;

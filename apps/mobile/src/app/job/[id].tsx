@@ -26,7 +26,6 @@ import { fmtDay } from '@/lib/dates';
 import { useCommand, useSelect } from '@/lib/data';
 import { notify } from '@/lib/notice';
 import { fmtCents } from '@/lib/money';
-import { jobPhotoUrl } from '@/lib/photo-url';
 import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 import { Badge, Button, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
@@ -84,6 +83,19 @@ export default function JobDetailScreen() {
   // its own busy/error pair rather than overloading cmd.busy/cmd.error.
   const [uploading, setUploading] = useState(false);
   const [photoErr, setPhotoErr] = useState<string | null>(null);
+  // Private bucket (docs/21 PH1): read URLs are signed server-side per view,
+  // so the grid fetches them via photo.list instead of composing public URLs.
+  const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
+  const photoPathsKey = photos.rows.map((p) => p.storage_path).join('|');
+  useEffect(() => {
+    if (!id || photos.rows.length === 0) { setPhotoUrls({}); return; }
+    let alive = true;
+    store.client().command('photo.list', { jobId: String(id) })
+      .then((rows) => { if (alive) setPhotoUrls(Object.fromEntries(rows.map((r) => [r.path, r.url]).filter(([, u]) => u))); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, photoPathsKey]);
   useEffect(() => {
     if (!canSeeCosting || typeof id !== 'string') return;
     let on = true;
@@ -517,7 +529,7 @@ export default function JobDetailScreen() {
             <View style={styles.photoGrid}>
               {photos.rows.map((p) => (
                 <View key={p.id} style={styles.photoTile}>
-                  <Image source={{ uri: jobPhotoUrl(p.storage_path) }} style={styles.photoThumb} />
+                  {photoUrls[p.storage_path] ? <Image source={{ uri: photoUrls[p.storage_path] }} style={styles.photoThumb} /> : <View style={styles.photoThumb} />}
                   {p.customer_visible ? <Badge label="Customer can see this" tone="success" /> : null}
                   <View style={styles.photoActions}>
                     {canDispatch && (

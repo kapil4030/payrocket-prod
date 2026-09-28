@@ -346,7 +346,7 @@ export interface VisitView {
  * checklist as it was left, receipts, and — when the invoice exists — one tap
  * through to pay it. Minted on job completion and texted to the customer.
  */
-export async function loadVisit(db: Q, secret: string, code: string, nowMs = Date.now(), publicUrl?: (path: string) => string): Promise<VisitView> {
+export async function loadVisit(db: Q, secret: string, code: string, nowMs = Date.now(), signReadUrls?: (paths: string[], expiresInSec: number) => Promise<Record<string, string>>): Promise<VisitView> {
   const c = await verifyShare(secret, code, nowMs);
   await assertLinkFresh(db, c);
   if (c.st !== 'visit') throw new CommandError('invalid_link', 'not a visit link');
@@ -397,7 +397,13 @@ export async function loadVisit(db: Q, secret: string, code: string, nowMs = Dat
     date: j.updated_at?.slice(0, 10) ?? null,
     techs: techs.map((t) => t.name),
     checklist: (j.checklist ?? []).filter((c2) => c2.done).map((c2) => ({ text: c2.text, done: true as const })),
-    photos: publicUrl ? photoRows.map((p) => ({ url: publicUrl(p.storage_path), caption: p.caption })) : [],
+    // Private bucket (docs/21 PH1): signed per render, so an old link's
+    // photos are minted fresh on every view and never live forever.
+    photos: await (async () => {
+      if (!signReadUrls || photoRows.length === 0) return [];
+      const urls = await signReadUrls(photoRows.map((p) => p.storage_path), 3600).catch(() => ({}) as Record<string, string>);
+      return photoRows.filter((p) => urls[p.storage_path]).map((p) => ({ url: urls[p.storage_path], caption: p.caption }));
+    })(),
     invoice,
   };
 }

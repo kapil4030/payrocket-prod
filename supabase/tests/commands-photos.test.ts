@@ -14,7 +14,7 @@ import { newId } from '@field-os/types';
 
 import type { CommandCtx, Q } from '../functions/_shared/commands/context.ts';
 import { CommandError } from '../functions/_shared/commands/context.ts';
-import { attachPhoto, removePhoto, requestPhotoUpload, setPhotoVisibility } from '../functions/_shared/commands/photos.ts';
+import { attachPhoto, removePhoto, requestPhotoUpload, setPhotoVisibility, listPhotos } from '../functions/_shared/commands/photos.ts';
 import { loadVisit } from '../functions/_shared/share.ts';
 import { signJwt } from '../functions/_shared/jwt.ts';
 
@@ -36,7 +36,7 @@ const inTx = <R>(fn: (q: Q) => Promise<R>) => db.transaction(async (tx) => fn(tx
 const ctx = (q: Q, over: Partial<CommandCtx> = {}): CommandCtx =>
   ({ db: q, tenantId: T, actorId: OWNER, actorRole: 'owner', now: () => NOW, ...over });
 
-// A fake ctx.storage that behaves like the real signUpload/publicUrl/remove
+// A fake ctx.storage that behaves like the real signUpload/signReadUrls/remove
 // contract without any network call — storage.ts's own HTTP plumbing is
 // exercised only by hand against a real Supabase project (same boundary as
 // vendorFromEnv's Stripe calls, per refunds.test.ts's precedent).
@@ -46,7 +46,8 @@ function fakeStorage() {
     removed,
     storage: {
       signUpload: async (path: string) => ({ uploadUrl: `https://storage.test/upload/${path}?token=fake` }),
-      publicUrl: (path: string) => `https://storage.test/public/${path}`,
+      signReadUrls: async (paths: string[], _exp: number) =>
+        Object.fromEntries(paths.map((path) => [path, `https://storage.test/signed/${path}?token=fake`])),
       remove: async (path: string) => { removed.push(path); },
     },
   };
@@ -88,7 +89,7 @@ test('requestUpload + attach: a tech photo defaults hidden from the customer', a
   // P0-3 precedent: crew content never leaves the shop without owner/dispatcher say-so).
   assert.equal(photo.customerVisible, false);
   assert.equal(photo.caption, 'before');
-  assert.equal(photo.url, `https://storage.test/public/${up.path}`);
+  assert.equal(photo.url, `https://storage.test/signed/${up.path}?token=fake`, 'read URL is SIGNED — the bucket is private (docs/21 PH1)');
 
   const row = await db.query<{ customer_visible: boolean; created_by: string }>(
     `select customer_visible, created_by from job_photo where tenant_id = '${T}' and id = '${photo.id}'`);
@@ -119,16 +120,16 @@ test('setVisibility: owner/dispatcher only, and it is what loadVisit shows the c
   assert.equal(shown.customerVisible, true);
 
   const code = await signJwt({ sub: JOB, tid: T, kind: 'share', st: 'visit', exp: Math.floor(Date.now() / 1000) + 86400, ep: 0 }, SECRET);
-  const visit = await inTx((q) => loadVisit(q, SECRET, code, Date.now(), storage.publicUrl));
-  assert.deepEqual(visit.photos, [{ url: `https://storage.test/public/${up.path}`, caption: 'after' }]);
+  const visit = await inTx((q) => loadVisit(q, SECRET, code, Date.now(), storage.signReadUrls));
+  assert.deepEqual(visit.photos, [{ url: `https://storage.test/signed/${up.path}?token=fake`, caption: 'after' }]);
 
   // Hiding it again drops it from the summary immediately.
   await inTx((q) => setPhotoVisibility(ctx(q), { photoId: photo.id, customerVisible: false }));
-  const visit2 = await inTx((q) => loadVisit(q, SECRET, code, Date.now(), storage.publicUrl));
+  const visit2 = await inTx((q) => loadVisit(q, SECRET, code, Date.now(), storage.signReadUrls));
   assert.deepEqual(visit2.photos, []);
 });
 
-test('loadVisit with no publicUrl injected shows an empty photos list, never a broken link', async () => {
+test('loadVisit with no signer injected shows an empty photos list, never a broken link', async () => {
   const code = await signJwt({ sub: JOB, tid: T, kind: 'share', st: 'visit', exp: Math.floor(Date.now() / 1000) + 86400, ep: 0 }, SECRET);
   const visit = await inTx((q) => loadVisit(q, SECRET, code));
   assert.deepEqual(visit.photos, []);
@@ -157,4 +158,17 @@ test('remove: a tech may remove only their own photo; the row and (best-effort) 
   const failing = { ...storage, remove: async () => { throw new Error('network down'); } };
   const out2 = await inTx((q) => removePhoto(ctx(q, { storage: failing }), { photoId: theirs.id }));
   assert.equal(out2.id, theirs.id);
+});
+
+test('photo.list returns the grid rows with fresh signed URLs', async () => {
+  const { storage } = fakeStorage();
+  const rows = await inTx((q) => listPhotos(ctx(q, { storage }), { jobId: JOB }));
+  assert.ok(rows.length >= 2, 'both earlier photos are listed');
+  for (const r of rows) {
+    assert.equal(r.url, `https://storage.test/signed/${r.path}?token=fake`);
+  }
+  // A tech can list too (they take the photos), but a bad job refuses.
+  await inTx((q) => listPhotos(ctx(q, { actorId: TECH, actorRole: 'technician', storage }), { jobId: JOB }));
+  await assert.rejects(inTx((q) => listPhotos(ctx(q, { storage }), { jobId: 'nope' })),
+    (e: Error) => (e as CommandError).code === 'not_found');
 });
