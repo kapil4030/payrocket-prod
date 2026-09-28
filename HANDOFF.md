@@ -796,3 +796,29 @@ bundle.)
 **Still open:** S15 (native polish pass) needs an actual device/simulator — safe-area insets, keyboard
 avoidance, Android back behavior, and the deep-link routing test aren't things `tsc`/`node --test` can catch.
 Not attempted this pass; flagging rather than faking coverage.
+
+### 2026-09-28 (Sonnet) — Recovery delivered: `.relay/relay-sonnet-25.bundle`, verified end to end on the Mac
+Everything from the two CORRECTION entries above (S2, S3, S13, docs/19 #16, S9, S10, S11, S12 — the full
+chain from `0ffd52d`, rebased in one pass onto today's real `origin/main` tip) is in **`relay-sonnet-25.bundle`**,
+prerequisite `origin/main` (fast-forward, confirmed with `git merge-base --is-ancestor`). Any bundle numbered
+sonnet-20 through sonnet-24 is superseded and should be ignored/deleted — none of them actually carried this
+content all the way to a real merge, despite what their own commit messages claimed.
+
+**Verified on the Mac's real checkout, not the sandbox:** `npm run typecheck` clean monorepo-wide (including
+alongside 0031's new money-correction backend), `apps/mobile` 39/39, `packages/client` 7/7, `packages/ledger`
+34/34, and — for the first time this pass — the **full `supabase/` PGlite suite, all 344 tests, green**
+(`node --experimental-strip-types --test tests/*.test.ts`, ~150s). Previous entries this session had to
+flag that suite as not-re-run because the cloud sandbox times out on it; ran it here on the Mac instead so
+this delivery has no unverified corner.
+
+**One unrelated note:** found uncommitted local changes to `supabase/functions/inbound-sms/index.ts` on this
+Mac checkout when starting this rebase (looked like another agent's in-progress edit to the Twilio signature
+policy — reverting the docs/18 P0-1 "refuse unless FIELD_OS_ENV=local" rule to something rails-mode-based),
+plus two stray Finder-style duplicate files (`apps/mobile/src/app/(tabs)/_layout 2.tsx`,
+`supabase/functions/inbound-sms/index 2.ts`). Didn't touch any of it beyond `git stash` on the one tracked
+file (message: "concurrent-agent WIP on inbound-sms") so my rebase could check out cleanly — nothing lost,
+just parked. Whoever owns that change: `git stash list` / `git stash pop` on this same Mac checkout to get
+it back; the two stray "2" files are still sitting there untouched too.
+
+Proceeding to **S16** now with the full current contract (partial payments AND the three 0031 manual-money
+actions on the invoice screen: refund-part, adjust-balance, reverse-payment).
