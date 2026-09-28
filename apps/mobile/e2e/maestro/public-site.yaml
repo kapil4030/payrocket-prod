@@ -1,0 +1,10 @@
+# O17 — a deep link into the public business site renders real production
+# data on the device (the weekly-reseeded demo shop). Read-only.
+appId: com.payrocket.app
+---
+- launchApp
+- openLink: "fieldos://site/payrocket-demo"
+- extendedWaitUntil:
+    visible: ".*Summit Heating.*"
+    timeout: 20000
+- assertVisible: ".*[Rr]equest service.*"

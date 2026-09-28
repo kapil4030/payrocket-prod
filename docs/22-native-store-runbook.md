@@ -22,6 +22,31 @@ Everything else below is done or scripted.
 - `eas.json` profiles. Sonnet's S14 adds icon, splash, bundle id `com.payrocket.app`, `associatedDomains` and
   `intentFilters`.
 
+## 0b. Local builds on the Mac — no store accounts needed (O17)
+
+Android works today. iOS waits on Xcode.
+
+**Android, one-time setup** (done Sep 28, with Kapil's OK and the SDK license accepted):
+
+1. `brew install openjdk@17`, then `brew install --cask android-commandlinetools`.
+2. `sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "emulator" "system-images;android-35;google_apis;arm64-v8a"`.
+3. `avdmanager create avd -n Payrocket_Pixel -k 'system-images;android-35;google_apis;arm64-v8a' -d pixel_7`.
+
+**Every build:**
+
+1. Run `~/payrocket-native/build-android.sh`. It does `expo prebuild --clean` and then `gradlew assembleRelease`, with
+   the public `EXPO_PUBLIC_*` values read from `.env.local`. The output is
+   `apps/mobile/android/app/build/outputs/apk/release/app-release.apk`, signed with the debug key; fine for the
+   emulator and internal testers.
+2. `adb install -r …/app-release.apk`, then run the flows in `apps/mobile/e2e/maestro/` (Maestro; see its README).
+
+**iOS:** blocked on Kapil.
+
+- Xcode.app isn't installed: only the Command Line Tools are, and `xcodebuild` refuses to run.
+- The Mac has about 22 GB free, and Xcode needs about 40 GB to install. Free space first, then install Xcode from
+  the App Store, then `sudo xcodebuild -license accept`.
+- After that, `npx expo run:ios` builds straight into the Simulator; no Apple account is needed for Simulator builds.
+
 ## 1. Accounts → IDs
 
 1. **Apple:**

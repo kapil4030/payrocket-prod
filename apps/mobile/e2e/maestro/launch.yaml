@@ -1,0 +1,19 @@
+# O17 — first native flow: the release build launches to sign-in, and the
+# three doors off it (create a business, join a team, reset a password) open.
+# No credentials anywhere; safe to run against any build.
+appId: com.payrocket.app
+---
+- launchApp:
+    clearState: true
+- assertVisible: "Sign in"
+- tapOn: "New here? Create your business"
+- assertVisible: "Create my business"
+- assertVisible: "Business name"
+- back
+- launchApp
+- tapOn: "Have an invite code? Join your team"
+- assertVisible: "Join the team"
+- launchApp
+- tapOn: "Forgot password?"
+- assertVisible:
+    text: ".*[Rr]eset.*"
