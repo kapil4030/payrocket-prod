@@ -6,6 +6,7 @@
 // app's /site/[slug] screen renders; the visitor's "Request service" form
 // posts to lead-intake with { slug }, not here (this function is read-only).
 import { sql } from '../_shared/db.ts';
+import type { Tx } from '../_shared/db.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import { loadPublicSite } from '../_shared/site-public.ts';
 import { afterResponse, captureException, logFailure, obsFromEnv } from '../_shared/observability.ts';
@@ -28,9 +29,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (!slug) return json({ error: 'missing slug' }, 400);
 
   try {
-    const site = await sql.begin(async (tx) => loadPublicSite(asQ(tx), slug));
+    // O18: one read, no BEGIN/COMMIT — a single pooler round trip.
+    const site = await loadPublicSite(asQ(sql as unknown as Tx), slug);
     if (!site) return json({ ok: false, error: 'not_found' }, 404);
-    return json({ ok: true, site });
+    // Browsers may reuse it briefly; an owner's edit shows within a minute.
+    return new Response(JSON.stringify({ ok: true, site }), {
+      status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=60', ...CORS },
+    });
   } catch (e) {
     logFailure('site-public failed:', e);
     afterResponse(captureException(obs, e, { fn: 'site-public' }));

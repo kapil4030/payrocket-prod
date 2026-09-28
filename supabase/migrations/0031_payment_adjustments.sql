@@ -17,7 +17,7 @@
 --    except a refund.
 --
 -- Down (manual): drop view invoice_balance and recreate 0029's; drop
--- functions invoice_adjusted_cents / invoice_refunded_cents / refund_cap_guard;
+-- functions invoice_money_totals / refund_cap_guard / invoice_credit_ok / invoice_adjustment_guard;
 -- drop table invoice_adjustment; restore 0029's payment_guard and 0019's
 -- invoice_status_guard and payment_ledger_event_iff_succeeded. Enum values stay (inert).
 
@@ -146,32 +146,39 @@ create or replace function invoice_status_guard() returns trigger
   end $$;
 
 -- invoice_balance gains adjusted + refunded (columns appended; 0029's stay put).
-create or replace function invoice_adjusted_cents(inv_id text) returns bigint
+-- O18: 0029's view called a definer function per row per column (4–5
+-- subqueries × every invoice listed). One set-returning definer function now
+-- aggregates the caller's tenant once and the view joins it — same RLS story
+-- (invoice rows via security_invoker; money totals scoped to current_tenant()).
+create or replace function invoice_money_totals() returns table (invoice_id text, paid_cents bigint, adjusted_cents bigint, refunded_cents bigint)
   language sql stable security definer set search_path = public as $$
-    select coalesce(sum(amount_cents), 0)::bigint from invoice_adjustment
-    where invoice_id = inv_id and tenant_id = current_tenant()
+    select i.id,
+           coalesce(p.s, 0)::bigint, coalesce(a.s, 0)::bigint, coalesce(r.s, 0)::bigint
+    from invoice i
+    left join (select invoice_id, sum(amount_cents) s from payment
+               where tenant_id = current_tenant() and status = 'succeeded' group by invoice_id) p on p.invoice_id = i.id
+    left join (select invoice_id, sum(amount_cents) s from invoice_adjustment
+               where tenant_id = current_tenant() group by invoice_id) a on a.invoice_id = i.id
+    left join (select refs ->> 'invoice_id' as invoice_id, sum(amount_cents) s from ledger_event
+               where tenant_id = current_tenant() and kind::text = 'refund_issued' group by 1) r on r.invoice_id = i.id
+    where i.tenant_id = current_tenant()
   $$;
-create or replace function invoice_refunded_cents(inv_id text) returns bigint
-  language sql stable security definer set search_path = public as $$
-    select coalesce(sum(amount_cents), 0)::bigint from ledger_event
-    where tenant_id = current_tenant() and kind::text = 'refund_issued' and refs ->> 'invoice_id' = inv_id
-  $$;
-revoke all on function invoice_adjusted_cents(text) from public;
-revoke all on function invoice_refunded_cents(text) from public;
+revoke all on function invoice_money_totals() from public;
 
+-- Postgres can't drop columns via create-or-replace; the column list only grows, so replace in place.
 create or replace view invoice_balance with (security_invoker = true) as
   select i.tenant_id, i.id as invoice_id,
-         invoice_paid_cents(i.id) as paid_cents,
+         coalesce(t.paid_cents, 0)::bigint as paid_cents,
          case when i.status in ('sent', 'overdue')
-              then i.amount_cents - invoice_paid_cents(i.id) - invoice_adjusted_cents(i.id) else 0 end::bigint as balance_cents,
-         invoice_adjusted_cents(i.id) as adjusted_cents,
-         invoice_refunded_cents(i.id) as refunded_cents
-  from invoice i;
+              then i.amount_cents - coalesce(t.paid_cents, 0) - coalesce(t.adjusted_cents, 0) else 0 end::bigint as balance_cents,
+         coalesce(t.adjusted_cents, 0)::bigint as adjusted_cents,
+         coalesce(t.refunded_cents, 0)::bigint as refunded_cents
+  from invoice i left join invoice_money_totals() t on t.invoice_id = i.id;
 
 do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'authenticated') then
-    grant execute on function invoice_adjusted_cents(text), invoice_refunded_cents(text) to authenticated;
+    grant execute on function invoice_money_totals() to authenticated;
     grant select on invoice_balance, invoice_adjustment to authenticated;
   end if;
 end $$;

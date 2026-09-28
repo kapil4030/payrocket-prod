@@ -698,3 +698,16 @@ ledger event + a reason in the activity log; nothing edits a money row:
   Plans already carry `nextVisitOn` + `status`. Caps/epoch checks unchanged.
 - Tests: `supabase/tests/site-portal-o23.test.ts` (3). **Fable:** apply 0030 (and 0031 above); redeploy `share`,
   `site-public`, `commands`.
+
+### 2026-09-28 (Opus) — O18 perf baseline: docs/24 (public numbers; authed run needs a session token) + fixes 1–2 shipped
+- `apps/mobile/scripts/perf-baseline.mjs` — gentle (≤8 rps), read-only; `SESSION_TOKEN` adds commands + a
+  20-in-flight burst (Kapil/Fable: run once with the demo session, paste the table into docs/24).
+- **Fix 1 (share, site-public):** forged/expired share codes are refused on the signature before any DB work;
+  GET reads run without BEGIN/COMMIT; site-public sends `cache-control: public, max-age=60`.
+- **Fix 2 (0031, not yet applied — folded in):** `invoice_balance` joins one tenant-scoped aggregate
+  (`invoice_money_totals()`) instead of 4–5 definer calls per row.
+- **Fix 3 (claimable, Fable):** batch ledger posting inserts in `writeLedger` / webhook settle.
+- **Fable:** redeploy `share` + `site-public` with 0031; then re-run the script for the after numbers.
+- **O17 blocked on Kapil:** the Mac has Command Line Tools only (no Xcode.app), no Java/Android SDK, and ~23 GB
+  free — Xcode needs ~40 GB to install. Needs: Xcode from the App Store after freeing space; OK to
+  `brew install openjdk@17 android-commandline-tools` (~8 GB) for the Android emulator path.

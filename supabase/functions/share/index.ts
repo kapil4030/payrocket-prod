@@ -3,6 +3,7 @@
 // or invoice; POST records the customer's decision through the real command.
 // All logic lives in _shared/share.ts, contract-tested on PGlite.
 import { sql } from '../_shared/db.ts';
+import type { Tx } from '../_shared/db.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
 import { decideShare, loadPortal, loadShare, loadVisit, renderSharePage, verifyShare } from '../_shared/share.ts';
@@ -37,16 +38,22 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (req.method === 'GET') {
       // Portal codes render the customer's persistent page (JSON for the
       // app's /p screen); document codes keep the existing view.
-      const claims = await verifyShare(secret, code, Date.now()).catch(() => null);
+      // O18: a forged/expired code is refused on the signature alone — no
+      // database round trip (was a full pooled transaction per bad code).
+      // Reads run without BEGIN/COMMIT: two fewer pooler round trips per view.
+      const verified = await verifyShare(secret, code, Date.now()).then((c) => ({ c, e: null }), (e) => ({ c: null, e }));
+      if (verified.e) throw verified.e;
+      const claims = verified.c;
+      const rq = asQ(sql as unknown as Tx);
       if (claims?.st === 'portal') {
-        const portal = await sql.begin(async (tx) => ({ ...(await loadPortal(asQ(tx), secret, code)), ...(await loadPortalExtras(asQ(tx), secret, code, Date.now(), storageFromEnv((k) => Deno.env.get(k))?.signReadUrls)) }));
+        const portal = { ...(await loadPortal(rq, secret, code)), ...(await loadPortalExtras(rq, secret, code, Date.now(), storageFromEnv((k) => Deno.env.get(k))?.signReadUrls)) };
         return asJson({ ok: true, portal });
       }
       if (claims?.st === 'visit') {
-        const visit = await sql.begin(async (tx) => loadVisit(asQ(tx), secret, code, Date.now(), storageFromEnv((k) => Deno.env.get(k))?.signReadUrls));
+        const visit = await loadVisit(rq, secret, code, Date.now(), storageFromEnv((k) => Deno.env.get(k))?.signReadUrls);
         return asJson({ ok: true, visit });
       }
-      const view = await sql.begin(async (tx) => loadShare(asQ(tx), secret, code));
+      const view = await loadShare(rq, secret, code);
       // Supabase's shared domain forces text/plain + a sandbox CSP onto HTML
       // responses, so browsers can never render these pages from *.supabase.co
       // (Opus, Sep 22 review). The app's own /s/[code] screen is the customer
