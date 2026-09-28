@@ -114,10 +114,32 @@ export async function toDomainEvent(db: Q, tenantId: string, row: OutboxRow): Pr
       const r = rows[0];
       return {
         type: 'invoice.paid', at, invoiceId, customerId: r.customer_id,
-        amount: (num(p.amount_cents) ?? Number(r.amount_cents)) / 100,
+        amount: (num(p.amount_cents) ?? num(p.amountCents) ?? Number(r.amount_cents)) / 100,
         method: r.method ?? 'card',
         customerName: r.customer_name, phone: r.phone || null, reviewLink: r.review_link,
         title: r.title,
+      };
+    }
+
+    case 'invoice.partially_paid': {
+      // O16: a piece landed and a balance remains — the receipt says both.
+      const invoiceId = str(p.invoice_id);
+      const amountCents = num(p.amount_cents);
+      const remainingCents = num(p.remaining_cents);
+      if (!invoiceId || amountCents === null || amountCents === undefined || remainingCents === null || remainingCents === undefined) return null;
+      const { rows } = await db.query<{ customer_id: string; customer_name: string; phone: string; title: string }>(
+        `select i.customer_id, i.title, c.name as customer_name, c.phone
+         from invoice i join customer c on c.tenant_id = i.tenant_id and c.id = i.customer_id
+         where i.tenant_id = $1 and i.id = $2`,
+        [tenantId, invoiceId],
+      );
+      if (rows.length === 0) return null;
+      const r = rows[0];
+      return {
+        type: 'invoice.partially_paid', at, invoiceId, customerId: r.customer_id,
+        amount: amountCents / 100, remaining: remainingCents / 100,
+        method: str(p.method) ?? 'card',
+        customerName: r.customer_name, phone: r.phone || null, title: r.title,
       };
     }
 

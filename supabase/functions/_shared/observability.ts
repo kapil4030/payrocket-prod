@@ -168,6 +168,7 @@ export const SPINE_EVENTS = {
   job_completed: ['by_role'],
   invoice_sent: ['amount_cents'],
   invoice_paid: ['amount_cents', 'method'],
+  invoice_part_paid: ['amount_cents', 'method'],
   invoice_refunded: ['amount_cents'],
   payout_requested: ['amount_cents'],
   agent_action: ['policy', 'trust_level', 'outcome'],
@@ -232,7 +233,9 @@ export function spineEventFor(command: string, result: unknown, actorRole: strin
     case 'job.assignCrew': return { event: 'job_scheduled', props: {} };
     case 'job.advance': return r.status === 'completed' ? { event: 'job_completed', props: { by_role: actorRole } } : null;
     case 'invoice.send': return { event: 'invoice_sent', props: { amount_cents: n(r.amount_cents) } };
-    case 'payment.record': return { event: 'invoice_paid', props: { amount_cents: n(r.invoice?.amount_cents), method: r.payment?.method } };
+    case 'payment.record': return r.invoice?.status === 'paid'
+      ? { event: 'invoice_paid', props: { amount_cents: n(r.invoice?.amount_cents), method: r.payment?.method } }
+      : { event: 'invoice_part_paid', props: { amount_cents: n(r.payment?.amount_cents), method: r.payment?.method } };
     case 'invoice.refund': return { event: 'invoice_refunded', props: { amount_cents: n(r.amount_cents) } };
     case 'payout.request': return { event: 'payout_requested', props: { amount_cents: n(r.amount_cents) } };
     case 'search.query': return { event: 'search_used', props: { result_count: Array.isArray(r.hits) ? r.hits.length : 0 } };

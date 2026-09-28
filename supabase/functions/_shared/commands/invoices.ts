@@ -9,11 +9,11 @@
 // Amounts are recomputed from line items in cents — never trusted.
 
 import { newId } from '@field-os/types';
-import { invoiceIssued, invoiceVoided, paymentReceived, refundIssued, salesTax } from '@field-os/ledger';
+import { allocateRefund, invoiceIssued, invoiceVoided, LedgerAmountError, paymentReceived, refundIssued, resolvePayment, salesTax } from '@field-os/ledger';
 import type { PaymentMethod } from '@field-os/ledger';
 import type { LedgerEvent } from '@field-os/ledger';
 
-import type { CommandCtx, LineItemIn } from './context.ts';
+import type { CommandCtx, LineItemIn, Q } from './context.ts';
 import { CommandError, emitOutbox, logActivity, normalizeLineItems, requireRole, tenantTaxRateBps } from './context.ts';
 import { notifyTeam } from './notify.ts';
 
@@ -234,6 +234,9 @@ export async function voidInvoice(ctx: CommandCtx, invoiceId: string): Promise<I
   if (inv.status !== 'sent' && inv.status !== 'overdue' && inv.status !== 'draft') {
     throw new CommandError('not_voidable', 'a paid invoice cannot be voided — refund it instead (later spine)');
   }
+  if ((await settledCents(ctx.db, ctx.tenantId, invoiceId)) > 0) {
+    throw new CommandError('not_voidable', 'part of this invoice is already paid — refund it instead');
+  }
 
   const { rows } = await ctx.db.query<InvoiceRow>(
     `update invoice set status = 'void' where tenant_id = $1 and id = $2 returning ${RETURNING}`,
@@ -270,28 +273,92 @@ export interface PaymentRow {
   rail_ref: string;
 }
 
-export interface RecordPaymentResult { invoice: InvoiceRow; payment: PaymentRow }
+export interface RecordPaymentResult {
+  invoice: InvoiceRow;
+  payment: PaymentRow;
+  /** O16: what is still owed after this payment (0 = paid in full). */
+  balanceCents: number;
+}
+
+/** Cents already settled against an invoice (succeeded payments). */
+export async function settledCents(db: Q, tenantId: string, invoiceId: string): Promise<number> {
+  const { rows } = await db.query<{ s: string | number }>(
+    `select coalesce(sum(amount_cents), 0) as s from payment
+     where tenant_id = $1 and invoice_id = $2 and status = 'succeeded'`,
+    [tenantId, invoiceId],
+  );
+  return Number(rows[0]?.s ?? 0);
+}
+
+/** The ledger's amount rules as a command refusal (4xx, not 500). */
+export function resolveOrRefuse(totalCents: number, paidCents: number, requestedCents?: number) {
+  try {
+    return resolvePayment(totalCents, paidCents, requestedCents);
+  } catch (e) {
+    if (e instanceof LedgerAmountError) {
+      const msg = e.code === 'overpay'
+        ? `that's more than the $${((totalCents - paidCents) / 100).toFixed(2)} still owed`
+        : e.code === 'nothing_owed' ? 'this invoice has nothing left to pay' : 'enter an amount above $0.00, in whole cents';
+      throw new CommandError(e.code === 'nothing_owed' ? 'already_paid' : e.code, msg);
+    }
+    throw e;
+  }
+}
+
+/**
+ * After a payment row settled (manual, mock /s, or the Stripe webhook): the
+ * piece that clears the balance flips the invoice (and its job) to paid and
+ * emits `invoice.paid` — exactly once per invoice; any earlier piece emits
+ * `invoice.partially_paid` so the customer still gets a receipt that says
+ * what's left. Amount keys are snake_case (the mapper's emit-time shape).
+ */
+export async function afterPaymentSettled(db: Q, a: {
+  tenantId: string; invoiceId: string; jobId: string | null; customerId: string; paymentId: string;
+  amountCents: number; method: string; settles: boolean; remainingCents: number; at: string;
+}): Promise<void> {
+  if (a.settles) {
+    await db.query(
+      `update invoice set status = 'paid', paid_via = $3, paid_at = $4 where tenant_id = $1 and id = $2`,
+      [a.tenantId, a.invoiceId, a.method, a.at],
+    );
+    if (a.jobId) {
+      await db.query(
+        `update job set status = 'paid', updated_at = now() where tenant_id = $1 and id = $2 and status = 'invoiced'`,
+        [a.tenantId, a.jobId],
+      );
+    }
+  }
+  await db.query(
+    `insert into domain_event_outbox (id, tenant_id, type, payload) values ($1, $2, $3, $4)`,
+    [newId(), a.tenantId, a.settles ? 'invoice.paid' : 'invoice.partially_paid', {
+      invoice_id: a.invoiceId, payment_id: a.paymentId, amount_cents: a.amountCents,
+      remaining_cents: a.remainingCents, method: a.method, customer_id: a.customerId,
+    }],
+  );
+}
 
 /**
  * payment.record — the owner (or dispatcher) collects an invoice by hand:
  * a check in the truck, cash at the door, a card run outside the app. This is
- * the MANUAL rail; online card collection arrives with Stripe and settles
- * through stripe-webhook instead. One balanced payment_received event moves
- * the books (cash up by the full amount — no processor fee on a manual rail —
- * receivable cleared); the invoice flips to paid and its job closes to paid.
- * Idempotent per invoice: collecting twice is refused with the books intact.
+ * the MANUAL rail; online card collection settles through stripe-webhook.
+ * O16: `amountCents` may be less than the balance (the customer paid part);
+ * omitted, it is the whole remaining balance. Each piece is its own balanced
+ * payment_received event keyed by the payment id; the invoice flips to paid
+ * only when the balance reaches zero. Overpaying is refused (the ledger's
+ * rule and, behind it, invariant 4). A deposit invoice is paid in full only —
+ * the final bill's deposit credit assumes a whole deposit.
  */
 export async function recordPayment(
   ctx: CommandCtx,
-  input: { invoiceId: string; method: PaymentMethod },
+  input: { invoiceId: string; method: PaymentMethod; amountCents?: number },
 ): Promise<RecordPaymentResult> {
   requireRole(ctx, ['owner', 'dispatcher']);
   const method = input.method;
   if (!['card', 'ach', 'check', 'cash'].includes(method)) {
     throw new CommandError('invalid_method', 'method must be card, ach, check, or cash');
   }
-  const { rows: found } = await ctx.db.query<InvoiceRow>(
-    `select ${RETURNING} from invoice where tenant_id = $1 and id = $2 for update`,
+  const { rows: found } = await ctx.db.query<InvoiceRow & { is_deposit: boolean }>(
+    `select ${RETURNING}, is_deposit from invoice where tenant_id = $1 and id = $2 for update`,
     [ctx.tenantId, input.invoiceId],
   );
   if (found.length === 0) throw new CommandError('not_found', 'no such invoice in this tenant');
@@ -300,15 +367,20 @@ export async function recordPayment(
   if (inv.status !== 'sent' && inv.status !== 'overdue') {
     throw new CommandError('not_collectible', 'only a sent or overdue invoice can be collected');
   }
-  const amountCents = Number(inv.amount_cents);
+  const paid = await settledCents(ctx.db, ctx.tenantId, input.invoiceId);
+  const amt = resolveOrRefuse(Number(inv.amount_cents), paid, input.amountCents ?? undefined);
+  if (inv.is_deposit && !amt.settles) {
+    throw new CommandError('partial_not_allowed', 'a deposit is collected in full');
+  }
+  const amountCents = amt.amountCents;
 
   // The books move first: the payment row may only exist as 'succeeded' WITH
   // its ledger event (DB invariant payment_ledger_event_iff_succeeded).
   const paymentId = newId();
   const ev = paymentReceived(ctx.now(), amountCents / 100, method, {
     invoiceId: input.invoiceId, jobId: inv.job_id ?? undefined, customerId: inv.customer_id, paymentId,
-  }, `Payment received (${method}): ${inv.title}`);
-  const eventId = await writeLedger(ctx, ev, `payment_received:${input.invoiceId}`);
+  }, `Payment received (${method}): ${inv.title}${amt.settles ? '' : ' (part)'}`);
+  const eventId = await writeLedger(ctx, ev, `payment_received:${paymentId}`);
 
   const { rows: payment } = await ctx.db.query<PaymentRow>(
     `insert into payment (id, tenant_id, invoice_id, customer_id, method, amount_cents, fee_cents, status, rail, rail_ref, ledger_event_id, verified, settled_at)
@@ -318,32 +390,33 @@ export async function recordPayment(
      `manual:${paymentId}`, eventId, method === 'card' || method === 'ach', ctx.now()],
   );
 
+  await afterPaymentSettled(ctx.db, {
+    tenantId: ctx.tenantId, invoiceId: input.invoiceId, jobId: inv.job_id, customerId: inv.customer_id, paymentId,
+    amountCents, method, settles: amt.settles, remainingCents: amt.remainingAfterCents, at: ctx.now(),
+  });
   const { rows: updated } = await ctx.db.query<InvoiceRow>(
-    `update invoice set status = 'paid', paid_via = $3, paid_at = $4 where tenant_id = $1 and id = $2 returning ${RETURNING}`,
-    [ctx.tenantId, input.invoiceId, method, ctx.now()],
+    `select ${RETURNING} from invoice where tenant_id = $1 and id = $2`, [ctx.tenantId, input.invoiceId],
   );
+  const left = amt.settles ? '' : ` — $${(amt.remainingAfterCents / 100).toFixed(2)} still owed`;
   // Notification routing (0015): money landing is the buzz every owner wants.
   await notifyTeam(ctx, 'payments',
-    `Payment received: $${(amountCents / 100).toFixed(2)} (${method}) for "${inv.title}".`);
-  if (inv.job_id) {
-    await ctx.db.query(
-      `update job set status = 'paid', updated_at = now() where tenant_id = $1 and id = $2 and status = 'invoiced'`,
-      [ctx.tenantId, inv.job_id],
-    );
-  }
-  await emitOutbox(ctx, 'invoice.paid', { invoiceId: input.invoiceId, paymentId, amountCents, method, customerId: inv.customer_id });
-  await logActivity(ctx, 'payment_received', 'invoice', input.invoiceId, `Paid (${method}): ${inv.title}`);
-  return { invoice: updated[0], payment: payment[0] };
+    `Payment received: $${(amountCents / 100).toFixed(2)} (${method}) for "${inv.title}"${left}.`);
+  await logActivity(ctx, 'payment_received', 'invoice', input.invoiceId,
+    `${amt.settles ? 'Paid' : 'Part paid'} (${method}, $${(amountCents / 100).toFixed(2)}): ${inv.title}${left}`);
+  return { invoice: updated[0], payment: payment[0], balanceCents: amt.remainingAfterCents };
 }
 
 /**
- * Full refund of a PAID invoice (0019, owner-only). The money reversal is a
- * balanced refund_issued event (cash out, revenue given back); the payment
- * row flips to 'refunded' and the invoice to 'refunded', so it can never be
- * collected or refunded again and revenue reads exclude it. Card money that
- * REALLY moved through Stripe refuses until the vendor refund call exists
- * (docs/16 flip) — a mock-settled card payment (rail_ref pi_mock_*) and
- * check/cash book directly.
+ * Refund (0019, owner-only; O16 for invoices paid in pieces). Every settled
+ * payment goes back in full — its own balanced refund_issued event (cash out,
+ * revenue and its share of sales tax given back), keyed per payment — and
+ * whatever was never paid is written off with invoice_voided, so a partly
+ * paid invoice's books close to zero too. Tax shares come from the ledger
+ * (allocateRefund); the refund can never exceed what was paid. The payment
+ * rows flip to 'refunded' and the invoice to 'refunded' (terminal). Card
+ * money that REALLY moved through Stripe refuses until the vendor refund call
+ * exists (docs/16 flip) — mock-settled cards (pi_mock_*) and check/cash book
+ * directly.
  */
 export async function refundInvoice(ctx: CommandCtx, invoiceId: string): Promise<InvoiceRow> {
   requireRole(ctx, ['owner']);
@@ -353,41 +426,56 @@ export async function refundInvoice(ctx: CommandCtx, invoiceId: string): Promise
   );
   if (found.length === 0) throw new CommandError('not_found', 'no such invoice in this tenant');
   const inv = found[0];
-  if (inv.status !== 'paid') {
-    throw new CommandError('not_refundable', 'only a paid invoice can be refunded');
+  if (inv.status !== 'paid' && inv.status !== 'sent' && inv.status !== 'overdue') {
+    throw new CommandError('not_refundable', 'only a paid or part-paid invoice can be refunded');
   }
-  const { rows: pays } = await ctx.db.query<{ id: string; method: string; rail: string; rail_ref: string }>(
-    `select id, method::text as method, rail::text as rail, rail_ref from payment
+  const { rows: pays } = await ctx.db.query<{ id: string; method: string; rail: string; rail_ref: string; amount_cents: string | number }>(
+    `select id, method::text as method, rail::text as rail, rail_ref, amount_cents from payment
      where tenant_id = $1 and invoice_id = $2 and status = 'succeeded'
-     order by settled_at desc limit 1`,
+     order by settled_at, id`,
     [ctx.tenantId, invoiceId],
   );
-  if (pays.length === 0) throw new CommandError('not_refundable', 'no settled payment on this invoice');
-  const pay = pays[0];
-  const realStripe = pay.rail === 'stripe' && !pay.rail_ref.startsWith('pi_mock_');
-  if (realStripe && !ctx.vendor?.stripeRefund) {
+  if (pays.length === 0) {
+    throw new CommandError('not_refundable', inv.status === 'paid' ? 'no settled payment on this invoice' : 'nothing has been paid on this invoice yet');
+  }
+  const isRealStripe = (p: { rail: string; rail_ref: string }) => p.rail === 'stripe' && !p.rail_ref.startsWith('pi_mock_');
+  if (pays.some(isRealStripe) && !ctx.vendor?.stripeRefund) {
     throw new CommandError('rails_unavailable',
       'this was a real card payment — card refunds go through Stripe and arrive with the card rail flip; refund by check for now');
   }
 
-  const amountCents = Number(inv.amount_cents);
-  const ev = refundIssued(ctx.now(), amountCents / 100, pay.method as PaymentMethod, {
-    invoiceId, jobId: inv.job_id ?? undefined, customerId: inv.customer_id, paymentId: pay.id,
-  }, `Refund issued (${pay.method}): ${inv.title}`, Number(inv.tax_cents ?? 0) / 100);
-  const eventId = await writeLedger(ctx, ev, `refund_issued:${invoiceId}`);
-
-  await ctx.db.query(`update payment set status = 'refunded' where tenant_id = $1 and id = $2`, [ctx.tenantId, pay.id]);
+  const refs = { invoiceId, jobId: inv.job_id ?? undefined, customerId: inv.customer_id };
+  const plan = allocateRefund(Number(inv.amount_cents), Number(inv.tax_cents ?? 0),
+    pays.map((p) => ({ id: p.id, amountCents: Number(p.amount_cents) })));
+  let refunded = 0;
+  const eventIds: string[] = [];
+  for (const r of plan.refunds) {
+    const pay = pays.find((p) => p.id === r.id)!;
+    const ev = refundIssued(ctx.now(), r.amountCents / 100, pay.method as PaymentMethod, { ...refs, paymentId: pay.id },
+      `Refund issued (${pay.method}): ${inv.title}`, r.taxCents / 100);
+    eventIds.push(await writeLedger(ctx, ev, `refund_issued:${pay.id}`));
+    await ctx.db.query(`update payment set status = 'refunded' where tenant_id = $1 and id = $2`, [ctx.tenantId, pay.id]);
+    refunded += r.amountCents;
+  }
+  if (plan.voided.amountCents > 0) {
+    const ev = invoiceVoided(ctx.now(), plan.voided.amountCents / 100, refs,
+      `Unpaid balance written off with the refund: ${inv.title}`, plan.voided.taxCents / 100);
+    await writeLedger(ctx, ev, `invoice_voided:${invoiceId}`);
+  }
   const { rows: updated } = await ctx.db.query<InvoiceRow>(
     `update invoice set status = 'refunded' where tenant_id = $1 and id = $2 returning ${RETURNING}`,
     [ctx.tenantId, invoiceId],
   );
+  const methods = [...new Set(pays.map((p) => p.method))].join(' + ');
   await logActivity(ctx, 'payment_refunded', 'invoice', invoiceId,
-    `Refunded $${(amountCents / 100).toFixed(2)} (${pay.method}): ${inv.title} — ledger ${eventId}`);
-  await notifyTeam(ctx, 'payments', `Refund issued: $${(amountCents / 100).toFixed(2)} for "${inv.title}".`);
+    `Refunded $${(refunded / 100).toFixed(2)} (${methods}): ${inv.title} — ledger ${eventIds.join(', ')}`);
+  await notifyTeam(ctx, 'payments', `Refund issued: $${(refunded / 100).toFixed(2)} for "${inv.title}".`);
   // Vendor money moves LAST (playbook: sends last): if Stripe refuses, the
-  // throw rolls the whole transaction back and the invoice stays paid.
-  if (realStripe && ctx.vendor?.stripeRefund) {
-    await ctx.vendor.stripeRefund(pay.rail_ref, amountCents, { tenant_id: ctx.tenantId, invoice_id: invoiceId, payment_id: pay.id });
+  // throw rolls the whole transaction back and the invoice stays as it was.
+  for (const pay of pays) {
+    if (isRealStripe(pay) && ctx.vendor?.stripeRefund) {
+      await ctx.vendor.stripeRefund(pay.rail_ref, Number(pay.amount_cents), { tenant_id: ctx.tenantId, invoice_id: invoiceId, payment_id: pay.id });
+    }
   }
   return updated[0];
 }

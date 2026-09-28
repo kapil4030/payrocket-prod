@@ -268,13 +268,18 @@ export const estimateApproved: Policy = (e, ctx) => {
  * whatever the rail (card, check, cash — the ledger already knows). Pure
  * confirmation of a fact, so AUTO. */
 export const paymentReceipt: Policy = (e, ctx) => {
-  if (e.type !== 'invoice.paid') return null;
+  if (e.type !== 'invoice.paid' && e.type !== 'invoice.partially_paid') return null;
   if (!e.phone) return null;
   const first = e.customerName.split(' ')[0] || 'there';
   const how = e.method === 'card' ? 'by card' : e.method === 'ach' ? 'by bank transfer' : `by ${e.method}`;
+  // O16: a part payment's receipt states what's still owed; only the piece
+  // that clears the balance says "you're all set".
+  const close = e.type === 'invoice.partially_paid'
+    ? `Balance remaining: ${money(e.remaining)}. Thanks, ${first}!`
+    : `Thanks, ${first} — you're all set.`;
   return propose(e, {
     kind: 'send_receipt', invoiceId: e.invoiceId, phone: e.phone,
-    text: `Receipt: ${money(e.amount)} received ${how}${e.title ? ` for "${e.title}"` : ''}. Thanks, ${first} — you're all set.`,
+    text: `Receipt: ${money(e.amount)} received ${how}${e.title ? ` for "${e.title}"` : ''}. ${close}`,
   }, 'auto',
     'A receipt states a fact the ledger already recorded — zero judgment involved, always sent.', ctx);
 };

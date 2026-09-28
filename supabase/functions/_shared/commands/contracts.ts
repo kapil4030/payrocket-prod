@@ -174,7 +174,7 @@ export interface CommandContracts {
   'invoice.send': { input: { invoiceId: string }; result: InvoiceRow };
   'invoice.refund': { input: { invoiceId: string }; result: InvoiceRow };
   'invoice.void': { input: { invoiceId: string }; result: InvoiceRow };
-  'payment.record': { input: { invoiceId: string; method: 'card' | 'ach' | 'check' | 'cash' }; result: RecordPaymentResult };
+  'payment.record': { input: { invoiceId: string; method: 'card' | 'ach' | 'check' | 'cash'; /** O16: part payment; omitted = the whole balance */ amountCents?: number }; result: RecordPaymentResult };
 
   'photo.requestUpload': { input: RequestPhotoUploadInput; result: RequestPhotoUploadResult };
   'photo.attach': { input: AttachPhotoInput; result: JobPhotoRow };

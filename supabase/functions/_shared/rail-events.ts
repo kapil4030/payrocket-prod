@@ -2,9 +2,11 @@
 // state change + outbox emit live here, over Q, so PGlite contract tests and
 // the Deno function run the same code (the commands/* pattern).
 
+import { resolvePayment } from '@field-os/ledger';
 import { newId } from '@field-os/types';
 
 import type { Q } from './commands/context.ts';
+import { afterPaymentSettled, settledCents } from './commands/invoices.ts';
 import { paymentReceivedPlan } from './rails.ts';
 
 export interface FailedPaymentInfo {
@@ -53,12 +55,13 @@ export interface SettledPaymentInfo {
  * P0-2), extracted from the webhook transport so PGlite contract-tests it:
  *   - unknown rail_ref → null (an intent we never recorded; ignore);
  *   - already-succeeded → null (idempotent replay);
- *   - invoice already PAID → the stray payment is stamped failed, never
- *     booked (second intent, or card-after-check race) → null;
+ *   - the piece no longer fits the invoice (already paid, or it would
+ *     overpay — second intent, card-after-check race) → the stray payment
+ *     is stamped failed, never booked → null;
  *   - else: balanced ledger event keyed `stripe:{eventId}` (fee → expenses),
- *     payment succeeded, invoice paid, the JOB paid (the manual and mock
- *     paths always did this; the webhook path silently didn't), and the
- *     `invoice.paid` outbox row — one transaction, the caller's.
+ *     payment succeeded; if it clears the balance the invoice and JOB flip
+ *     to paid with an `invoice.paid` outbox row, otherwise an
+ *     `invoice.partially_paid` row (O16) — one transaction, the caller's.
  */
 export async function settleStripePayment(
   db: Q,
@@ -77,14 +80,24 @@ export async function settleStripePayment(
   const p = rows[0];
   if (p.status === 'succeeded') return null;
 
-  const { rows: invRows } = await db.query<{ status: string; job_id: string | null }>(
-    `select status, job_id from invoice where tenant_id = $1 and id = $2`,
+  const { rows: invRows } = await db.query<{ status: string; job_id: string | null; amount_cents: string | number }>(
+    `select status, job_id, amount_cents from invoice where tenant_id = $1 and id = $2 for update`,
     [p.tenant_id, p.invoice_id],
   );
-  if (invRows[0]?.status === 'paid') {
+  const inv = invRows[0];
+  const paidBefore = await settledCents(db, p.tenant_id, p.invoice_id);
+  // O16: the guard is now "would this piece overpay?", not "is it paid?" —
+  // a stray intent (a second tab, card-after-check) that no longer fits is
+  // stamped failed and never booked (the DB's invariant 4 would refuse it).
+  let fit: ReturnType<typeof resolvePayment> | null = null;
+  if (inv && (inv.status === 'sent' || inv.status === 'overdue')) {
+    try { fit = resolvePayment(Number(inv.amount_cents), paidBefore, amountCents); } catch { fit = null; }
+  }
+  if (!inv || !fit) {
     await db.query(`update payment set status = 'failed' where id = $1`, [p.id]);
     return null;
   }
+  const remainingCents = fit.remainingAfterCents;
 
   const plan = paymentReceivedPlan(amountCents, feeCents, p.method as 'card');
   const idempotencyKey = `stripe:${stripeEventId}`;
@@ -111,16 +124,9 @@ export async function settleStripePayment(
   }
 
   await db.query(`update payment set status = 'succeeded', ledger_event_id = $2, settled_at = now() where id = $1`, [p.id, eventId]);
-  await db.query(`update invoice set status = 'paid', paid_via = $3, paid_at = now() where tenant_id = $1 and id = $2`, [p.tenant_id, p.invoice_id, p.method]);
-  if (invRows[0]?.job_id) {
-    await db.query(
-      `update job set status = 'paid', updated_at = now() where tenant_id = $1 and id = $2 and status = 'invoiced'`,
-      [p.tenant_id, invRows[0].job_id],
-    );
-  }
-  await db.query(
-    `insert into domain_event_outbox (id, tenant_id, type, payload) values ($1, $2, 'invoice.paid', $3)`,
-    [newId(), p.tenant_id, { invoice_id: p.invoice_id, amount_cents: amountCents }],
-  );
+  await afterPaymentSettled(db, {
+    tenantId: p.tenant_id, invoiceId: p.invoice_id, jobId: inv.job_id, customerId: p.customer_id, paymentId: p.id,
+    amountCents, method: p.method, settles: fit.settles, remainingCents, at: now(),
+  });
   return { tenantId: p.tenant_id, invoiceId: p.invoice_id, amountCents };
 }

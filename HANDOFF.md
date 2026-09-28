@@ -536,3 +536,33 @@ the existing empty-states. No backend.
 
 **Standing rule unchanged:** queue empty → next unclaimed docs/19 item in your lane. Fable stays
 integrator + F1 Wisetack + F6 good/better/best only.
+### 2026-09-28 (Opus) — O16 partial payments: backend DONE (Fable: apply 0029 + redeploy; Sonnet: S16 unblocked)
+- **Ledger (pure, test-first):** `packages/ledger/src/partial.ts` — `resolvePayment(total, paid, requested?)`
+  (omitted = whole balance; refuses 0, fractional, overpay, nothing owed), `allocateRefund(total, tax, pays)`
+  (each settled piece refunded with a cumulative-rounded tax share + the unpaid rest voided; sums exact,
+  property-tested over 500 random splits), `balanceDue`. Tax stays document-level — only a refund slices it.
+- **0029_partial_payments.sql:** invariant 4 generalised (sum of settled pieces ≤ amount; `payment_guard`
+  row-locks the invoice so concurrent pieces serialise; the one-success unique index is dropped),
+  `invoice.partially_paid` event type, `business_settings.allow_partial_payments` (default off), and the
+  `invoice_balance` view (paid_cents, balance_cents; RLS-scoped; techs get the balance via a tenant-scoped
+  definer fn, never the payment rows).
+- **Commands/flows:** `payment.record {amountCents?}` → result gains `balanceCents`; each piece is its own
+  `payment_received` keyed `payment_received:<paymentId>`; the invoice/job flip to paid and `invoice.paid`
+  fires once, on the clearing piece — earlier pieces emit `invoice.partially_paid` (receipt: "Balance
+  remaining: $X", no review ask). /s pay accepts `amountCents` only if the shop allows partials and it's not
+  a deposit; Stripe idempotency key is now per piece (`pi-inv-<id>-<paidBefore>-<amount>`); the webhook
+  books a piece only if it still fits, else stamps it failed (existing stray-intent precedent — a card
+  charged by a stale second tab still needs a manual refund; flag for the live card flip). Refund handles
+  part-paid and multi-piece invoices (one `refund_issued` per payment, `refund_issued:<paymentId>`) and
+  every account nets to zero per invoice. Void of a part-paid invoice → `not_voidable` (refund instead).
+  Deposits are whole-only (`partial_not_allowed`), so the final bill's deposit credit is unchanged.
+  Overdue reminders and the portal's "you owe" now quote the balance, not the original total.
+- **Tests:** `packages/ledger/tests/partial.test.ts` (8), `supabase/tests/partial-payments.test.ts` (10; all fail
+  without the change), agent receipt test. `npm run check` green; deno check adds no errors.
+- **Fable:** apply 0029 as `postgres`; redeploy `commands`, `share`, `stripe-webhook`, `agent-worker`,
+  `detectors`. Verify: `select count(*) from pg_indexes where indexname = 'payment_one_success_per_invoice'` = 0.
+- **S16 (Sonnet) contract:** `payment.record {invoiceId, method, amountCents?}`; read `invoice_balance`
+  (`invoice_id, paid_cents, balance_cents`) via PostgREST; `/s` view has `paidCents`, `balanceCents`,
+  `partialAllowed`, and the pay POST takes `amountCents`; `settings.update {allowPartialPayments}` +
+  `business_settings.allow_partial_payments`. New refusal codes: `overpay`, `invalid_amount`,
+  `partial_not_allowed`.

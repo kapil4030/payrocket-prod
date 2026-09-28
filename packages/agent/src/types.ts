@@ -18,6 +18,8 @@ export type DomainEvent =
   | { type: 'job.created'; at: string; jobId: string; technicianId: string | null; trade: string; date: string; address?: string; title?: string; startTime?: string; endTime?: string }
   | { type: 'invoice.overdue'; at: string; invoiceId: string; customerId: string; amount: number; daysOverdue: number; remindersSent: number; daysSinceLastReminder: number | null }
   | { type: 'invoice.paid'; at: string; invoiceId: string; customerId: string; amount: number; method: string; customerName: string; phone: string | null; reviewLink: string; title: string }
+  /** O16: part of an invoice was paid; `remaining` is still owed. No review ask until it's paid in full. */
+  | { type: 'invoice.partially_paid'; at: string; invoiceId: string; customerId: string; amount: number; remaining: number; method: string; customerName: string; phone: string | null; title: string }
   | { type: 'payment.failed'; at: string; invoiceId: string; customerId: string; amount: number; reason: string }
   | { type: 'message.received'; at: string; threadId: string; customerId: string; text: string }
   | { type: 'cashflow.negative'; at: string; weekOf: string; projected: number; drivers: string[] }

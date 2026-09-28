@@ -70,13 +70,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return asJson({ ok: true, ...out });
       }
       let decision: unknown; let note = '';
+      // O16: an optional part payment, whole cents (the /s page sends it only where the shop allows partials).
+      let payCents: number | undefined;
+      const asCents = (v: unknown) => (v === undefined || v === null || v === '' ? undefined : Number(v));
       if ((req.headers.get('content-type') ?? '').includes('application/json')) {
         const body = await req.json().catch(() => ({}));
         decision = body?.decision; note = typeof body?.note === 'string' ? body.note : '';
+        payCents = asCents(body?.amountCents);
       } else {
         const form = await req.formData().catch(() => null);
         decision = form?.get('decision');
         note = typeof form?.get('note') === 'string' ? String(form.get('note')) : '';
+        payCents = asCents(form?.get('amountCents'));
       }
       if (decision === 'pay') {
         // Customer self-pay — REAL rails only (docs/17 P0-1): on the mock
@@ -102,9 +107,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
           const q = asQ(tx);
           const pay = await startSharePayment(q, secret, code, {
             railsMode,
+            amountCents: payCents,
             rails: messagingFromEnv((k) => Deno.env.get(k)),
             publishableKey: Deno.env.get('STRIPE_PUBLISHABLE_KEY') ?? undefined,
-            createIntent: railsMode === 'mock' ? undefined : async (amountCents, metadata) => {
+            createIntent: railsMode === 'mock' ? undefined : async (amountCents, metadata, idempotencyKey) => {
               const body = new URLSearchParams({
                 amount: String(amountCents), currency: 'usd',
                 'automatic_payment_methods[enabled]': 'true',
@@ -114,9 +120,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
                 method: 'POST',
                 headers: {
                   authorization: `Bearer ${sk}`, 'content-type': 'application/x-www-form-urlencoded',
-                  // One intent per invoice, ever (docs/17 P0-2): a second Pay
-                  // tap gets the SAME intent + client_secret back from Stripe.
-                  'Idempotency-Key': `pi-inv-${metadata.invoice_id}`,
+                  // One intent per piece (docs/17 P0-2, O16): a second Pay tap
+                  // for the same amount at the same balance gets the SAME
+                  // intent + client_secret back from Stripe.
+                  'Idempotency-Key': idempotencyKey,
                 },
                 body,
               });

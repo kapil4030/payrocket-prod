@@ -214,6 +214,21 @@ test('paymentReceipt: every settle texts a receipt; no phone, no send', () => {
   assert.equal(decide({ ...paid, phone: null }, { now: NOW }).filter((p) => p.action.kind === 'send_receipt').length, 0);
 });
 
+test('paymentReceipt (O16): a part payment texts a receipt with the balance left and asks for no review yet', () => {
+  const part = {
+    type: 'invoice.partially_paid' as const, at: NOW, invoiceId: 'inv1', customerId: 'c1',
+    amount: 200, remaining: 250, method: 'check', customerName: 'Dana Fox', phone: '+12125550001', title: 'Furnace swap',
+  };
+  const props = decide(part, { now: NOW });
+  const receipt = props.find((p) => p.action.kind === 'send_receipt');
+  assert.ok(receipt, 'receipt proposed');
+  assert.equal(receipt.trust, 'auto');
+  const text = (receipt.action as { text: string }).text;
+  assert.match(text, /\$200\.00 received by check for "Furnace swap"\. Balance remaining: \$250\.00/);
+  assert.doesNotMatch(text, /all set/);
+  assert.ok(!props.some((p) => p.action.kind === 'send_review_ask'), 'review ask waits for payment in full');
+});
+
 test('eveningDigest: always auto, always informational, phrasing matches the doc example', () => {
   const busy = decide({ type: 'digest.evening', at: NOW, date: '2026-09-25', jobsCompleted: 3, collected: 234_000, quotesOut: 2, needsAttention: 1 }, ctx());
   assert.equal(busy.length, 1);

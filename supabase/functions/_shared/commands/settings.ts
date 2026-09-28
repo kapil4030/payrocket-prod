@@ -14,6 +14,7 @@ export interface SettingsRow {
   review_link?: string;
   inbound_number?: string;
   tax_rate_bps?: number;
+  allow_partial_payments?: boolean;
 }
 
 export interface UpdateSettingsInput {
@@ -25,6 +26,8 @@ export interface UpdateSettingsInput {
   inboundNumber?: string;
   /** default sales-tax rate in basis points (1025 = 10.25%); applied at quote/invoice creation (0023) */
   taxRateBps?: number;
+  /** O16: customers may pay part of an invoice from their link (never a deposit); staff can always record a part payment */
+  allowPartialPayments?: boolean;
 }
 
 export type TrustLevelName = 'auto' | 'draft' | 'human';
@@ -76,7 +79,7 @@ export async function tightenTrust(ctx: CommandCtx, input: TightenTrustInput): P
 
 export async function updateSettings(ctx: CommandCtx, patch: UpdateSettingsInput): Promise<SettingsRow> {
   requireRole(ctx, ['owner']);
-  if (patch.commissionSplit === undefined && patch.anyMemberCanClose === undefined && patch.reviewLink === undefined && patch.inboundNumber === undefined && patch.taxRateBps === undefined) {
+  if (patch.commissionSplit === undefined && patch.anyMemberCanClose === undefined && patch.reviewLink === undefined && patch.inboundNumber === undefined && patch.taxRateBps === undefined && patch.allowPartialPayments === undefined) {
     throw new CommandError('empty_patch', 'nothing to change');
   }
   if (patch.taxRateBps !== undefined && (!Number.isInteger(patch.taxRateBps) || patch.taxRateBps < 0 || patch.taxRateBps > 2000)) {
@@ -88,6 +91,9 @@ export async function updateSettings(ctx: CommandCtx, patch: UpdateSettingsInput
   if (patch.inboundNumber !== undefined && sameNumber(patch.inboundNumber, ctx.rails?.centralNumber)) {
     throw new CommandError('number_taken', "that's Payrocket's shared texting number — it can't belong to one business");
   }
+  if (patch.allowPartialPayments !== undefined && typeof patch.allowPartialPayments !== 'boolean') {
+    throw new CommandError('invalid_settings', 'allowPartialPayments must be true or false');
+  }
   if (patch.commissionSplit !== undefined && !['hours', 'equal', 'role'].includes(patch.commissionSplit)) {
     throw new CommandError('invalid_settings', 'commissionSplit must be hours, equal, or role');
   }
@@ -97,20 +103,21 @@ export async function updateSettings(ctx: CommandCtx, patch: UpdateSettingsInput
   let rows: SettingsRow[];
   try {
     ({ rows } = await ctx.db.query<SettingsRow>(
-      `insert into business_settings (tenant_id, commission_split, any_member_can_close, review_link, inbound_number, tax_rate_bps, updated_at)
-       values ($1, coalesce($2, 'hours'::commission_split), coalesce($3, false), coalesce($5, ''), coalesce($6, ''), coalesce($7, 0), $4)
+      `insert into business_settings (tenant_id, commission_split, any_member_can_close, review_link, inbound_number, tax_rate_bps, allow_partial_payments, updated_at)
+       values ($1, coalesce($2, 'hours'::commission_split), coalesce($3, false), coalesce($5, ''), coalesce($6, ''), coalesce($7, 0), coalesce($8, false), $4)
        on conflict (tenant_id) do update set
          commission_split     = coalesce($2, business_settings.commission_split),
          any_member_can_close = coalesce($3, business_settings.any_member_can_close),
          review_link          = coalesce($5, business_settings.review_link),
          inbound_number       = coalesce($6, business_settings.inbound_number),
          tax_rate_bps         = coalesce($7, business_settings.tax_rate_bps),
+         allow_partial_payments = coalesce($8, business_settings.allow_partial_payments),
          updated_at           = $4
-       returning tenant_id, commission_split, any_member_can_close, review_link, inbound_number, tax_rate_bps`,
+       returning tenant_id, commission_split, any_member_can_close, review_link, inbound_number, tax_rate_bps, allow_partial_payments`,
       [ctx.tenantId, patch.commissionSplit ?? null, patch.anyMemberCanClose ?? null, ctx.now(),
        patch.reviewLink === undefined ? null : patch.reviewLink.trim(),
        patch.inboundNumber === undefined ? null : patch.inboundNumber.trim(),
-       patch.taxRateBps ?? null],
+       patch.taxRateBps ?? null, patch.allowPartialPayments ?? null],
     ));
   } catch (e) {
     // 0005's unique index: one tenant per number.

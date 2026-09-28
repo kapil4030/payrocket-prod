@@ -7,6 +7,7 @@
 // recorded actor is the tenant owner (the system-attribution convention from
 // agent-worker) with the description noting the customer decided via link.
 
+import { balanceDue } from '@field-os/ledger';
 import type { Q } from './commands/context.ts';
 import type { CommandCtx } from './commands/context.ts';
 import { CommandError, emitOutbox, logActivity } from './commands/context.ts';
@@ -115,6 +116,11 @@ export interface ShareView {
   /** Sales tax included in totalCents (0023), with the rate for display. */
   taxCents?: number;
   taxRateBps?: number;
+  /** Invoices only (O16): settled so far, what's still owed, and whether the
+   * customer may pay part of it from the link (shop setting; never a deposit). */
+  paidCents?: number;
+  balanceCents?: number;
+  partialAllowed?: boolean;
 }
 
 /** Load what the customer sees. Read-only; scoped by the token's tenant. */
@@ -161,8 +167,10 @@ export async function loadShare(db: Q, secret: string, code: string, nowMs = Dat
       decidable: pending.length > 0,
     };
   }
-  const { rows } = await db.query<{ title: string; status: string; amount_cents: string | number; tax_cents: string | number; tax_rate_bps: number; line_items: ShareView['lineItems']; due_on: string | Date | null; customer_name: string; business_name: string }>(
-    `select i.title, i.status, i.amount_cents, i.tax_cents, i.tax_rate_bps, i.line_items, i.due_on, c.name as customer_name, t.name as business_name
+  const { rows } = await db.query<{ title: string; status: string; amount_cents: string | number; tax_cents: string | number; tax_rate_bps: number; line_items: ShareView['lineItems']; due_on: string | Date | null; customer_name: string; business_name: string; paid_cents: string | number; is_deposit: boolean; allow_partial: boolean | null }>(
+    `select i.title, i.status, i.amount_cents, i.tax_cents, i.tax_rate_bps, i.line_items, i.due_on, c.name as customer_name, t.name as business_name,
+            i.is_deposit, (select allow_partial_payments from business_settings b where b.tenant_id = i.tenant_id) as allow_partial,
+            (select coalesce(sum(p.amount_cents), 0) from payment p where p.tenant_id = i.tenant_id and p.invoice_id = i.id and p.status = 'succeeded') as paid_cents
      from invoice i join customer c on c.tenant_id = i.tenant_id and c.id = i.customer_id
      join tenant t on t.id = i.tenant_id
      where i.tenant_id = $1 and i.id = $2`,
@@ -177,6 +185,9 @@ export async function loadShare(db: Q, secret: string, code: string, nowMs = Dat
     decidable: false,
     taxCents: Number(r.tax_cents) > 0 ? Number(r.tax_cents) : undefined,
     taxRateBps: Number(r.tax_cents) > 0 ? Number(r.tax_rate_bps) : undefined,
+    paidCents: Number(r.paid_cents),
+    balanceCents: r.status === 'sent' || r.status === 'overdue' ? balanceDue(Number(r.amount_cents), Number(r.paid_cents)) : 0,
+    partialAllowed: !!r.allow_partial && !r.is_deposit,
   };
 }
 
