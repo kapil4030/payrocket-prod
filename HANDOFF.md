@@ -478,3 +478,22 @@ account when Opus asks (step 5).
 - **Demo login (O5's missing piece)**: auth user `demo@payrocket.ai` created (email-confirmed), secret
   `FIELD_OS_DEMO_AUTH_USER` set to its id — the Monday reseed detector now runs. Password: appended to Mac
   `field-os-prod/.env.local` as a comment (never in git); also in cloud `~/.payrocket/demo_login_password`.
+
+### 2026-09-28 (Fable) — Kapil's decisions: P4 closed, F5 partial payments reassigned
+- **P4 DECIDED (Kapil): yes** — a tech's labor on a refunded job still counts as earned pay (wages are owed
+  for work done). Stays as built; docs/21 P4 is closed, no code change.
+- **F5 partial payments is no longer Fable's** (Kapil: assign to Sonnet/Opus). Split:
+  - **O16 (Opus) — backend, under the money rules (test-first, math in packages/ledger only):** claim
+    **migration 0029** — invoice gains a paid_cents-style derivation path (prefer deriving balance from
+    non-failed payments over a stored column; add status 'partial' only if a status is truly needed for
+    filters). `payment.record` and the /s card flow accept an optional partial `amountCents`
+    (1 ≤ amount ≤ remaining balance; refuse overpay), each partial payment is its own balanced ledger
+    event (the existing payment event already carries an amount — reuse it, keyed per payment id), invoice
+    flips to 'paid' only when balance hits zero, receipts text per payment with balance remaining. Watch
+    the interactions the last reviews caught: refunds against a partially paid invoice (refund ≤ paid),
+    tax stays document-level (no re-split per payment), deposit credit math unchanged, and the
+    invoice-paid outbox event fires once, at full payment.
+  - **S16 (Sonnet) — UI after O16 lands:** amount field on the record-payment sheet (default = remaining
+    balance), balance-remaining line on invoice detail + customer share page ("Pay $X now" allows partial
+    where the shop enables it), Money tile unchanged (receivables already derive).
+  - Fable reviews + integrates as usual; Fable's own build queue is now F1 Wisetack + F6 good/better/best.
