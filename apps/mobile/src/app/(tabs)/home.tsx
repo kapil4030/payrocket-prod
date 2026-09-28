@@ -51,6 +51,11 @@ export default function HomeScreen() {
   const anyLead = useSelect<{ id: string }>('lead', 'select=id&limit=1');
   const anyQuote = useSelect<{ id: string }>('estimate', 'select=id&limit=1');
   const anyInvoice = useSelect<{ id: string }>('invoice', 'select=id&limit=1');
+  // docs/19 S12: both now matter — 0020/0023 bill sales tax off this rate,
+  // and payouts (#7) pay out on hourly_rate_cents — so an owner who never
+  // opens Settings/Team silently ships $0 tax and $0 wages.
+  const taxSettings = useSelect<{ tax_rate_bps: number }>('business_settings', 'select=tax_rate_bps');
+  const anyRate = useSelect<{ id: string }>('app_user', 'select=id&hourly_rate_cents=gt.0&limit=1');
   const [seeding, setSeeding] = useState(false);
   // Earned-wage cash-out (docs/19 #7) — a tech's own "your pay" card.
   const cmd = useCommand();
@@ -227,9 +232,12 @@ export default function HomeScreen() {
       )}
 
       {!isTech && (() => {
-        const stepsLoaded = !anyTeam.loading && !anyLead.loading && !anyQuote.loading && !anyInvoice.loading;
+        const stepsLoaded = !anyTeam.loading && !anyLead.loading && !anyQuote.loading && !anyInvoice.loading
+          && !taxSettings.loading && !anyRate.loading;
         const steps = [
           { done: anyTeam.rows.length > 0, label: 'Add your first teammate', go: () => router.push('/team') },
+          { done: (taxSettings.rows[0]?.tax_rate_bps ?? 0) > 0, label: 'Set your sales-tax rate', go: () => router.push('/more') },
+          { done: anyRate.rows.length > 0, label: "Set a teammate's hourly rate", go: () => router.push('/team') },
           { done: anyLead.rows.length > 0, label: 'Capture your first lead', go: () => router.push('/inbox') },
           { done: anyQuote.rows.length > 0, label: 'Send your first quote', go: () => router.push('/(tabs)/customers') },
           { done: anyInvoice.rows.length > 0, label: 'Put an invoice on the books', go: () => router.push('/(tabs)/jobs') },
