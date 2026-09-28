@@ -14,19 +14,27 @@ const ACCOUNT_NAMES: Record<string, string> = {
   'business:expenses': 'Job Expenses',
   'business:payroll_expense': 'Payroll Expenses',
   'business:tax_withheld': 'Payroll Tax Liability',
+  'business:sales_tax_payable': 'Sales Tax Payable',
   'business:financing_liability': 'Working Capital Advances',
   'external:customer': 'Customer Clearing',
   'external:bank': 'Bank Clearing',
   'external:vendor': 'Vendor Clearing',
   'external:lender': 'Lender Clearing',
   'external:tax_authority': 'Tax Authority Clearing',
+  'external:processor': 'Payment Processor Fees',
 };
 
-function accountName(account: string): string {
+/** Accountant-facing name. Tech sub-accounts carry the person's NAME (an
+ * accountant can't reconcile a ULID); an unknown account is named generically
+ * rather than leaking an internal key into their books. */
+export function accountName(account: string, techNames: Map<string, string>): string {
   if (ACCOUNT_NAMES[account]) return ACCOUNT_NAMES[account];
   const tech = account.match(/^tech:(.+):(card|payable)$/);
-  if (tech) return tech[2] === 'card' ? `Tech Card — ${tech[1]}` : `Tech Payables — ${tech[1]}`;
-  return account;
+  if (tech) {
+    const who = techNames.get(tech[1]) ?? 'Technician';
+    return tech[2] === 'card' ? `Tech Card — ${who}` : `Tech Payables — ${who}`;
+  }
+  return `Other — ${account.replace(/^[a-z]+:/, '').replace(/_/g, ' ')}`;
 }
 
 const dollars = (cents: number) => (cents / 100).toFixed(2);
@@ -58,6 +66,10 @@ export async function exportJournal(ctx: CommandCtx, input: ExportJournalInput =
     [ctx.tenantId, input.from ?? null, input.to ?? null],
   );
 
+  const { rows: people } = await ctx.db.query<{ id: string; name: string }>(
+    `select id, name from app_user where tenant_id = $1`, [ctx.tenantId]);
+  const techNames = new Map(people.map((u) => [u.id, u.name]));
+
   const lines = ['JournalNo,JournalDate,Memo,Account,Debit,Credit'];
   const seen = new Set<string>();
   let journalNo = 0;
@@ -72,7 +84,7 @@ export async function exportJournal(ctx: CommandCtx, input: ExportJournalInput =
       String(numbered.get(r.event_id)),
       date,
       csvCell(memo),
-      csvCell(accountName(r.account)),
+      csvCell(accountName(r.account, techNames)),
       delta > 0 ? dollars(delta) : '',
       delta < 0 ? dollars(-delta) : '',
     ].join(','));

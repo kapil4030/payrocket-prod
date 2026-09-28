@@ -31,16 +31,36 @@ const GROUPS: { key: InvListRow['status'][]; label: string; tone: 'danger' | 'wa
 
 interface BalanceRow { account: string; balance_cents: string | number }
 
+type ExportPeriod = 'last_month' | 'this_month' | 'this_year' | 'all';
+const EXPORT_PERIODS: { key: ExportPeriod; label: string }[] = [
+  { key: 'last_month', label: 'Last month' },
+  { key: 'this_month', label: 'This month' },
+  { key: 'this_year', label: 'This year' },
+  { key: 'all', label: 'Everything' },
+];
+/** Calendar bounds (local dates, inclusive) for the accountant export. */
+function periodRange(p: ExportPeriod, now = new Date()): { from?: string; to?: string } {
+  const d = (y: number, m: number, day: number) => {
+    const x = new Date(y, m, day);
+    return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  };
+  const y = now.getFullYear(); const m = now.getMonth();
+  if (p === 'last_month') return { from: d(y, m - 1, 1), to: d(y, m, 0) };
+  if (p === 'this_month') return { from: d(y, m, 1), to: d(y, m, now.getDate()) };
+  if (p === 'this_year') return { from: d(y, 0, 1), to: d(y, m, now.getDate()) };
+  return {};
+}
+
 export default function MoneyScreen() {
   const invoices = useSelect<InvListRow>('invoice', 'select=id,customer_id,title,status,amount_cents,due_on&order=due_on.asc.nullslast');
   const store = useSessionStore();
   const session = useSession();
   const [exporting, setExporting] = useState(false);
   // The books, handed to the accountant: QBO journal CSV (web download).
-  async function exportBooks() {
+  async function exportBooks(period: ExportPeriod) {
     setExporting(true);
     try {
-      const out = await store.client().command('ledger.exportJournal', {});
+      const out = await store.client().command('ledger.exportJournal', periodRange(period));
       if (typeof document !== 'undefined') {
         const a = document.createElement('a');
         a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(out.csv);
@@ -142,7 +162,14 @@ export default function MoneyScreen() {
           </View>
           <Text style={styles.balanceNote}>Straight from your books — every dollar recorded at the moment it moved, nothing estimated.</Text>
           {session.actor?.role === 'owner' && (
-            <Button label={exporting ? 'Exporting…' : 'Export for your accountant (CSV)'} variant="ghost" onPress={() => void exportBooks()} disabled={exporting} />
+            <View style={{ marginTop: Spacing.sm }}>
+              <Text style={styles.balanceNote}>Export for your accountant — QuickBooks journal CSV:</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs }}>
+                {EXPORT_PERIODS.map((p) => (
+                  <Button key={p.key} label={exporting ? 'Exporting…' : p.label} variant="ghost" onPress={() => void exportBooks(p.key)} disabled={exporting} />
+                ))}
+              </View>
+            </View>
           )}
         </Card>
       )}
