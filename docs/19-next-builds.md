@@ -43,8 +43,8 @@ Ordered by tier; within a tier, top-down. Claim an item in HANDOFF before starti
 12. **Quote follow-up policy** — F. ✅ **shipped as O13** (migration 0027: estimate sent + 3 days silent
     → ONE drafted nudge, trust dial "Following up on quiet quotes").
 13. **Evening digest** — F. ✅ **shipped** (detector + notify: "Today: N jobs done, $X collected, …").
-14. **Review asks after the paid job** — wire the existing send_review_ask action to an invoice.paid
-    trigger + per-tenant review link in settings (F), settings field (S).
+14. **Review asks after the paid job** — F/S. ✅ **shipped** (invoice.paid → thank-you text with the
+    tenant's review link; More > settings field to set it, trust dial governs it).
 15. **Agent shows its work on Home** — S. ✅ **shipped**.
 
 ## Tier 4 — field usability
@@ -54,7 +54,8 @@ Ordered by tier; within a tier, top-down. Claim an item in HANDOFF before starti
 17. **Job templates from the price book** — F/S. ✅ **shipped** (one-tap "Furnace tune-up" quote).
 18. **Global search UI** — S. ✅ **shipped** (Opus — ⌘K/Ctrl+K, sidebar, phone header).
 19. **Good/better/best quotes** — F schema + share page, S editor. Proven conversion lever on big tickets.
-20. **Property notes surfaced on the tech's job card** — S wiring (gate codes, dog's name — data exists).
+20. **Property notes surfaced on the tech's job card** — S. ✅ **shipped** ("Getting there" access-notes
+    callout on the job screen).
 
 ## Tier 5 — platform & ops
 
