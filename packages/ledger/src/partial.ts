@@ -12,7 +12,7 @@
 import { depositTaxSplit } from './post.ts';
 
 export class LedgerAmountError extends Error {
-  code: 'invalid_amount' | 'overpay' | 'nothing_owed';
+  code: 'invalid_amount' | 'overpay' | 'nothing_owed' | 'over_refund';
   constructor(code: LedgerAmountError['code'], message: string) {
     super(`${code}: ${message}`);
     this.code = code;
@@ -48,35 +48,88 @@ export function resolvePayment(
 }
 
 /**
- * Refund of an invoice paid in one or more pieces. Every settled payment goes
- * back in full, each with its share of the document's tax; whatever was never
- * paid is voided (receivable written off, its tax share reversed) so the
- * invoice's books close to zero. Tax shares are allocated CUMULATIVELY
- * (round(cumPaid × tax / total) differences), so the pieces always sum to the
- * exact tax and no slice's tax can exceed its amount.
+ * The sales-tax share of one reversal (refund, write-off, void of the rest)
+ * of a document with `taxCents` on `totalCents`, given how much of the
+ * document was already reversed. Cumulative — round(after × tax / total) −
+ * round(before × tax / total) — so any sequence of reversals sums to exactly
+ * the document's tax and no slice exceeds its own amount.
+ */
+export function taxSlice(totalCents: number, taxCents: number, reversedBeforeCents: number, amountCents: number): number {
+  if (![totalCents, taxCents, reversedBeforeCents, amountCents].every(isCents) || totalCents < 0 || taxCents < 0 || reversedBeforeCents < 0) {
+    throw new Error('taxSlice: inputs must be non-negative integer cents');
+  }
+  if (amountCents <= 0) throw new Error('taxSlice: amount must be positive');
+  if (taxCents > totalCents) throw new Error('taxSlice: tax exceeds the invoice total');
+  if (reversedBeforeCents + amountCents > totalCents) throw new Error('taxSlice: reversal would run past the invoice total');
+  const at = (n: number) => depositTaxSplit(n, taxCents, totalCents).depositTaxCents;
+  return at(reversedBeforeCents + amountCents) - at(reversedBeforeCents);
+}
+
+/**
+ * Full refund. Every piece still refundable goes back in full, each with its
+ * share of the document's tax; whatever was never paid is voided (receivable
+ * written off, its tax share reversed) so the invoice's books close to zero.
+ * `reversedBeforeCents` = what earlier partial refunds and write-offs already
+ * reversed, so this picks up exactly where they left off.
  */
 export function allocateRefund(
   totalCents: number,
   taxCents: number,
   payments: { id: string; amountCents: number }[],
+  reversedBeforeCents = 0,
 ): { refunds: { id: string; amountCents: number; taxCents: number }[]; voided: { amountCents: number; taxCents: number } } {
   if (!isCents(totalCents) || !isCents(taxCents) || totalCents < 0 || taxCents < 0) {
     throw new Error('allocateRefund: totals must be non-negative integer cents');
   }
+  if (!isCents(reversedBeforeCents) || reversedBeforeCents < 0 || reversedBeforeCents > totalCents) {
+    throw new Error('allocateRefund: prior reversals must be integer cents within the total');
+  }
   if (taxCents > totalCents) throw new Error('allocateRefund: tax exceeds the invoice total');
   if (payments.length === 0) throw new Error('allocateRefund: nothing to refund');
-  let cum = 0;
-  let cumTax = 0;
+  let cum = reversedBeforeCents;
   const refunds = payments.map((p) => {
     if (!isCents(p.amountCents) || p.amountCents <= 0) throw new Error('allocateRefund: payment amounts must be positive integer cents');
+    if (cum + p.amountCents > totalCents) throw new Error('allocateRefund: payments exceed the invoice total');
+    const slice = taxSlice(totalCents, taxCents, cum, p.amountCents);
     cum += p.amountCents;
-    if (cum > totalCents) throw new Error('allocateRefund: payments exceed the invoice total');
-    const upTo = depositTaxSplit(cum, taxCents, totalCents).depositTaxCents;
-    const slice = upTo - cumTax;
-    cumTax = upTo;
     return { id: p.id, amountCents: p.amountCents, taxCents: slice };
   });
-  return { refunds, voided: { amountCents: totalCents - cum, taxCents: taxCents - cumTax } };
+  const voidCents = totalCents - cum;
+  return { refunds, voided: { amountCents: voidCents, taxCents: voidCents > 0 ? taxSlice(totalCents, taxCents, cum, voidCents) : 0 } };
+}
+
+/**
+ * Partial refund of a paid invoice: `amountCents` back to the customer,
+ * taken from the NEWEST payment first, each piece capped at what's still
+ * refundable on that payment, each with its cumulative tax slice. Refuses a
+ * refund larger than everything still refundable (over_refund).
+ */
+export function allocatePartialRefund(
+  totalCents: number,
+  taxCents: number,
+  reversedBeforeCents: number,
+  refundableNewestFirst: { id: string; refundableCents: number }[],
+  amountCents: number,
+): { id: string; amountCents: number; taxCents: number }[] {
+  if (!isCents(amountCents) || amountCents <= 0) {
+    throw new LedgerAmountError('invalid_amount', 'a refund must be a whole number of cents above zero');
+  }
+  const available = refundableNewestFirst.reduce((s, p) => s + p.refundableCents, 0);
+  if (amountCents > available) {
+    throw new LedgerAmountError('over_refund', `only ${available} cents can still be refunded`);
+  }
+  let left = amountCents;
+  let cum = reversedBeforeCents;
+  const out: { id: string; amountCents: number; taxCents: number }[] = [];
+  for (const p of refundableNewestFirst) {
+    if (left === 0) break;
+    const take = Math.min(left, p.refundableCents);
+    if (take <= 0) continue;
+    out.push({ id: p.id, amountCents: take, taxCents: taxSlice(totalCents, taxCents, cum, take) });
+    cum += take;
+    left -= take;
+  }
+  return out;
 }
 
 /** What is still owed on an open invoice (display + reminders). Never

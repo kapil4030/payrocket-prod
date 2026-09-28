@@ -9,7 +9,7 @@
 // Amounts are recomputed from line items in cents — never trusted.
 
 import { newId } from '@field-os/types';
-import { allocateRefund, invoiceIssued, invoiceVoided, LedgerAmountError, paymentReceived, refundIssued, resolvePayment, salesTax } from '@field-os/ledger';
+import { allocatePartialRefund, allocateRefund, invoiceIssued, invoiceVoided, LedgerAmountError, paymentReceived, refundIssued, resolvePayment, salesTax } from '@field-os/ledger';
 import type { PaymentMethod } from '@field-os/ledger';
 import type { LedgerEvent } from '@field-os/ledger';
 
@@ -235,7 +235,7 @@ export async function voidInvoice(ctx: CommandCtx, invoiceId: string): Promise<I
     throw new CommandError('not_voidable', 'a paid invoice cannot be voided — refund it instead (later spine)');
   }
   if ((await settledCents(ctx.db, ctx.tenantId, invoiceId)) > 0) {
-    throw new CommandError('not_voidable', 'part of this invoice is already paid — refund it instead');
+    throw new CommandError('not_voidable', 'part of this invoice is already paid or adjusted — refund it instead');
   }
 
   const { rows } = await ctx.db.query<InvoiceRow>(
@@ -280,11 +280,25 @@ export interface RecordPaymentResult {
   balanceCents: number;
 }
 
-/** Cents already settled against an invoice (succeeded payments). */
+/** Cents already credited against an invoice: succeeded payments plus any
+ * balance write-offs (0031). What resolvePayment treats as "paid". */
 export async function settledCents(db: Q, tenantId: string, invoiceId: string): Promise<number> {
   const { rows } = await db.query<{ s: string | number }>(
-    `select coalesce(sum(amount_cents), 0) as s from payment
-     where tenant_id = $1 and invoice_id = $2 and status = 'succeeded'`,
+    `select coalesce((select sum(amount_cents) from payment
+                      where tenant_id = $1 and invoice_id = $2 and status = 'succeeded'), 0)
+          + coalesce((select sum(amount_cents) from invoice_adjustment
+                      where tenant_id = $1 and invoice_id = $2), 0) as s`,
+    [tenantId, invoiceId],
+  );
+  return Number(rows[0]?.s ?? 0);
+}
+
+/** How much of an invoice's revenue has already been reversed by partial
+ * refunds and write-offs — the running total the ledger's tax slices chain on. */
+export async function reversedCents(db: Q, tenantId: string, invoiceId: string): Promise<number> {
+  const { rows } = await db.query<{ s: string | number }>(
+    `select coalesce(sum(amount_cents), 0) as s from ledger_event
+     where tenant_id = $1 and refs ->> 'invoice_id' = $2 and kind::text in ('refund_issued', 'invoice_adjusted')`,
     [tenantId, invoiceId],
   );
   return Number(rows[0]?.s ?? 0);
@@ -299,6 +313,7 @@ export function resolveOrRefuse(totalCents: number, paidCents: number, requested
       const msg = e.code === 'overpay'
         ? `that's more than the $${((totalCents - paidCents) / 100).toFixed(2)} still owed`
         : e.code === 'nothing_owed' ? 'this invoice has nothing left to pay' : 'enter an amount above $0.00, in whole cents';
+      if (e.code === 'over_refund') throw new CommandError('over_refund', 'that is more than was paid and not yet refunded');
       throw new CommandError(e.code === 'nothing_owed' ? 'already_paid' : e.code, msg);
     }
     throw e;
@@ -406,19 +421,32 @@ export async function recordPayment(
   return { invoice: updated[0], payment: payment[0], balanceCents: amt.remainingAfterCents };
 }
 
+export type RefundResult = InvoiceRow & { refundedCents: number };
+
 /**
- * Refund (0019, owner-only; O16 for invoices paid in pieces). Every settled
- * payment goes back in full — its own balanced refund_issued event (cash out,
- * revenue and its share of sales tax given back), keyed per payment — and
- * whatever was never paid is written off with invoice_voided, so a partly
- * paid invoice's books close to zero too. Tax shares come from the ledger
- * (allocateRefund); the refund can never exceed what was paid. The payment
- * rows flip to 'refunded' and the invoice to 'refunded' (terminal). Card
- * money that REALLY moved through Stripe refuses until the vendor refund call
- * exists (docs/16 flip) — mock-settled cards (pi_mock_*) and check/cash book
- * directly.
+ * Refund (0019, owner-only; O16 pieces; 0031 partial).
+ *
+ * Without `amountCents` — the FULL refund: everything still refundable on
+ * each settled payment goes back (one refund_issued per payment, with its
+ * tax share), whatever was never paid is written off with invoice_voided, the
+ * payments flip to 'refunded' and the invoice to 'refunded' (terminal). Every
+ * account nets to zero for the invoice, including after earlier partial
+ * refunds and write-offs (the ledger chains the tax slices).
+ *
+ * With `amountCents` — a PARTIAL refund of a PAID invoice (a goodwill credit,
+ * a part returned): that much goes back, newest payment first, each piece
+ * capped at what's left on its payment (the DB refuses more — 0031
+ * refund_cap_guard). The invoice stays paid until everything is refunded.
+ * An OPEN invoice is corrected with invoice.adjust instead.
+ *
+ * Card money that REALLY moved through Stripe refuses until the vendor refund
+ * call exists (docs/16 flip) — mock cards and check/cash book directly.
  */
-export async function refundInvoice(ctx: CommandCtx, invoiceId: string): Promise<InvoiceRow> {
+export async function refundInvoice(
+  ctx: CommandCtx,
+  invoiceId: string,
+  opts: { amountCents?: number; reason?: string } = {},
+): Promise<RefundResult> {
   requireRole(ctx, ['owner']);
   const { rows: found } = await ctx.db.query<InvoiceRow>(
     `select ${RETURNING} from invoice where tenant_id = $1 and id = $2 for update`,
@@ -429,53 +457,91 @@ export async function refundInvoice(ctx: CommandCtx, invoiceId: string): Promise
   if (inv.status !== 'paid' && inv.status !== 'sent' && inv.status !== 'overdue') {
     throw new CommandError('not_refundable', 'only a paid or part-paid invoice can be refunded');
   }
-  const { rows: pays } = await ctx.db.query<{ id: string; method: string; rail: string; rail_ref: string; amount_cents: string | number }>(
-    `select id, method::text as method, rail::text as rail, rail_ref, amount_cents from payment
-     where tenant_id = $1 and invoice_id = $2 and status = 'succeeded'
-     order by settled_at, id`,
+  const partial = opts.amountCents !== undefined && opts.amountCents !== null;
+  if (partial && inv.status !== 'paid') {
+    throw new CommandError('not_refundable', 'a part refund is for a paid invoice — use Adjust balance to take money off an open one');
+  }
+  const reason = (opts.reason ?? '').trim().slice(0, 300);
+  const { rows: pays } = await ctx.db.query<{ id: string; method: string; rail: string; rail_ref: string; amount_cents: string | number; refunded: string | number }>(
+    `select p.id, p.method::text as method, p.rail::text as rail, p.rail_ref, p.amount_cents,
+            coalesce((select sum(e.amount_cents) from ledger_event e where e.tenant_id = p.tenant_id
+                      and e.kind::text = 'refund_issued' and e.refs ->> 'payment_id' = p.id), 0) as refunded
+     from payment p where p.tenant_id = $1 and p.invoice_id = $2 and p.status = 'succeeded'
+     order by p.settled_at, p.id`,
     [ctx.tenantId, invoiceId],
   );
-  if (pays.length === 0) {
-    throw new CommandError('not_refundable', inv.status === 'paid' ? 'no settled payment on this invoice' : 'nothing has been paid on this invoice yet');
+  const refundable = pays
+    .map((p) => ({ ...p, left: Number(p.amount_cents) - Number(p.refunded) }))
+    .filter((p) => p.left > 0);
+  if (refundable.length === 0) {
+    throw new CommandError('not_refundable', inv.status === 'paid' ? 'nothing left to refund on this invoice' : 'nothing has been paid on this invoice yet');
   }
   const isRealStripe = (p: { rail: string; rail_ref: string }) => p.rail === 'stripe' && !p.rail_ref.startsWith('pi_mock_');
-  if (pays.some(isRealStripe) && !ctx.vendor?.stripeRefund) {
+  const total = Number(inv.amount_cents);
+  const tax = Number(inv.tax_cents ?? 0);
+  const before = await reversedCents(ctx.db, ctx.tenantId, invoiceId);
+
+  let pieces: { id: string; amountCents: number; taxCents: number }[];
+  let voided = { amountCents: 0, taxCents: 0 };
+  if (partial) {
+    try {
+      pieces = allocatePartialRefund(total, tax, before,
+        [...refundable].reverse().map((p) => ({ id: p.id, refundableCents: p.left })), opts.amountCents as number);
+    } catch (e) {
+      if (e instanceof LedgerAmountError) {
+        throw new CommandError(e.code === 'over_refund' ? 'over_refund' : 'invalid_amount',
+          e.code === 'over_refund' ? 'that is more than was paid and not yet refunded' : 'enter an amount above $0.00, in whole cents');
+      }
+      throw e;
+    }
+  } else {
+    const plan = allocateRefund(total, tax, refundable.map((p) => ({ id: p.id, amountCents: p.left })), before);
+    pieces = plan.refunds;
+    voided = plan.voided;
+  }
+  const touched = pieces.map((r) => refundable.find((p) => p.id === r.id)!);
+  if (touched.some(isRealStripe) && !ctx.vendor?.stripeRefund) {
     throw new CommandError('rails_unavailable',
       'this was a real card payment — card refunds go through Stripe and arrive with the card rail flip; refund by check for now');
   }
 
   const refs = { invoiceId, jobId: inv.job_id ?? undefined, customerId: inv.customer_id };
-  const plan = allocateRefund(Number(inv.amount_cents), Number(inv.tax_cents ?? 0),
-    pays.map((p) => ({ id: p.id, amountCents: Number(p.amount_cents) })));
+  const batch = newId();
   let refunded = 0;
   const eventIds: string[] = [];
-  for (const r of plan.refunds) {
-    const pay = pays.find((p) => p.id === r.id)!;
+  for (const r of pieces) {
+    const pay = refundable.find((p) => p.id === r.id)!;
     const ev = refundIssued(ctx.now(), r.amountCents / 100, pay.method as PaymentMethod, { ...refs, paymentId: pay.id },
-      `Refund issued (${pay.method}): ${inv.title}`, r.taxCents / 100);
-    eventIds.push(await writeLedger(ctx, ev, `refund_issued:${pay.id}`));
-    await ctx.db.query(`update payment set status = 'refunded' where tenant_id = $1 and id = $2`, [ctx.tenantId, pay.id]);
+      `Refund issued (${pay.method}${partial ? ', part' : ''}): ${inv.title}${reason ? ` — ${reason}` : ''}`, r.taxCents / 100);
+    eventIds.push(await writeLedger(ctx, ev, `refund_issued:${pay.id}:${batch}`));
+    if (r.amountCents === pay.left) {
+      await ctx.db.query(`update payment set status = 'refunded' where tenant_id = $1 and id = $2`, [ctx.tenantId, pay.id]);
+    }
     refunded += r.amountCents;
   }
-  if (plan.voided.amountCents > 0) {
-    const ev = invoiceVoided(ctx.now(), plan.voided.amountCents / 100, refs,
-      `Unpaid balance written off with the refund: ${inv.title}`, plan.voided.taxCents / 100);
+  if (voided.amountCents > 0) {
+    const ev = invoiceVoided(ctx.now(), voided.amountCents / 100, refs,
+      `Unpaid balance written off with the refund: ${inv.title}`, voided.taxCents / 100);
     await writeLedger(ctx, ev, `invoice_voided:${invoiceId}`);
   }
+  const everythingBack = !partial || refundable.reduce((s, p) => s + p.left, 0) === refunded;
   const { rows: updated } = await ctx.db.query<InvoiceRow>(
-    `update invoice set status = 'refunded' where tenant_id = $1 and id = $2 returning ${RETURNING}`,
+    everythingBack
+      ? `update invoice set status = 'refunded' where tenant_id = $1 and id = $2 returning ${RETURNING}`
+      : `select ${RETURNING} from invoice where tenant_id = $1 and id = $2`,
     [ctx.tenantId, invoiceId],
   );
-  const methods = [...new Set(pays.map((p) => p.method))].join(' + ');
+  const methods = [...new Set(touched.map((p) => p.method))].join(' + ');
   await logActivity(ctx, 'payment_refunded', 'invoice', invoiceId,
-    `Refunded $${(refunded / 100).toFixed(2)} (${methods}): ${inv.title} — ledger ${eventIds.join(', ')}`);
+    `Refunded $${(refunded / 100).toFixed(2)}${partial ? ' (part)' : ''} (${methods}): ${inv.title}${reason ? ` — ${reason}` : ''} — ledger ${eventIds.join(', ')}`);
   await notifyTeam(ctx, 'payments', `Refund issued: $${(refunded / 100).toFixed(2)} for "${inv.title}".`);
   // Vendor money moves LAST (playbook: sends last): if Stripe refuses, the
   // throw rolls the whole transaction back and the invoice stays as it was.
-  for (const pay of pays) {
+  for (const r of pieces) {
+    const pay = refundable.find((p) => p.id === r.id)!;
     if (isRealStripe(pay) && ctx.vendor?.stripeRefund) {
-      await ctx.vendor.stripeRefund(pay.rail_ref, Number(pay.amount_cents), { tenant_id: ctx.tenantId, invoice_id: invoiceId, payment_id: pay.id });
+      await ctx.vendor.stripeRefund(pay.rail_ref, r.amountCents, { tenant_id: ctx.tenantId, invoice_id: invoiceId, payment_id: pay.id });
     }
   }
-  return updated[0];
+  return { ...updated[0], refundedCents: refunded };
 }

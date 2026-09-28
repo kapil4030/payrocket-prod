@@ -77,7 +77,10 @@ export async function loadPortalExtras(db: Q, secret: string, code: string, nowM
     // O16: what's still owed — part payments already made come off.
     `select coalesce(sum(i.amount_cents), 0) - coalesce((select sum(p.amount_cents) from payment p join invoice i2
               on i2.tenant_id = p.tenant_id and i2.id = p.invoice_id
-            where p.tenant_id = $1 and i2.customer_id = $2 and i2.status in ('sent', 'overdue') and p.status = 'succeeded'), 0) as due
+            where p.tenant_id = $1 and i2.customer_id = $2 and i2.status in ('sent', 'overdue') and p.status = 'succeeded'), 0)
+          - coalesce((select sum(a.amount_cents) from invoice_adjustment a join invoice i3
+              on i3.tenant_id = a.tenant_id and i3.id = a.invoice_id
+            where a.tenant_id = $1 and i3.customer_id = $2 and i3.status in ('sent', 'overdue')), 0) as due
      from invoice i where i.tenant_id = $1 and i.customer_id = $2 and i.status in ('sent', 'overdue')`,
     [tid, cid],
   );

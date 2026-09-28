@@ -651,3 +651,35 @@ balance, see her photos, and message the shop without ever needing a text link.
 **Sequencing:** Opus — O23 right after O17's current step (it unblocks both Sonnet items). Sonnet — S22
 right after whichever of S2/S3 is in flight, then S23, then back to the run order (S16, S13, …).
 Migration 0030 claimed here for O23; next free after: **0031**.
+
+### 2026-09-28 (Opus) — Manual money corrections (Kapil ask) DONE — claims migration **0031** (next free: **0032**)
+Kapil: "allow the business to manually adjust a payment or refund." Three owner-only moves, each a balanced
+ledger event + a reason in the activity log; nothing edits a money row:
+- **Partial refund** — `invoice.refund {invoiceId, amountCents?, reason?}`. With `amountCents`: that much back
+  on a PAID invoice, newest payment first, capped per payment (DB `refund_cap_guard` refuses more); invoice
+  stays paid until everything is back, then `refunded`. Without: the full refund, which now picks up exactly
+  where earlier part refunds and write-offs left off (every account nets to zero per invoice, tested).
+  Result gains `refundedCents`. New code `over_refund`.
+- **Adjust balance (write-off)** — `invoice.adjust {invoiceId, amountCents, reason}` on a sent/overdue invoice:
+  discount after the fact, goodwill, short-pay. New ledger kind `invoice_adjusted` (receivable, revenue and
+  its tax share down together) + append-only `invoice_adjustment` row. Clearing the balance closes it as
+  paid (no customer receipt — no money arrived). Refuses: more than owed (`overpay`), all of an unpaid
+  invoice (`use_void`), deposits, paid invoices (`not_adjustable` → refund instead), blank reason.
+- **Reverse a payment** — `payment.reverse {paymentId, reason}`: a bounced check / cash entered twice / wrong
+  invoice. New ledger kind `payment_reversed` (cash down, receivable back), payment status `reversed`, a paid
+  invoice reopens (sent, or overdue past due) and its job goes back to invoiced. Correcting an amount =
+  reverse + record the right one. Refused for real card money (`use_refund`) and after any refund.
+- **Ledger** (pure, tested): `taxSlice` (one cumulative tax chain across all reversals), `allocatePartialRefund`,
+  `allocateRefund(…, reversedBefore)`, builders `invoiceAdjusted`, `paymentReversed`.
+- **DB (0031):** invariant 4 is now payments + write-offs ≤ amount (both guards row-lock the invoice); paid →
+  sent/overdue allowed only when a reversal really dropped the credit; `invoice_balance` gains
+  `adjusted_cents`, `refunded_cents`. /s, portal "you owe" and overdue reminders subtract write-offs.
+- **Tests:** `packages/ledger/tests/adjust.test.ts` (5), `supabase/tests/payment-adjustments.test.ts` (9);
+  webhook-contract now runs on all migrations. Check green; deno check = baseline.
+- **Fable:** apply 0031; redeploy `commands`, `share`, `stripe-webhook`, `detectors`.
+- **S16 (Sonnet) — add to the invoice screen:** "Refund part…" (amount + reason) next to Refund on paid
+  invoices; "Adjust balance…" (amount + reason) on open ones; a "Reverse" action on each recorded
+  payment row (reason required, confirm sheet — "It's owed again"). Show adjusted/refunded lines from
+  `invoice_balance`; never compute them client-side.
+- **Known limit:** reversing a payment on a job whose tech already cashed out earned pay can leave that tech
+  over-paid; payout approval re-derives availability (P2), but money already sent isn't clawed back.

@@ -12,6 +12,7 @@ import { advanceJobStatus, assignCrew, assignTechnician, clockIn, clockOut, crea
 import { tightenTrust, updateSettings } from './settings.ts';
 import { getSite, updateSite } from './site.ts';
 import { createInvoice, createInvoiceFromJob, recordPayment, sendInvoice, voidInvoice, refundInvoice } from './invoices.ts';
+import { adjustInvoice, reversePayment } from './adjustments.ts';
 import { approveProposal, dismissProposal } from './proposals.ts';
 import { draftFromWords, savePriceBookItem } from './pricebook.ts';
 import { logExpense } from './expenses.ts';
@@ -117,7 +118,9 @@ export const COMMANDS: Record<string, Handler> = {
 
   'invoice.createFromJob': (ctx, i) => createInvoiceFromJob(ctx, i?.jobId),
   'invoice.create': (ctx, i) => createInvoice(ctx, i),
-  'invoice.refund': (ctx, i) => refundInvoice(ctx, i?.invoiceId),
+  'invoice.refund': (ctx, i) => refundInvoice(ctx, i?.invoiceId, { amountCents: i?.amountCents, reason: i?.reason }),
+  'invoice.adjust': (ctx, i) => adjustInvoice(ctx, i),
+  'payment.reverse': (ctx, i) => reversePayment(ctx, i),
   'invoice.send': (ctx, i) => sendInvoice(ctx, i?.invoiceId),
   'invoice.void': (ctx, i) => voidInvoice(ctx, i?.invoiceId),
   'payment.record': (ctx, i) => recordPayment(ctx, i),

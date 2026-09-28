@@ -16,7 +16,8 @@ import type { ApproveEstimateResult, CreateEstimateInput, EstimateRow, UpdateEst
 import type { AssignCrewInput, ChecklistItem, CrewRow, JobRow, UpdateJobDetailsInput } from './jobs.ts';
 import type { SettingsRow, TightenTrustInput, TrustDialRow, UpdateSettingsInput } from './settings.ts';
 import type { SiteRow, UpdateSiteInput } from './site.ts';
-import type { InvoiceRow, RecordPaymentResult } from './invoices.ts';
+import type { InvoiceRow, RecordPaymentResult, RefundResult } from './invoices.ts';
+import type { AdjustInvoiceResult, ReversePaymentResult } from './adjustments.ts';
 import type { ProposalRow } from './proposals.ts';
 import type { DraftFromWordsInput, DraftFromWordsResult, PriceBookItemRow, SavePriceBookItemInput } from './pricebook.ts';
 import type { LogExpenseInput, LogExpenseResult } from './expenses.ts';
@@ -172,7 +173,9 @@ export interface CommandContracts {
   'invoice.createFromJob': { input: { jobId: string }; result: InvoiceRow };
   'invoice.create': { input: { customerId: string; title: string; lineItems: LineItemIn[] }; result: InvoiceRow };
   'invoice.send': { input: { invoiceId: string }; result: InvoiceRow };
-  'invoice.refund': { input: { invoiceId: string }; result: InvoiceRow };
+  'invoice.refund': { input: { invoiceId: string; /** 0031: part refund of a paid invoice; omitted = refund everything */ amountCents?: number; reason?: string }; result: RefundResult };
+  'invoice.adjust': { input: { invoiceId: string; amountCents: number; reason: string }; result: AdjustInvoiceResult };
+  'payment.reverse': { input: { paymentId: string; reason: string }; result: ReversePaymentResult };
   'invoice.void': { input: { invoiceId: string }; result: InvoiceRow };
   'payment.record': { input: { invoiceId: string; method: 'card' | 'ach' | 'check' | 'cash'; /** O16: part payment; omitted = the whole balance */ amountCents?: number }; result: RecordPaymentResult };
 
@@ -206,7 +209,7 @@ export const COMMAND_NAMES = [
   'schedule.planWeek', 'schedule.applyPlan',
   'payout.availability', 'payout.request', 'payout.approve', 'payout.list',
   'proposal.approve', 'proposal.dismiss',
-  'invoice.createFromJob', 'invoice.create', 'invoice.send', 'invoice.refund', 'invoice.void', 'payment.record',
+  'invoice.createFromJob', 'invoice.create', 'invoice.send', 'invoice.refund', 'invoice.void', 'payment.record', 'invoice.adjust', 'payment.reverse',
   'photo.requestUpload', 'photo.attach', 'photo.setVisibility', 'photo.remove', 'photo.list',
   'template.save',
 ] as const satisfies readonly CommandName[];

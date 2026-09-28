@@ -157,6 +157,39 @@ export function refundIssued(
 }
 
 /**
+ * Part of an OPEN balance is written off by the owner (a discount after the
+ * fact, goodwill, a customer who short-paid). Same shape as a void, scoped to
+ * the amount: the receivable shrinks, and revenue and its share of sales tax
+ * come back — the business never earned that part. Tax share comes from
+ * taxSlice so repeated write-offs never drift from the document's tax.
+ */
+export function invoiceAdjusted(at: string, dollars: number, refs: LedgerRefs, memo = 'Balance adjusted', taxDollars = 0): LedgerEvent {
+  const c = toCents(dollars);
+  const tax = toCents(taxDollars);
+  if (tax < 0 || tax > c) throw new Error('invoiceAdjusted: tax must be between 0 and the amount');
+  const postings: Posting[] = [
+    { account: 'business:receivables', deltaCents: -c },
+    { account: 'business:revenue', deltaCents: c - tax },
+  ];
+  if (tax > 0) postings.push({ account: 'business:sales_tax_payable', deltaCents: tax });
+  return build('invoice_adjusted', at, dollars, memo, postings, refs);
+}
+
+/**
+ * A payment that was recorded but never really arrived — a bounced check,
+ * cash entered twice, the wrong invoice. The exact inverse of
+ * paymentReceived: cash back down, the receivable reopens. Revenue and tax are
+ * untouched (the sale still happened; the customer still owes).
+ */
+export function paymentReversed(at: string, dollars: number, method: PaymentMethod, refs: LedgerRefs, memo = 'Payment reversed'): LedgerEvent {
+  const c = toCents(dollars);
+  return build('payment_reversed', at, dollars, memo, [
+    { account: 'business:cash', deltaCents: -c },
+    { account: 'business:receivables', deltaCents: c },
+  ], refs, method);
+}
+
+/**
  * A technician cashes out earned pay. Instant-to-card credits their Payrocket
  * card (an internal move); standard/instant-to-bank sends it outside. An
  * instant-to-bank fee is deducted from the tech's gross by default.

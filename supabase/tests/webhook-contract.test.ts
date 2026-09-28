@@ -17,13 +17,16 @@
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { newId } from '@field-os/types';
 
 import { paymentReceivedPlan } from '../functions/_shared/rails.ts';
 
-const MIGRATION = readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8');
+// Every migration: the settle path reads 0029/0031 state (partial payments, write-offs).
+const MIGRATIONS = readdirSync(new URL('../migrations', import.meta.url))
+  .filter((f) => f.endsWith('.sql')).sort()
+  .map((f) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
 const T = newId();
 const OWNER = newId();
 const CUST = newId();
@@ -33,7 +36,7 @@ let db: PGlite;
 
 before(async () => {
   db = new PGlite();
-  await db.exec(MIGRATION);
+  for (const m of MIGRATIONS) await db.exec(m);
   await db.exec(`
     insert into tenant (id, name, slug) values ('${T}', 'Acme HVAC', 'acme');
     insert into app_user (id, tenant_id, role, name, phone) values ('${OWNER}', '${T}', 'owner', 'Kapil', '+15550001');

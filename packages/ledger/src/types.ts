@@ -39,6 +39,8 @@ export type LedgerEventKind =
   | 'invoice_voided'
   | 'payment_received'
   | 'refund_issued'
+  | 'invoice_adjusted' // part of an open balance written off (discount, goodwill, short-pay)
+  | 'payment_reversed' // a recorded payment undone (bounced check, entered in error)
   | 'payout' // technician cash-out (instant to card, or standard to bank)
   | 'payroll_run'
   | 'bill_paid'

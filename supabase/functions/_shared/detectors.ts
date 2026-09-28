@@ -40,7 +40,9 @@ export async function detectOverdueInvoices(db: Q, today: string): Promise<Detec
               'customerId', i.customer_id,
               -- O16: a reminder asks for what's still owed, not the original total.
               'amount', round((i.amount_cents - coalesce((select sum(p.amount_cents) from payment p
-                         where p.tenant_id = i.tenant_id and p.invoice_id = i.id and p.status = 'succeeded'), 0)) / 100.0, 2),
+                         where p.tenant_id = i.tenant_id and p.invoice_id = i.id and p.status = 'succeeded'), 0)
+                       - coalesce((select sum(a.amount_cents) from invoice_adjustment a
+                         where a.tenant_id = i.tenant_id and a.invoice_id = i.id), 0)) / 100.0, 2),
               'daysOverdue', ($1::date - i.due_on),
               'remindersSent', r.sent,
               'daysSinceLastReminder', case when r.last_at is null then null else ($1::date - r.last_at::date) end
