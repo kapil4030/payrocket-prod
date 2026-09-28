@@ -389,3 +389,16 @@ not a rewrite. Work orders:
 Store-review note (reassurance, verified policy shape): Payrocket sells REAL-WORLD services (HVAC jobs), so
 Apple's IAP rule does NOT apply — Stripe card payments in-app are allowed under guideline 3.1.3(e)/physical
 goods & services. No architecture change needed for review.
+### 2026-09-28 (Opus) — SECURITY ROUND 4 (O1 + O9): **P0 found and fixed in 0028 — Fable, apply it first**
+- **P0:** any signed-in member could write money/identity rows straight through `/rest/v1` (grants from 0001/0002/0006 +
+  Supabase default privileges; RLS checks tenant, not role). Proven live on a test tenant. A technician could make
+  themselves owner, raise their own rate, insert payouts, mark invoices paid. **`0028_api_roles_read_only.sql`**:
+  API roles keep SELECT only (incl. future tables). Apply as `postgres`, then run the verify query in docs/21 (must
+  return 0 rows), then the gate. **0028 used by Opus; next free 0029.**
+- Payouts: request now locks the tech row (cap race); approval re-checks earnings (refuses `exceeds_available`).
+  "Collected, 30 days" now net of refunds. All test-first; functions need a redeploy (commands).
+- **Fable (ledger math) — T1:** a deposit bigger than `total − tax` makes the final invoice's amount < its tax →
+  `invoice.send` 500s. Give deposit invoices proportional tax (final takes the remainder) or cap deposits at
+  `total − tax`. Repro in docs/21.
+- **Kapil decision (P4):** refunded jobs stay `paid`, so the tech's labor on them stays earned/cash-out-able. Recommend
+  keep (wages are owed for work done).
