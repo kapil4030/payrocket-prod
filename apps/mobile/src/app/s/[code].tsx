@@ -29,6 +29,11 @@ interface ShareView {
   depositCents?: number;
   taxCents?: number;
   taxRateBps?: number;
+  /** Invoices only (O16): settled so far, what's still owed, and whether a
+   * customer may pay less than the balance (shop setting; never a deposit). */
+  paidCents?: number;
+  balanceCents?: number;
+  partialAllowed?: boolean;
 }
 
 interface VisitView {
@@ -83,6 +88,9 @@ export default function CustomerSharePage() {
   const [cardUi, setCardUi] = useState<StripeUi | null>(null);
   const [cardOpen, setCardOpen] = useState(false);
   const [cardErr, setCardErr] = useState<string | null>(null);
+  const [payAmount, setPayAmount] = useState('');
+  const [payingPart, setPayingPart] = useState(false);
+  const [payingCents, setPayingCents] = useState<number | null>(null);
   // docs/19 S11: a clean print of just this card, chrome-free — a homeowner
   // printing a paid invoice or visit summary shouldn't get the whole page.
   usePrintArea('share-card');
@@ -104,14 +112,14 @@ export default function CustomerSharePage() {
 
   useEffect(() => { void load(); }, [load]);
 
-  async function decide(decision: 'approve' | 'decline' | 'changes' | 'pay') {
+  async function decide(decision: 'approve' | 'decline' | 'changes' | 'pay', amountCents?: number) {
     if (busy) return;
     setBusy(true);
     try {
       const res = await fetch(url, {
         method: 'POST',
         headers: { accept: 'application/json', 'content-type': 'application/json' },
-        body: JSON.stringify({ decision, note: note.trim() }),
+        body: JSON.stringify({ decision, note: note.trim(), ...(amountCents ? { amountCents } : {}) }),
       });
       const body = await res.json().catch(() => null);
       if (!res.ok || !body?.view) throw new Error('That did not go through — try again.');
@@ -132,6 +140,9 @@ export default function CustomerSharePage() {
       setMessage(typeof body.message === 'string' ? body.message : null);
       setDepositCode(typeof body.depositShareCode === 'string' ? body.depositShareCode : null);
       setAsking(false);
+      setPayingPart(false);
+      setPayAmount('');
+      if (!(decision === 'pay' && body.pay?.mode === 'stripe')) setPayingCents(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'That did not go through — try again.');
     } finally {
@@ -153,6 +164,7 @@ export default function CustomerSharePage() {
       // Confirmed. The webhook settles the books; give it a beat, then reload.
       setCardOpen(false);
       setCardUi(null);
+      setPayingCents(null);
       setMessage('Paid — thank you! A receipt is on its way.');
       setTimeout(() => { void load(); }, 2500);
     } finally {
@@ -267,6 +279,18 @@ export default function CustomerSharePage() {
           <Text style={styles.totalLabel}>Total</Text>
           <Text style={styles.totalAmt}>{fmtCents(view.totalCents)}</Text>
         </View>
+        {(view.paidCents ?? 0) > 0 && (view.status === 'sent' || view.status === 'overdue') && (
+          <>
+            <View style={styles.itemRow}>
+              <Text style={styles.itemDesc}>Paid so far</Text>
+              <Text style={styles.itemAmt}>{fmtCents(view.paidCents ?? 0)}</Text>
+            </View>
+            <View style={styles.totalRow}>
+              <Text style={styles.totalLabel}>Still owed</Text>
+              <Text style={styles.totalAmt}>{fmtCents(view.balanceCents ?? 0)}</Text>
+            </View>
+          </>
+        )}
         {view.dueOn && view.status !== 'paid' && view.status !== 'void' && view.status !== 'refunded' ? <Text style={styles.due}>Due {fmtDay(view.dueOn)}</Text> : null}
       </Card>
 
@@ -288,7 +312,42 @@ export default function CustomerSharePage() {
             </Text>
           ) : !cardOpen ? (
             <>
-              <Button label={busy ? 'One moment…' : `Pay ${fmtCents(view.totalCents)} by card`} onPress={() => void decide('pay')} disabled={busy} />
+              {(() => {
+                const dueCents = view.balanceCents ?? view.totalCents;
+                if (view.partialAllowed && !payingPart) {
+                  return (
+                    <>
+                      <Button label={busy ? 'One moment…' : `Pay ${fmtCents(dueCents)} by card`} onPress={() => { setPayingCents(dueCents); void decide('pay', dueCents); }} disabled={busy} />
+                      <Button label="Pay a different amount" variant="secondary" onPress={() => { setPayingPart(true); setPayAmount((dueCents / 100).toFixed(2)); }} disabled={busy} />
+                    </>
+                  );
+                }
+                if (view.partialAllowed && payingPart) {
+                  return (
+                    <>
+                      <Text style={styles.noteLabel}>How much would you like to pay?</Text>
+                      <TextInput
+                        value={payAmount}
+                        onChangeText={setPayAmount}
+                        placeholder={(dueCents / 100).toFixed(2)}
+                        placeholderTextColor={Colors.gray}
+                        keyboardType="decimal-pad"
+                        style={styles.noteInput}
+                      />
+                      <Button
+                        label={busy ? 'One moment…' : 'Continue to card'}
+                        onPress={() => {
+                          const cents = Math.round(Number(payAmount.replace(/[^0-9.]/g, '')) * 100);
+                          if (Number.isFinite(cents) && cents > 0) { setPayingCents(cents); void decide('pay', cents); }
+                        }}
+                        disabled={busy || !payAmount.trim()}
+                      />
+                      <Button label="Pay the full amount instead" variant="ghost" onPress={() => { setPayingPart(false); setPayAmount(''); }} disabled={busy} />
+                    </>
+                  );
+                }
+                return <Button label={busy ? 'One moment…' : `Pay ${fmtCents(dueCents)} by card`} onPress={() => { setPayingCents(dueCents); void decide('pay', dueCents); }} disabled={busy} />;
+              })()}
               <Text style={styles.payNote}>
                 Or pay by check or cash with your technician — {view.businessName} records it either way.
               </Text>
@@ -299,8 +358,8 @@ export default function CustomerSharePage() {
               {Platform.OS === 'web' ? React.createElement('div', { id: 'stripe-pay-el' }) : null}
               {!cardUi && !cardErr ? <ActivityIndicator color={Colors.accent} style={{ marginVertical: Spacing.md }} /> : null}
               {cardErr ? <Text style={[styles.payNote, { color: Colors.danger }]}>{cardErr}</Text> : null}
-              <Button label={busy ? 'Paying…' : `Pay ${fmtCents(view.totalCents)}`} onPress={() => void confirmCard()} disabled={busy || !cardUi} />
-              <Button label="Never mind" variant="ghost" onPress={() => { setCardOpen(false); setCardUi(null); }} disabled={busy} />
+              <Button label={busy ? 'Paying…' : `Pay ${fmtCents(payingCents ?? view.totalCents)}`} onPress={() => void confirmCard()} disabled={busy || !cardUi} />
+              <Button label="Never mind" variant="ghost" onPress={() => { setCardOpen(false); setCardUi(null); setPayingCents(null); }} disabled={busy} />
             </>
           )}
         </Card>

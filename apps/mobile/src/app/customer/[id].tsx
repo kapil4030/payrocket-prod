@@ -82,6 +82,15 @@ export default function CustomerDetailScreen() {
     'activity_log',
     activityIds.length ? `entity_id=in.(${activityIds.join(',')})&select=id,actor_role,action,description,created_at&order=created_at.desc&limit=50` : 'id=eq.__none__',
   );
+  // O16: a "partially paid" tone on this list needs to know paid_cents per
+  // invoice — techs can't read invoice_balance (role_money_read), so this
+  // only fires for staff, same gate as the money actions elsewhere.
+  const invoiceIds = invoices.rows.map((inv) => inv.id);
+  const balances = useSelect<{ invoice_id: string; paid_cents: string | number }>(
+    'invoice_balance',
+    canQuote && invoiceIds.length ? `invoice_id=in.(${invoiceIds.join(',')})&select=invoice_id,paid_cents` : 'invoice_id=eq.__none__',
+  );
+  const paidCentsFor = (invoiceId: string): number => Number(balances.rows.find((b) => b.invoice_id === invoiceId)?.paid_cents ?? 0);
 
   const c = customers.rows[0];
   if (customers.loading && !c) return <Loading label="Loading customer…" />;
@@ -381,15 +390,18 @@ export default function CustomerDetailScreen() {
         <Empty message="No invoices yet." />
       ) : (
         <Card style={{ paddingVertical: Spacing.xs }}>
-          {invoices.rows.map((inv, i) => (
-            <View key={inv.id} style={[styles.listRow, i < invoices.rows.length - 1 && styles.rowBorder]}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.rowTitle} accessibilityRole="link" onPress={() => router.push(`/invoice/${inv.id}`)}>{inv.title}</Text>
-                <Text style={styles.meta}>{fmtCents(inv.amount_cents)}{inv.due_on ? ` · due ${fmtDay(inv.due_on)}` : ''}</Text>
+          {invoices.rows.map((inv, i) => {
+            const isPartiallyPaid = (inv.status === 'sent' || inv.status === 'overdue') && paidCentsFor(inv.id) > 0;
+            return (
+              <View key={inv.id} style={[styles.listRow, i < invoices.rows.length - 1 && styles.rowBorder]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.rowTitle} accessibilityRole="link" onPress={() => router.push(`/invoice/${inv.id}`)}>{inv.title}</Text>
+                  <Text style={styles.meta}>{fmtCents(inv.amount_cents)}{inv.due_on ? ` · due ${fmtDay(inv.due_on)}` : ''}</Text>
+                </View>
+                <Badge label={isPartiallyPaid ? 'partially paid' : inv.status} tone={isPartiallyPaid ? 'info' : INV_TONE[inv.status]} />
               </View>
-              <Badge label={inv.status} tone={INV_TONE[inv.status]} />
-            </View>
-          ))}
+            );
+          })}
         </Card>
       )}
 

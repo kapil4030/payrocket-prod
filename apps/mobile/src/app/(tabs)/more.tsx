@@ -143,6 +143,17 @@ export default function MoreScreen() {
               <Text style={styles.meta}>%</Text>
             </View>
             {taxErr ? <Text style={[styles.meta, { color: Colors.danger }]}>{taxErr}</Text> : null}
+            <Text style={[styles.subhead, { marginTop: Spacing.md }]}>Partial payments</Text>
+            <Text style={styles.meta}>
+              Let a customer pay part of an invoice from their link instead of the full balance. You can
+              always record a partial payment yourself either way, and a deposit is always paid in full.
+            </Text>
+            <Button
+              label={me.settings.allow_partial_payments ? 'Customers may pay in part (tap to require full payment)' : 'Full payment required online (tap to allow partial)'}
+              variant="ghost"
+              onPress={() => void cmd.run('settings.update', { allowPartialPayments: !me.settings.allow_partial_payments }).then((r) => r && store.reloadActor())}
+              disabled={cmd.busy}
+            />
             <Text style={[styles.subhead, { marginTop: Spacing.md }]}>Who can close a job</Text>
             <Button
               label={me.settings.any_member_can_close ? 'Any crew member (tap for lead-only)' : 'Crew lead only (tap to allow any member)'}
