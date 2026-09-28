@@ -20,6 +20,7 @@ import { recordInboundCustomerMessage } from './commands/messages.ts';
 import type { Messaging } from './messaging.ts';
 import { SHARE_DAYS, assertLinkFresh, verifyShare } from './share.ts';
 import { signJwt } from './jwt.ts';
+import { balanceDue } from '@field-os/ledger';
 
 export interface PortalVisit {
   id: string;
@@ -31,6 +32,15 @@ export interface PortalVisit {
   techs: string[];
   /** Past visits only: a signed /s code for the visit summary. */
   summaryCode: string | null;
+  /** Past visits only (O23): customer-visible photos, signed read URLs minted per render (private bucket). */
+  photos: { url: string; caption: string | null }[];
+}
+/** O23: a quote waiting on the customer — `code` opens it on /s to approve. */
+export interface PortalQuote { id: string; title: string; totalCents: number; depositCents: number; sentOn: string | null; code: string }
+/** O23: invoice history with what's left on each (0029/0031 balances); `code` opens /s to pay. */
+export interface PortalInvoice {
+  id: string; title: string; status: string; issuedOn: string | null; dueOn: string | null;
+  totalCents: number; paidCents: number; balanceCents: number; code: string;
 }
 export interface PortalPlan { name: string; cadenceMonths: number; nextVisitOn: string; visitPriceCents: number; status: string }
 export interface PortalMessage { id: string; from: 'you' | 'business'; body: string; at: string }
@@ -38,8 +48,10 @@ export interface PortalMessage { id: string; from: 'you' | 'business'; body: str
 export interface PortalExtras {
   business: { phone: string; siteSlug: string | null };
   customer: { address: string; accessNotes: string };
-  /** Sum of the customer's sent + overdue invoices (no partial payments exist in this model). */
+  /** What the customer still owes across open invoices (part payments and write-offs come off). */
   balanceDueCents: number;
+  openQuotes: PortalQuote[];
+  invoices: PortalInvoice[];
   visits: { upcoming: PortalVisit[]; past: PortalVisit[] };
   plans: PortalPlan[];
   messages: PortalMessage[];
@@ -58,7 +70,10 @@ async function portalClaims(db: Q, secret: string, code: string, nowMs: number) 
   return c;
 }
 
-export async function loadPortalExtras(db: Q, secret: string, code: string, nowMs = Date.now()): Promise<PortalExtras> {
+export async function loadPortalExtras(
+  db: Q, secret: string, code: string, nowMs = Date.now(),
+  signReadUrls?: (paths: string[], expiresInSec: number) => Promise<Record<string, string>>,
+): Promise<PortalExtras> {
   const c = await portalClaims(db, secret, code, nowMs);
   const tid = c.tid;
   const cid = c.sub;
@@ -73,17 +88,42 @@ export async function loadPortalExtras(db: Q, secret: string, code: string, nowM
   if (head.length === 0) throw new CommandError('not_found', 'this page no longer exists');
   const h = head[0];
 
-  const { rows: bal } = await db.query<{ due: string | number | null }>(
-    // O16: what's still owed — part payments already made come off.
-    `select coalesce(sum(i.amount_cents), 0) - coalesce((select sum(p.amount_cents) from payment p join invoice i2
-              on i2.tenant_id = p.tenant_id and i2.id = p.invoice_id
-            where p.tenant_id = $1 and i2.customer_id = $2 and i2.status in ('sent', 'overdue') and p.status = 'succeeded'), 0)
-          - coalesce((select sum(a.amount_cents) from invoice_adjustment a join invoice i3
-              on i3.tenant_id = a.tenant_id and i3.id = a.invoice_id
-            where a.tenant_id = $1 and i3.customer_id = $2 and i3.status in ('sent', 'overdue')), 0) as due
-     from invoice i where i.tenant_id = $1 and i.customer_id = $2 and i.status in ('sent', 'overdue')`,
+  // O23: invoice history with per-invoice balance (the ledger's balanceDue on
+  // payments + write-offs); the portal total is the sum of those balances.
+  const { rows: invRows } = await db.query<{
+    id: string; title: string; status: string; issued_on: string | null; due_on: string | null;
+    amount_cents: string | number; paid_cents: string | number; credited_cents: string | number;
+  }>(
+    `select i.id, i.title, i.status::text as status, i.issued_on::text as issued_on, i.due_on::text as due_on, i.amount_cents,
+            coalesce((select sum(p.amount_cents) from payment p where p.tenant_id = i.tenant_id and p.invoice_id = i.id and p.status = 'succeeded'), 0) as paid_cents,
+            coalesce((select sum(p.amount_cents) from payment p where p.tenant_id = i.tenant_id and p.invoice_id = i.id and p.status = 'succeeded'), 0)
+              + coalesce((select sum(a.amount_cents) from invoice_adjustment a where a.tenant_id = i.tenant_id and a.invoice_id = i.id), 0) as credited_cents
+     from invoice i where i.tenant_id = $1 and i.customer_id = $2 and i.status::text not in ('draft', 'void')
+     order by (i.status::text in ('sent', 'overdue')) desc, i.created_at desc limit 25`,
     [tid, cid],
   );
+  const { rows: quoteRows } = await db.query<{ id: string; title: string; total_cents: string | number; deposit_cents: string | number; sent_at: string | null }>(
+    `select id, title, total_cents, deposit_cents, sent_at::text as sent_at from estimate
+     where tenant_id = $1 and customer_id = $2 and status = 'sent' order by sent_at desc nulls last limit 10`,
+    [tid, cid],
+  );
+  const mintDoc = (st: 'invoice' | 'estimate', id: string) => signJwt(
+    { sub: id, tid, kind: 'share', st, exp: Math.floor(nowMs / 1000) + SHARE_DAYS * 86400, ep: c.ep },
+    secret,
+  );
+  const invoices: PortalInvoice[] = await Promise.all(invRows.map(async (i) => {
+    const open = i.status === 'sent' || i.status === 'overdue';
+    return {
+      id: i.id, title: i.title, status: i.status, issuedOn: i.issued_on, dueOn: i.due_on,
+      totalCents: Number(i.amount_cents), paidCents: Number(i.paid_cents),
+      balanceCents: open ? balanceDue(Number(i.amount_cents), Number(i.credited_cents)) : 0,
+      code: await mintDoc('invoice', i.id),
+    };
+  }));
+  const openQuotes: PortalQuote[] = await Promise.all(quoteRows.map(async (q) => ({
+    id: q.id, title: q.title, totalCents: Number(q.total_cents), depositCents: Number(q.deposit_cents ?? 0),
+    sentOn: q.sent_at ? q.sent_at.slice(0, 10) : null, code: await mintDoc('estimate', q.id),
+  })));
 
   type JobRow = { id: string; title: string; status: string; start_at: string | null; end_at: string | null; address: string; techs: string[] | null };
   const jobsSql = (statuses: string, order: string, limit: number) =>
@@ -100,10 +140,26 @@ export async function loadPortalExtras(db: Q, secret: string, code: string, nowM
     { sub: jobId, tid, kind: 'share', st: 'visit', exp: Math.floor(nowMs / 1000) + SHARE_DAYS * 86400, ep: c.ep },
     secret,
   );
+  // Past-visit photos: only what staff marked customer-visible, signed per
+  // render (private bucket, docs/21 PH1) — one signing call for all visits.
+  const photosByJob: Record<string, { url: string; caption: string | null }[]> = {};
+  if (signReadUrls && past.length > 0) {
+    const { rows: photoRows } = await db.query<{ job_id: string; storage_path: string; caption: string | null }>(
+      `select job_id, storage_path, caption from job_photo
+       where tenant_id = $1 and job_id = any($2::text[]) and customer_visible order by created_at`,
+      [tid, past.map((j) => j.id)],
+    );
+    const urls = photoRows.length === 0 ? {} : await signReadUrls(photoRows.map((p) => p.storage_path), 3600).catch(() => ({}) as Record<string, string>);
+    for (const p of photoRows) {
+      const list = (photosByJob[p.job_id] ??= []);
+      if (urls[p.storage_path] && list.length < 12) list.push({ url: urls[p.storage_path], caption: p.caption });
+    }
+  }
   const toVisit = async (j: JobRow, withSummary: boolean): Promise<PortalVisit> => ({
     id: j.id, title: j.title, status: j.status, startAt: j.start_at, endAt: j.end_at,
     address: j.address || h.address, techs: j.techs ?? [],
     summaryCode: withSummary ? await mintVisit(j.id) : null,
+    photos: withSummary ? photosByJob[j.id] ?? [] : [],
   });
 
   const { rows: plans } = await db.query<{ name: string; cadence_months: number; next_visit_on: string; visit_price_cents: string | number; status: string }>(
@@ -124,7 +180,9 @@ export async function loadPortalExtras(db: Q, secret: string, code: string, nowM
   return {
     business: { phone: h.site_phone ?? '', siteSlug: h.site_published ? h.slug : null },
     customer: { address: h.address, accessNotes: h.property_notes },
-    balanceDueCents: Number(bal[0]?.due ?? 0),
+    balanceDueCents: invoices.reduce((sum, i) => sum + i.balanceCents, 0),
+    openQuotes,
+    invoices,
     visits: {
       upcoming: await Promise.all(up.map((j) => toVisit(j, false))),
       past: await Promise.all(past.map((j) => toVisit(j, true))),

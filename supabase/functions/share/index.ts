@@ -39,7 +39,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       // app's /p screen); document codes keep the existing view.
       const claims = await verifyShare(secret, code, Date.now()).catch(() => null);
       if (claims?.st === 'portal') {
-        const portal = await sql.begin(async (tx) => ({ ...(await loadPortal(asQ(tx), secret, code)), ...(await loadPortalExtras(asQ(tx), secret, code)) }));
+        const portal = await sql.begin(async (tx) => ({ ...(await loadPortal(asQ(tx), secret, code)), ...(await loadPortalExtras(asQ(tx), secret, code, Date.now(), storageFromEnv((k) => Deno.env.get(k))?.signReadUrls)) }));
         return asJson({ ok: true, portal });
       }
       if (claims?.st === 'visit') {
@@ -65,7 +65,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         const out = await sql.begin(async (tx) => {
           const q = asQ(tx);
           const r = await portalAction(q, secret, code, body ?? {}, undefined, messagingFromEnv((k) => Deno.env.get(k)));
-          return { ...r, portal: { ...(await loadPortal(q, secret, code)), ...(await loadPortalExtras(q, secret, code)) } };
+          return { ...r, portal: { ...(await loadPortal(q, secret, code)), ...(await loadPortalExtras(q, secret, code, Date.now(), storageFromEnv((k) => Deno.env.get(k))?.signReadUrls)) } };
         });
         return asJson({ ok: true, ...out });
       }

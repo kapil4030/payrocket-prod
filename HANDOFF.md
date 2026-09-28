@@ -683,3 +683,18 @@ ledger event + a reason in the activity log; nothing edits a money row:
   `invoice_balance`; never compute them client-side.
 - **Known limit:** reversing a payment on a job whose tech already cashed out earned pay can leave that tech
   over-paid; payout approval re-derives availability (P2), but money already sent isn't clawed back.
+
+### 2026-09-28 (Opus) — O23 backend DONE (0030) — S22 + S23 unblocked
+- **0030:** `business_settings.site_reviews` (jsonb, ≤10), `site_license` (≤120), `site_financing_enabled`.
+- **site.update** takes `reviews` [{name, stars 1–5 whole, text ≤400, city?}] (replaces the list), `license`,
+  `financingEnabled`; **site.get** returns `site_reviews`, `site_license`, `site_financing_enabled`.
+- **site-public** now reads through `_shared/site-public.ts loadPublicSite` (PGlite-tested, publish-gated) and
+  returns `reviews`, `license`, `financingEnabled`; malformed hand-edited reviews are filtered out.
+- **Portal extras** (`loadPortalExtras`) gains `openQuotes` [{id, title, totalCents, depositCents, sentOn, code}]
+  (code → /s to approve), `invoices` [{id, title, status, issuedOn, dueOn, totalCents, paidCents, balanceCents,
+  code}] (open first; code → /s to pay; balances net of part payments + write-offs via the ledger's
+  `balanceDue`), and past visits carry `photos` [{url, caption}] — customer-visible only, signed per render
+  (share passes the storage signer; internal photos are never signed). `balanceDueCents` = sum of balances.
+  Plans already carry `nextVisitOn` + `status`. Caps/epoch checks unchanged.
+- Tests: `supabase/tests/site-portal-o23.test.ts` (3). **Fable:** apply 0030 (and 0031 above); redeploy `share`,
+  `site-public`, `commands`.
