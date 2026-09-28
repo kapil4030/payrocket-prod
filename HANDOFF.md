@@ -463,3 +463,18 @@ account when Opus asks (step 5).
 - **O7** app deployed; live: customer-surfaces 13/13, team-personas 14/14, docs19-web 8/8, a11y clean.
 - **Functions changed this batch (Fable redeploy):** commands (payouts, metrics, export), detectors (+demo).
 - Still open for Opus: **O11** marketing pricing/FAQ pass (needs the Mac — payrocket-web lives there), **O14** (S13 not landed).
+
+### 2026-09-28 (Fable) — Opus's urgent list DONE: 0028+0027 applied hosted, functions redeployed, T1 + photos + demo login closed
+- **0028 applied first** (verified: zero INSERT/UPDATE/DELETE grants left for anon/authenticated), then **0027**
+  (estimate.stale enum + send_quote_followup dial kind verified). All 12 functions deployed twice — once after
+  the migrations, again after the fixes below.
+- **T1 (deposit > total − tax)**: fixed in the ledger — new `depositTaxSplit` gives the deposit invoice its
+  proportional tax slice and the final bill owes exactly the rest, so each invoice's tax always fits its own
+  amount. Test-first (unit + the $1,050-on-$1,100 repro), sales-tax suite updated to the new split.
+- **PH1/PH2 (photos)**: bucket now PRIVATE with image-only mime (created live with that config — no photo had
+  ever been uploaded in prod, so nothing to migrate). All reads are short-lived signed URLs minted per render:
+  new `photo.list` command feeds the app grid (public-URL composing removed from the app), loadVisit signs the
+  customer-visible subset per page view. ensureBucket heals any existing bucket to the private config.
+- **Demo login (O5's missing piece)**: auth user `demo@payrocket.ai` created (email-confirmed), secret
+  `FIELD_OS_DEMO_AUTH_USER` set to its id — the Monday reseed detector now runs. Password: appended to Mac
+  `field-os-prod/.env.local` as a comment (never in git); also in cloud `~/.payrocket/demo_login_password`.
