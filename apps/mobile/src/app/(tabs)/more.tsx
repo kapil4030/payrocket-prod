@@ -151,7 +151,7 @@ export default function MoreScreen() {
 
       <SectionLabel>My notifications</SectionLabel>
       <Card>
-        <Text style={styles.meta}>Which texts reach your phone once the shop's number is live.</Text>
+        <Text style={styles.meta}>Which texts reach your phone. Texts go out from Payrocket's number; your own business number is an upgrade.</Text>
         {NOTIFY_ROWS.map((row) => (
           <View key={row.key} style={styles.notifyRow}>
             <View style={{ flex: 1 }}>
