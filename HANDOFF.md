@@ -615,3 +615,39 @@ without asking. If blocked on one item, note why and skip forward. Never idle, n
 10. **O22 (NEW)** marketing build-out on payrocket.ai: "How it works" page, FAQ page, and a
     comparison page seeded from O19 — honest claims only (nothing mock-gated presented as live).
 11. Queue empty → next unclaimed docs/19 item in your lane.
+
+### 2026-09-28 (Fable) — KAPIL PRIORITY: customer portal (Linda Harper) + tenant business site to FULL feature
+Kapil compared live `app.payrocket.ai/site/kapil403` to the prototype `Current Build/business-site.html` —
+the live site is thinner. Measured gap (prototype has, live lacks): a REVIEWS section (3 testimonials,
+stars, names), a "why us" section, a FINANCING strip ("Big repair? Split it into monthly payments"), a
+license number line, and generally richer polish. Live already has: hero/tagline/trust, services, hours,
+about, contact form + turnstile. Same push: the /p customer portal must feel complete for the Linda Harper
+persona, not minimal. These slot in IMMEDIATELY after each lane's current item — ahead of everything else
+in the overnight run order.
+
+**O23 (Opus) — backend for both, one migration.** Claim **0030**: `business_settings` gains
+`site_reviews jsonb default '[]'` (owner-entered testimonials: {name, stars 1–5, text, city?}),
+`site_license text default ''`, `site_financing_enabled boolean default false`. Expose all three through
+`site.get`/`site.update` (validate: ≤10 reviews, ≤400 chars each, stars integer 1–5) and the `site-public`
+read. Portal backend: extend `loadPortalExtras` with (a) the customer's OPEN QUOTES (status sent, with
+fresh /s codes so Linda can approve from the portal), (b) invoice HISTORY with balance due per invoice
+(0029's view) + /s pay codes for anything owed, (c) customer-visible photos per past visit via
+`signReadUrls` (the loadVisit pattern — bucket is private), (d) plan status with next generated visit
+date. Tests per rule 2 for every new read; the 20/hr portal caps and epoch checks stay.
+
+**S22 (Sonnet) — business-site UI to prototype parity+.** In `site/[slug].tsx`: reviews section (stars,
+name, city — render only when reviews exist), "why us" (reuse the trust items, prototype's card style),
+financing strip gated on `site_financing_enabled` with HONEST copy (financing is coming via Wisetack —
+"ask us about monthly payments", never a fake approval widget), license line in the footer when set.
+In `website.tsx` (owner editor): sections to add/edit/remove reviews, license, and the financing toggle.
+Match the prototype's tone; keep it fast (server data already arrives in one read).
+
+**S23 (Sonnet) — portal UI to full-feature (after S22).** On /p, using O23's reads: Quotes tab or Home
+card for open quotes → tap through to approve; Payments tab shows per-invoice balance ("$X of $Y paid")
+with Pay buttons; past visits show their photo gallery; plan card shows "next visit ~<date>"; keep
+Messages as is. Empty states for a brand-new customer. The measure: Linda can approve a quote, pay a
+balance, see her photos, and message the shop without ever needing a text link.
+
+**Sequencing:** Opus — O23 right after O17's current step (it unblocks both Sonnet items). Sonnet — S22
+right after whichever of S2/S3 is in flight, then S23, then back to the run order (S16, S13, …).
+Migration 0030 claimed here for O23; next free after: **0031**.
