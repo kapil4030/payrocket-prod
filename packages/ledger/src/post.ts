@@ -63,6 +63,26 @@ export function salesTax(
   return { subtotalCents: subtotal, taxCents, totalCents: subtotal + taxCents };
 }
 
+/** Split a document's tax between its deposit invoice and the final bill
+ * (docs/21 T1). The deposit carries its proportional slice —
+ * round(deposit × tax / total) — and the final bill owes exactly the rest,
+ * so each invoice's tax always fits inside its own amount and the two
+ * together post the whole liability. Without this, a deposit above
+ * total − tax left the final bill owing more tax than its amount, and
+ * invoiceIssued rightly refused it. */
+export function depositTaxSplit(
+  depositCents: number, taxCents: number, totalCents: number,
+): { depositTaxCents: number; remainderTaxCents: number } {
+  if (!Number.isInteger(depositCents) || !Number.isInteger(taxCents) || !Number.isInteger(totalCents)) {
+    throw new Error('depositTaxSplit: all inputs must be integer cents');
+  }
+  if (depositCents < 0 || taxCents < 0 || totalCents < 0) throw new Error('depositTaxSplit: negative input');
+  if (depositCents > totalCents) throw new Error('depositTaxSplit: deposit exceeds the total');
+  if (taxCents > totalCents) throw new Error('depositTaxSplit: tax exceeds the total');
+  const depositTaxCents = totalCents === 0 ? 0 : Math.round((depositCents * taxCents) / totalCents);
+  return { depositTaxCents, remainderTaxCents: taxCents - depositTaxCents };
+}
+
 /** An invoice goes out: revenue is earned pre-tax, a receivable is created
  * for the full amount, and collected sales tax is a LIABILITY owed onward —
  * never the business's revenue. `taxDollars` defaults to 0 (old shape). */

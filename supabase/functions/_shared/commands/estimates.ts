@@ -6,7 +6,7 @@
 // trusted from the caller (rule 3: the only arithmetic here is qty × cents,
 // the schema's own definition of total_cents).
 
-import { salesTax } from '@field-os/ledger';
+import { depositTaxSplit, salesTax } from '@field-os/ledger';
 import { newId } from '@field-os/types';
 
 import type { CommandCtx, LineItemIn } from './context.ts';
@@ -228,11 +228,16 @@ export async function approveEstimate(ctx: CommandCtx, estimateId: string): Prom
     // job_id stays NULL: the job's one non-void invoice slot (0001's
     // invoice_one_per_job) belongs to the FINAL bill; the deposit hangs off
     // the estimate, which is also how the final bill finds it to credit.
+    // docs/21 T1: the deposit carries its proportional slice of the quote's
+    // tax, so the final bill owes only the rest and can never owe more tax
+    // than its own amount. The ASK is unchanged — tax is inside the deposit.
+    const { depositTaxCents } = depositTaxSplit(deposit, Number(est.tax_cents ?? 0), Number(est.total_cents));
     await ctx.db.query(
-      `insert into invoice (id, tenant_id, customer_id, estimate_id, title, line_items, amount_cents, status, is_deposit)
-       values ($1, $2, $3, $4, $5, $6, $7, 'draft', true)`,
+      `insert into invoice (id, tenant_id, customer_id, estimate_id, title, line_items, amount_cents, status, is_deposit, tax_cents, tax_rate_bps)
+       values ($1, $2, $3, $4, $5, $6, $7, 'draft', true, $8, $9)`,
       [depositInvoiceId, ctx.tenantId, est.customer_id, estimateId, `Deposit — ${est.title}`,
-       [{ description: `Deposit to schedule "${est.title}"`, qty: 1, unit_cents: deposit }], deposit],
+       [{ description: `Deposit to schedule "${est.title}"`, qty: 1, unit_cents: deposit }], deposit,
+       depositTaxCents, Number(est.tax_rate_bps ?? 0)],
     );
     await sendInvoice(ctx, depositInvoiceId);
     if (ctx.rails) {

@@ -334,3 +334,28 @@ test('earnedPayCents (docs/19 #7): clocked labor at the tech rate, per-line roun
   assert.throws(() => earnedPayCents([{ minutes: -1, hourlyRateCents: 100 }]));
   assert.throws(() => earnedPayCents([{ minutes: 10, hourlyRateCents: -1 }]));
 });
+
+test('depositTaxSplit (docs/21 T1): the deposit carries its proportional tax slice; the parts always rebuild the whole', async () => {
+  const { depositTaxSplit } = await import('../src/post.ts');
+  // The T1 repro: $1,100 taxed total ($1,000 + 10%), $1,050 deposit.
+  const s = depositTaxSplit(105_000, 10_000, 110_000);
+  assert.equal(s.depositTaxCents, 9_545, 'round(105000 × 10000 / 110000)');
+  assert.equal(s.remainderTaxCents, 455, 'the final bill owes only the rest');
+  // Both slices fit inside their own invoice amounts — the invariant the bug broke.
+  assert.ok(s.depositTaxCents <= 105_000);
+  assert.ok(s.remainderTaxCents <= 110_000 - 105_000);
+  // Edges: no deposit, full deposit, no tax.
+  assert.deepEqual(depositTaxSplit(0, 10_000, 110_000), { depositTaxCents: 0, remainderTaxCents: 10_000 });
+  assert.deepEqual(depositTaxSplit(110_000, 10_000, 110_000), { depositTaxCents: 10_000, remainderTaxCents: 0 });
+  assert.deepEqual(depositTaxSplit(50_000, 0, 100_000), { depositTaxCents: 0, remainderTaxCents: 0 });
+  // The parts sum exactly for every split point (rounding never leaks a cent).
+  for (const dep of [1, 33_333, 55_000, 109_999]) {
+    const p = depositTaxSplit(dep, 10_000, 110_000);
+    assert.equal(p.depositTaxCents + p.remainderTaxCents, 10_000, `sum at deposit=${dep}`);
+    assert.ok(p.depositTaxCents <= dep && p.remainderTaxCents <= 110_000 - dep, `fits at deposit=${dep}`);
+  }
+  // Bad input refuses loudly.
+  assert.throws(() => depositTaxSplit(120_000, 10_000, 110_000));
+  assert.throws(() => depositTaxSplit(10.5 as number, 10_000, 110_000));
+  assert.throws(() => depositTaxSplit(10_000, 120_000, 110_000));
+});

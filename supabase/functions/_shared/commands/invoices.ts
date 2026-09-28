@@ -112,9 +112,13 @@ export async function createInvoiceFromJob(ctx: CommandCtx, jobId: string): Prom
   // Deposits (0013): the final bill supersedes the deposit invoice. A PAID
   // deposit is credited as a line the customer can see; an unpaid one is
   // voided here (its ledger entry reverses) so nothing is billed twice.
+  // docs/21 T1: a paid deposit already billed its proportional tax slice, so
+  // the final bill owes only the remainder — clamped so it can never exceed
+  // the final amount even if the job's scope shrank after the deposit.
+  let taxCents = tax.taxCents;
   if (job.estimate_id) {
-    const { rows: deps } = await ctx.db.query<{ id: string; status: string; amount_cents: string | number; title: string }>(
-      `select id, status, amount_cents, title from invoice
+    const { rows: deps } = await ctx.db.query<{ id: string; status: string; amount_cents: string | number; tax_cents: string | number; title: string }>(
+      `select id, status, amount_cents, tax_cents, title from invoice
        where tenant_id = $1 and estimate_id = $2 and is_deposit and status <> 'void' for update`,
       [ctx.tenantId, job.estimate_id],
     );
@@ -126,6 +130,7 @@ export async function createInvoiceFromJob(ctx: CommandCtx, jobId: string): Prom
           items.push({ description: 'Less deposit received — thank you', qty: 1, unit_cents: -credit, taxable: false } as typeof items[number]);
           amountCents -= credit;
         }
+        taxCents = Math.max(0, taxCents - Number(d.tax_cents ?? 0));
       } else {
         // System supersession, not a person's void — inline so a technician
         // finishing the job isn't blocked by voidInvoice's office-only rule.
@@ -133,7 +138,7 @@ export async function createInvoiceFromJob(ctx: CommandCtx, jobId: string): Prom
         if (d.status !== 'draft') {
           const ev = invoiceVoided(ctx.now(), Number(d.amount_cents) / 100, {
             invoiceId: d.id, estimateId: job.estimate_id, customerId: job.customer_id,
-          }, `Deposit invoice superseded by the final bill: ${d.title}`);
+          }, `Deposit invoice superseded by the final bill: ${d.title}`, Number(d.tax_cents ?? 0) / 100);
           await writeLedger(ctx, ev, `invoice_voided:${d.id}`);
         }
         await logActivity(ctx, 'invoice_voided', 'invoice', d.id, `Unpaid deposit folded into the final bill: ${d.title}`);
@@ -141,12 +146,16 @@ export async function createInvoiceFromJob(ctx: CommandCtx, jobId: string): Prom
     }
   }
 
+  // Belt-and-braces: the remainder always fits the final amount by
+  // construction (depositTaxSplit); the clamp covers a job whose scope
+  // shrank after the deposit billed, so send can never 500 on its own math.
+  taxCents = Math.min(taxCents, Math.max(0, amountCents));
   const id = newId();
   const { rows } = await ctx.db.query<InvoiceRow>(
     `insert into invoice (id, tenant_id, customer_id, job_id, estimate_id, title, line_items, amount_cents, status, tax_cents, tax_rate_bps)
      values ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', $9, $10)
      returning ${RETURNING}`,
-    [id, ctx.tenantId, job.customer_id, jobId, job.estimate_id, job.title, items, amountCents, tax.taxCents, rateBps],
+    [id, ctx.tenantId, job.customer_id, jobId, job.estimate_id, job.title, items, amountCents, taxCents, rateBps],
   );
   await logActivity(ctx, 'invoice_created', 'invoice', id, `Invoice drafted for ${job.title}`);
   return rows[0];
