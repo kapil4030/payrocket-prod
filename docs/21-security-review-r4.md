@@ -73,3 +73,11 @@ Each earlier fix is still covered by an automated check that ran green today:
 - STOP handling: `inbound-sms.test.ts`.
 - Signed inbound webhooks: covered by tests. No forged requests were sent to production.
 - Portal actions: 20 per hour cap, epoch check and job ownership (`portal-extras.test.ts`).
+
+## Addendum (Sep 28): job photos (docs/19 #3), which no review had covered yet
+
+| # | Sev | Finding | Status |
+|---|---|---|---|
+| PH1 | P2 | The `job-photos` bucket is **public-read for every photo**, including the internal ones (`customer_visible=false`: alarm panels, interiors, gate-code notes). The only protection is an unguessable path (`tenant/job/ULID`, about 80 random bits). Anyone who ever sees a URL (a forwarded screenshot, a referrer, a log) can view the photo forever. | **Fable:** make the bucket private and mint short-lived signed read URLs, both in the app's photo list and in `loadVisit`, for customer-visible photos only. Until then telemetry scrubs storage paths (done: scrubbers + parity test). |
+| PH2 | P3 | The bucket has no `allowed_mime_types`, so a signed upload can store any content type (HTML, SVG) on the storage domain. That needs a staff account, which keeps it low. | **Fable:** set `allowed_mime_types: ['image/jpeg','image/png','image/webp']` on the bucket, and PATCH the existing bucket too, since `ensureBucket` only sets it at creation. |
+| — | ok | Only owners and dispatchers can make a photo customer-visible; a technician can remove only their own photos; attach checks the path prefix, so a photo can't be attached across a tenant or job; the upload is a service-role-signed PUT. | Verified in `commands/photos.ts`. |

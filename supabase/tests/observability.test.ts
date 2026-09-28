@@ -20,6 +20,7 @@ test('scrubText removes share/portal codes, JWTs, tokens, emails, phones and PG 
     `Key (phone)=(+15125550100) already exists`);
   for (const bad of [JWT, 'ann@acme.com', '555-0100', '+15125550100', 'access_token=abc']) assert.ok(!s.includes(bad), `leaked ${bad}: ${s}`);
   assert.match(s, /\/s\/:code/); assert.match(s, /\/p\/:code/); assert.match(s, /code=:redacted/); assert.match(s, /Key \(phone\)=\(:value\)/);
+  assert.equal(scrubText('GET https://x.supabase.co/storage/v1/object/public/job-photos/01T/01J/01P.jpg'), 'GET https://x.supabase.co/storage/v1/object/public/:object', 'photo paths (tenant/job/photo ids) never leave');
   assert.equal(scrubText('job 42 took 3 hours'), 'job 42 took 3 hours', 'small numbers survive');
   assert.equal(last4('+1 (512) 555-0100'), '…0100');
 });

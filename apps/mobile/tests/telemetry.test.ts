@@ -9,7 +9,7 @@ const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlc2ln';
 const CORPUS = [
   `https://app.payrocket.ai/s/${JWT}`, `/p/${JWT}?x=1`, `/sign-in?mode=join&code=${JWT}`, `/reset-password#access_token=abc&type=recovery`,
   `/functions/v1/share/${JWT}`, `Bearer ${JWT}`, 'ann@acme.com', '+1 (512) 555-0100', 'Key (phone)=(+15125550100) already exists',
-  'job 42 took 3 hours', 'TypeError: cannot read properties of undefined (reading "status")',
+  'https://x.supabase.co/storage/v1/object/public/job-photos/01T/01J/01P.jpg', 'job 42 took 3 hours', 'TypeError: cannot read properties of undefined (reading "status")',
 ];
 const U = { actorId: '01M3AYZZ7A78RY75CADN3MJ7N0', tenantId: '01M3AYZZ7AJYRGWJV4APDE60M4', role: 'owner' };
 

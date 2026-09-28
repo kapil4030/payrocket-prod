@@ -34,6 +34,7 @@ export function scrubText(s: string): string {
   return s
     .replace(/\/(s|p)\/[A-Za-z0-9._-]{8,}/g, '/$1/:code')
     .replace(/(\/functions\/v1\/share\/)[A-Za-z0-9._-]+/g, '$1:code')
+    .replace(/(\/storage\/v1\/object\/(?:public|sign|upload\/sign)\/)[^\s?#"']+/g, '$1:object')
     .replace(/([?&](?:code|token|access_token|refresh_token)=)[^&#\s]+/gi, '$1:redacted')
     .replace(/#[^\s]*access_token=[^\s]*/g, '#:redacted')
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, ':jwt')
