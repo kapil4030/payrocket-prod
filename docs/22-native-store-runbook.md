@@ -34,11 +34,11 @@ Android works today. iOS waits on Xcode.
 
 **Every build:**
 
-1. Run `~/payrocket-native/build-android.sh`. It does `expo prebuild --clean` and then `gradlew assembleRelease`, with
+1. Run `apps/mobile/scripts/build-android-local.sh` (arm64 only by default; `ARCHS=armeabi-v7a,arm64-v8a,x86,x86_64` for every ABI). It does `expo prebuild --clean` and then `gradlew assembleRelease`, with
    the public `EXPO_PUBLIC_*` values read from `.env.local`. The output is
    `apps/mobile/android/app/build/outputs/apk/release/app-release.apk`, signed with the debug key; fine for the
    emulator and internal testers.
-2. `adb install -r …/app-release.apk`, then run the flows in `apps/mobile/e2e/maestro/` (Maestro; see its README).
+2. Run `apps/mobile/scripts/android-smoke-local.sh`: it boots the emulator, installs the APK, screenshots sign-in and the public-site deep link into `native-smoke/`, and runs the Maestro flows if Maestro is installed.
 
 **iOS:** blocked on Kapil.
 

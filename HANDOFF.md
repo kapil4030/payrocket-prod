@@ -711,3 +711,17 @@ ledger event + a reason in the activity log; nothing edits a money row:
 - **O17 blocked on Kapil:** the Mac has Command Line Tools only (no Xcode.app), no Java/Android SDK, and ~23 GB
   free — Xcode needs ~40 GB to install. Needs: Xcode from the App Store after freeing space; OK to
   `brew install openjdk@17 android-commandline-tools` (~8 GB) for the Android emulator path.
+
+### 2026-09-28 (Opus) — O17: Payrocket runs natively on Android (local build, no EAS); O19 battle map; O20 constraints
+- **Android works on the Mac today** (Kapil OK'd the JDK + SDK installs and the SDK license). A release APK
+  built with `apps/mobile/scripts/build-android-local.sh`, installed on the `Payrocket_Pixel` emulator
+  (Android 15), launches to sign-in, and the `fieldos://site/payrocket-demo` deep link renders the live demo
+  site from production. `android-smoke-local.sh` repeats it; the Maestro flows are in `apps/mobile/e2e/maestro/`
+  (Maestro chosen over Detox; the Maestro install still needs Kapil's OK).
+- **Native bug for Sonnet (S15, coordinate with S22 in the same file):** `site/[slug].tsx` hero draws under the
+  Android status bar (title overlaps the clock). Needs the top safe-area inset; check the other full-bleed
+  screens (/s, /p) the same way.
+- **The Mac is tight:** ~10 GB free after the SDK + Gradle cache, and memory-bound with the emulator plus Gradle
+  (system apps ANR during the first boot; not ours). **iOS stays blocked:** no Xcode.app (needs ~40 GB).
+- **O19:** `docs/25-battle-map.md`. **O20:** `constraints-coverage.test.ts`, 51 refusal cases plus a guard that fails
+  when a migration adds a CHECK or trigger without one; 74/74 commands have direct tests.
