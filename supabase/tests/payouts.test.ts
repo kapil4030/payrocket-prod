@@ -118,3 +118,14 @@ test('a tech with no rate, no paid work, or asking for a teammate gets honest re
   await assert.rejects(inTx((q) => requestPayout(ctx(q, asMarco), { amountCents: 0 })),
     (e: Error) => (e as CommandError).code === 'invalid_amount');
 });
+
+test('security r4: approval re-checks earnings — a request that no longer fits is refused, not paid', async () => {
+  // Marco has $30 left; he asks for it, then his rate is corrected down before the owner approves.
+  const req = await inTx((q) => requestPayout(ctx(q, asMarco), { amountCents: 3_000 }));
+  await db.exec(`update app_user set hourly_rate_cents = 2000 where id = '${MARCO}'`); // 2h → $40 earned, $90 already out
+  const before = await cash();
+  await assert.rejects(inTx((q) => approvePayout(ctx(q), req.id)),
+    (e: Error) => (e as CommandError).code === 'exceeds_available');
+  assert.equal(await cash(), before, 'no money moved');
+  await db.exec(`update app_user set hourly_rate_cents = 4500 where id = '${MARCO}'`);
+});

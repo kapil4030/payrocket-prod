@@ -112,3 +112,16 @@ test('windows and tenancy hold: nothing from the other tenant, nothing outside t
   assert.equal(p.jobs.bookedNext28dCents, 0); // jx is completed, not forward-booked
   assert.equal(p.automation.agentSharePct30d, null); // no trail, no share — not 0%
 });
+
+test('security r4: "collected" is net of refunds — a refunded sale is not money you kept', async () => {
+  await db.exec(`
+    insert into ledger_event (id, tenant_id, kind, at, amount_cents, memo, refs, idempotency_key) values
+      ('le-rf', '${T}', 'refund_issued', '${days(-2)}', 5000, 'x', '{}', 'k-rf');
+    insert into ledger_posting (id, tenant_id, event_id, account, delta_cents, seq) values
+      ('${newId()}', '${T}', 'le-rf', 'business:cash',    -5000, 0),
+      ('${newId()}', '${T}', 'le-rf', 'business:revenue',  5000, 1);
+  `);
+  const p = await computeBusinessPulse(q(), T, NOW);
+  assert.equal(p.payments.collected30dCents, 32000 - 5000);
+  await db.exec(`delete from ledger_posting where event_id = 'le-rf'; delete from ledger_event where id = 'le-rf';`).catch(() => undefined);
+});

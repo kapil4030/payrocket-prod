@@ -85,6 +85,12 @@ export async function requestPayout(ctx: CommandCtx, input: { amountCents: numbe
   if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
     throw new CommandError('invalid_amount', 'amountCents must be positive integer cents');
   }
+  // Serialize requests per tech (security r4): two taps or two phones must not
+  // both pass the availability check before either row lands. The row lock is
+  // held to the end of this transaction, so the second request sees the first.
+  const { rows: who } = await ctx.db.query(
+    `select id from app_user where tenant_id = $1 and id = $2 and role <> 'customer' for update`, [ctx.tenantId, tech]);
+  if (who.length === 0) throw new CommandError('not_found', 'no such team member');
   const a = await payoutAvailability(ctx, tech);
   if (input.amountCents > a.availableCents) {
     throw new CommandError('exceeds_available',
@@ -120,6 +126,16 @@ export async function approvePayout(ctx: CommandCtx, payoutId: string): Promise<
   if (found.length === 0) throw new CommandError('not_found', 'no such payout in this tenant');
   const p = found[0];
   if (p.status !== 'requested') throw new CommandError('not_approvable', 'only a requested payout can be approved');
+
+  // Re-check at approval (security r4): earnings can shrink between request and
+  // approval (a rate corrected down). Availability already counts THIS request,
+  // so a negative remainder means it no longer fits — refuse, move nothing.
+  await ctx.db.query(`select id from app_user where tenant_id = $1 and id = $2 for update`, [ctx.tenantId, p.technician_id]);
+  const a = await payoutAvailability(ctx, p.technician_id);
+  if (a.earnedCents < a.paidOutCents) {
+    throw new CommandError('exceeds_available',
+      `this request is now more than the tech's earned pay ($${(a.earnedCents / 100).toFixed(2)} earned, $${(a.paidOutCents / 100).toFixed(2)} requested or paid) — ask them to re-request`);
+  }
 
   const mock = !ctx.rails || String(ctx.rails.mode).startsWith('mock');
   if (!mock) {

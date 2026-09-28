@@ -90,8 +90,9 @@ export async function computeBusinessPulse(db: Q, tenantId: string, nowIso: stri
 
   const pay = await one<{ collected: string | number; outstanding: string | number; overdue_n: number; overdue_cents: string | number; failed30d: number }>(
     `select
-       (select coalesce(sum(amount_cents), 0) from ledger_event
-          where tenant_id = $1 and kind = 'payment_received' and at > $2::timestamptz - interval '30 days') as collected,
+       -- Net of refunds (security r4): a refunded sale is not money the shop kept.
+       (select coalesce(sum(case when kind = 'refund_issued' then -amount_cents else amount_cents end), 0) from ledger_event
+          where tenant_id = $1 and kind in ('payment_received', 'refund_issued') and at > $2::timestamptz - interval '30 days') as collected,
        (select coalesce(sum(delta_cents), 0) from ledger_posting
           where tenant_id = $1 and account = 'business:receivables') as outstanding,
        (select count(*) from invoice where tenant_id = $1 and status in ('sent', 'overdue') and due_on < ($2::timestamptz)::date)::int as overdue_n,
