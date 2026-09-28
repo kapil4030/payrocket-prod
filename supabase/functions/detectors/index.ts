@@ -7,6 +7,7 @@
 import { sql } from '../_shared/db.ts';
 import { json } from '../_shared/http.ts';
 import { asQ } from '../_shared/q-adapter.ts';
+import { reseedDemo } from '../_shared/demo.ts';
 import { detectEveningDigest, detectExpiredEstimates, detectOverdueInvoices, detectStaleQuotes, generatePlanVisits } from '../_shared/detectors.ts';
 
 // Only the pg_cron tick (or an operator with the secret) may trigger a run:
@@ -34,7 +35,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // overdue/expiry checks, this is the call to split into its own
     // pg_cron-triggered function later.
     const digest = await detectEveningDigest(q, today);
-    return { today, overdue, expired, staleQuotes, planVisits, digest };
+    // docs/19 #25: the sales-demo shop resets itself once per ISO week (no-op otherwise, and off
+    // unless FIELD_OS_DEMO_AUTH_USER names the demo login's auth user id).
+    const demoUser = Deno.env.get('FIELD_OS_DEMO_AUTH_USER') ?? '';
+    const demo = demoUser ? await reseedDemo(q, { authUserId: demoUser, now: new Date().toISOString() }) : null;
+    return { today, overdue, expired, staleQuotes, planVisits, digest, demo: demo?.action ?? 'off' };
   });
 
   return json(result);
