@@ -49,8 +49,8 @@ Ordered by tier; within a tier, top-down. Claim an item in HANDOFF before starti
 
 ## Tier 4 — field usability
 
-16. **Offline-tolerant tech flow** — S (big): queue commands offline, replay on signal; techs work in
-    basements. Scope v1 to job status + checklist + clock in/out.
+16. **Offline-tolerant tech flow** — S. ✅ **shipped, v1 scope** (job status + checklist + clock in/out
+    queue offline and replay on signal, same idempotency key; photos/dispatch/money stay online-only).
 17. **Job templates from the price book** — F/S. ✅ **shipped** (one-tap "Furnace tune-up" quote).
 18. **Global search UI** — S. ✅ **shipped** (Opus — ⌘K/Ctrl+K, sidebar, phone header).
 19. **Good/better/best quotes** — F schema + share page, S editor. Proven conversion lever on big tickets.
