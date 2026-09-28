@@ -173,6 +173,9 @@ export default function InvoiceDetailScreen() {
             {inv.status === 'sent' && (
               <Text style={styles.meta}>Sent — on the books as receivable until you record the payment. Online card payment arrives with Stripe.</Text>
             )}
+            {inv.status === 'paid' && (
+              <Button label="View receipt" variant="secondary" onPress={() => router.push(`/receipt/${inv.id}`)} />
+            )}
             {inv.status === 'paid' && isOwner && (
               <>
                 <Button

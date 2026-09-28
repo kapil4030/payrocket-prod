@@ -12,6 +12,7 @@ import { customerStatus } from '@/lib/customer-status';
 import { fmtDay } from '@/lib/dates';
 import { SUPABASE_URL } from '@/lib/config';
 import { fmtCents } from '@/lib/money';
+import { printNow, usePrintArea } from '@/lib/print';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 import { Badge, Button, Card } from '@/lib/ui';
 
@@ -82,6 +83,9 @@ export default function CustomerSharePage() {
   const [cardUi, setCardUi] = useState<StripeUi | null>(null);
   const [cardOpen, setCardOpen] = useState(false);
   const [cardErr, setCardErr] = useState<string | null>(null);
+  // docs/19 S11: a clean print of just this card, chrome-free — a homeowner
+  // printing a paid invoice or visit summary shouldn't get the whole page.
+  usePrintArea('share-card');
 
   const url = `${SUPABASE_URL}/functions/v1/share/${code ?? ''}`;
 
@@ -167,49 +171,52 @@ export default function CustomerSharePage() {
   if (visit) {
     return (
       <ScrollView style={styles.screen} contentContainerStyle={styles.body}>
-        <Text style={styles.brand}>{visit.businessName}</Text>
-        <Card>
-          <View style={styles.head}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.kind}>Visit summary{visit.date ? ` · ${fmtDay(visit.date)}` : ''}</Text>
-              <Text style={styles.title}>{visit.title}</Text>
-            </View>
-            <Badge label={visit.status === 'completed' || visit.status === 'invoiced' || visit.status === 'paid' ? 'done' : visit.status} tone="success" />
-          </View>
-          {visit.techs.length > 0 && (
-            <Text style={styles.due}>Your crew: {visit.techs.join(', ')}</Text>
-          )}
-          {visit.checklist.length > 0 && (
-            <>
-              <Text style={styles.noteLabel}>What was done</Text>
-              {visit.checklist.map((c, i) => (
-                <Text key={i} style={styles.checkDone}>✓  {c.text}</Text>
-              ))}
-            </>
-          )}
-        </Card>
-        {visit.photos.length > 0 && (
+        {Platform.OS === 'web' && <Button label="Print" variant="ghost" onPress={printNow} />}
+        <View nativeID="share-card">
+          <Text style={styles.brand}>{visit.businessName}</Text>
           <Card>
-            <Text style={styles.noteLabel}>Photos from the visit</Text>
-            <View style={styles.photoGrid}>
-              {visit.photos.map((p, i) => (
-                <Image key={i} source={{ uri: p.url }} accessibilityLabel={p.caption ?? 'Job photo'} style={styles.photoThumb} />
-              ))}
+            <View style={styles.head}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.kind}>Visit summary{visit.date ? ` · ${fmtDay(visit.date)}` : ''}</Text>
+                <Text style={styles.title}>{visit.title}</Text>
+              </View>
+              <Badge label={visit.status === 'completed' || visit.status === 'invoiced' || visit.status === 'paid' ? 'done' : visit.status} tone="success" />
             </View>
-          </Card>
-        )}
-        {visit.invoice && (
-          <Card>
-            <View style={styles.totalRow}>
-              <Text style={styles.totalLabel}>{visit.invoice.status === 'paid' ? 'Invoice — paid, thank you!' : 'Invoice'}</Text>
-              <Text style={styles.totalAmt}>{fmtCents(visit.invoice.totalCents)}</Text>
-            </View>
-            {visit.invoice.status !== 'paid' && (
-              <Button label="View & pay the invoice" onPress={() => router.push(`/s/${visit.invoice!.code}` as never)} />
+            {visit.techs.length > 0 && (
+              <Text style={styles.due}>Your crew: {visit.techs.join(', ')}</Text>
+            )}
+            {visit.checklist.length > 0 && (
+              <>
+                <Text style={styles.noteLabel}>What was done</Text>
+                {visit.checklist.map((c, i) => (
+                  <Text key={i} style={styles.checkDone}>✓  {c.text}</Text>
+                ))}
+              </>
             )}
           </Card>
-        )}
-        <Text style={styles.footer}>Sent with Payrocket</Text>
+          {visit.photos.length > 0 && (
+            <Card>
+              <Text style={styles.noteLabel}>Photos from the visit</Text>
+              <View style={styles.photoGrid}>
+                {visit.photos.map((p, i) => (
+                  <Image key={i} source={{ uri: p.url }} accessibilityLabel={p.caption ?? 'Job photo'} style={styles.photoThumb} />
+                ))}
+              </View>
+            </Card>
+          )}
+          {visit.invoice && (
+            <Card>
+              <View style={styles.totalRow}>
+                <Text style={styles.totalLabel}>{visit.invoice.status === 'paid' ? 'Invoice — paid, thank you!' : 'Invoice'}</Text>
+                <Text style={styles.totalAmt}>{fmtCents(visit.invoice.totalCents)}</Text>
+              </View>
+              {visit.invoice.status !== 'paid' && (
+                <Button label="View & pay the invoice" onPress={() => router.push(`/s/${visit.invoice!.code}` as never)} />
+              )}
+            </Card>
+          )}
+          <Text style={styles.footer}>Sent with Payrocket</Text>
+        </View>
       </ScrollView>
     );
   }
@@ -226,6 +233,8 @@ export default function CustomerSharePage() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.body}>
+      {Platform.OS === 'web' && <Button label="Print" variant="ghost" onPress={printNow} />}
+      <View nativeID="share-card">
       <Text style={styles.brand}>{view.businessName}</Text>
       <Card>
         <View style={styles.head}>
@@ -330,6 +339,7 @@ export default function CustomerSharePage() {
       )}
 
       <Text style={styles.footer}>Sent with Payrocket</Text>
+      </View>
     </ScrollView>
   );
 }

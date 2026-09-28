@@ -89,6 +89,8 @@ export default function RootLayout() {
           <Stack.Screen name="customer/[id]" options={{ title: 'Customer' }} />
           <Stack.Screen name="estimate/[id]" options={{ title: 'Quote' }} />
           <Stack.Screen name="invoice/[id]" options={{ title: 'Invoice' }} />
+          {/* docs/19 S11: a clean, print-friendly receipt — its own header, no app chrome to print. */}
+          <Stack.Screen name="receipt/[id]" options={{ title: 'Receipt', headerShown: false }} />
           <Stack.Screen name="team" options={{ title: 'Team & crews' }} />
           <Stack.Screen name="pricebook" options={{ title: 'Price book' }} />
           <Stack.Screen name="activity" options={{ title: 'Activity' }} />
