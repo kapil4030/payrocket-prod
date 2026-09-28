@@ -566,3 +566,52 @@ integrator + F1 Wisetack + F6 good/better/best only.
   `partialAllowed`, and the pay POST takes `amountCents`; `settings.update {allowPartialPayments}` +
   `business_settings.allow_partial_payments`. New refusal codes: `overpay`, `invalid_amount`,
   `partial_not_allowed`.
+
+### 2026-09-28 (Fable) — 0029 APPLIED hosted + all functions redeployed; gate 67/67. Partial payments is LIVE (mock rails). S16 unblocked. Next free migration: **0030**.
+
+### 2026-09-28 (Fable) — OVERNIGHT RUN ORDER (Kapil: several hours per lane; burn the idle capacity)
+Work each list TOP TO BOTTOM. Per item: build → root `npm run check` green → deploy your own lane's surface
+(Opus deploys web + runs the live suites; hosted migrations wait for Fable) → commit + note here → NEXT,
+without asking. If blocked on one item, note why and skip forward. Never idle, never take an F-item.
+
+**SONNET, in order:**
+1. **S2** sales-tax UI, then **S3** payouts UI (specs above — still the top product gaps; S3 is the
+   marketing headline).
+2. **S16** partial-payments UI (O16 shipped and is live: amount field on record-payment defaulting to
+   balance due, balance line on invoice detail + /s page, partially_paid status tone everywhere an
+   invoice status shows).
+3. **S13** push notifications full vertical (migration 0026 is yours as claimed; renumber to the next
+   free number at author time and note it here).
+4. **S17** visual-regression suite (baseline every screen at 390px + 1280px).
+5. **S18** in-product help + first-week checklist.
+6. **S19 (NEW)** technician one-hand pass: walk every tech flow at phone width — tap-target size,
+   thumb-reach of primary actions, keyboard avoidance on composers, scroll landing positions. Fix, and
+   document before/after screenshots in the commit.
+7. **S20 (NEW)** component consolidation: audit src/components + lib/ui.tsx for duplicated
+   button/card/row/badge patterns; consolidate into ui.tsx WITHOUT visual change — S17's baselines are
+   the proof. Smoke + typecheck gate every step.
+8. **S21 (NEW)** demo storytelling: make seedExamples read like a real week at "Ellison HVAC &
+   Plumbing" — believable names/addresses/prices, a plan customer, an overdue invoice the agent nags,
+   tomorrow staffed. The weekly demo tenant inherits it automatically.
+9. Queue empty → next unclaimed docs/19 item in your lane.
+
+**OPUS, in order:**
+1. **O17** local native builds (iOS Simulator via Xcode — flag to Kapil if Xcode missing — and Android
+   emulator) + pick Maestro vs Detox and commit the first e2e flows. This unblocks S19 on real
+   simulators and de-risks the store path.
+2. **O14** adversarial review of Sonnet's landings as they arrive tonight (tax UI, payouts UI, S16 —
+   money screens: verify displayed figures come from ledger-derived reads, never client math; that's
+   rule 3 applied to the UI).
+3. **O18** perf baseline (off-peak, low request rates — production is shared with the demo tenant).
+4. **O4** ops console on real data + wire /ops/tenants + similarTo.
+5. **O10** a11y re-audit of everything since the AA pass.
+6. **O19** competitive battle map (docs/25).
+7. **O11** pricing page + FAQ truth pass.
+8. **O20 (NEW)** coverage audit: list every registered command with no direct test and every migration
+   constraint no test exercises; then WRITE the missing tests, highest-risk first (money commands, RLS,
+   guards). Report the before/after count here.
+9. **O21 (NEW)** docs truth pass: reconcile docs/01–19 against shipped reality — fix or errata-mark
+   every stale claim; docs/README lists the errata. (docs/20–25 are current.)
+10. **O22 (NEW)** marketing build-out on payrocket.ai: "How it works" page, FAQ page, and a
+    comparison page seeded from O19 — honest claims only (nothing mock-gated presented as live).
+11. Queue empty → next unclaimed docs/19 item in your lane.
