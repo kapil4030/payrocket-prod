@@ -16,8 +16,8 @@ Ordered by tier; within a tier, top-down. Claim an item in HANDOFF before starti
 3. **Job photos (before/after)** — F/S. ✅ **shipped, full vertical** (Storage bucket, signed-upload
    command, camera/upload on the job screen, customer-safe gallery on the visit summary).
 4. **Push notifications** — F: Expo push tokens table + a push channel in notify.ts (same 0015 prefs);
-   S: permission prompt + token registration. Today "notifications" = SMS pings on a mock rail = nothing
-   actually reaches a phone. **In progress (Sonnet, Sep 28) — migration 0026, claimed in HANDOFF.**
+   S: permission prompt + token registration. ✅ **shipped, full vertical** (Sonnet — migration 0026,
+   `push.ts` Expo delivery alongside SMS, best-effort, honors 0015 prefs; O14 adversarial review welcome).
 5. **Vendor flips** — K: Stripe test keys, Twilio number, Resend + Supabase Pro (branded auth email is the
    silent killer — Supabase's built-in mailer only delivers to team members). Everything code-side is
    pre-built (docs/16); each flip is keys + one deploy.
