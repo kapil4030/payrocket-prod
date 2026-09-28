@@ -6,8 +6,9 @@ import { Pressable } from 'react-native';
 import { TAB_HIDDEN_ALWAYS, TAB_STAFF, TAB_TECH, toTabName } from '@/components/tabs-nav-data';
 import { useCommand } from '@/lib/data';
 import { useLayout } from '@/lib/layout';
+import { useOfflineQueueFlush } from '@/lib/offline-queue-runtime';
 import { usePushRegistration } from '@/lib/push';
-import { useSession } from '@/lib/session-context';
+import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors } from '@/lib/theme';
 
 // Every (tabs)/*.tsx file. Expo Router auto-registers each one as a tab
@@ -50,9 +51,13 @@ export default function TabsLayout() {
   const { hasSidebar } = useLayout();
   const router = useRouter();
   const cmd = useCommand();
+  const store = useSessionStore();
   // Every signed-in role wants push (docs/19 #4) — not staff-only like Agent.
   // Hooks run unconditionally, before the signed-out redirect below.
   usePushRegistration(session.status === 'signed_in', cmd);
+  // Offline-tolerant tech flow (docs/19 #16): flush anything queued while
+  // signal was out, on reconnect and again whenever this layout mounts.
+  useOfflineQueueFlush(session.status === 'signed_in', session.status === 'signed_in' ? store.client() : null);
   if (session.status === 'signed_out') return <Redirect href="/sign-in" />;
 
   // Technicians live in Home (their day) and Jobs; the sales and money

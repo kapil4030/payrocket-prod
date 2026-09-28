@@ -3,7 +3,7 @@
  * that would break the server handshake fails in CI. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FieldOSClient, FieldOSError } from '../src/index.ts';
+import { FieldOSClient, FieldOSError, newIdempotencyKey } from '../src/index.ts';
 
 type Call = { url: string; init?: RequestInit };
 
@@ -53,6 +53,15 @@ test('command: a non-JSON body (crashed function, proxy page) is a bad_response,
     assert.equal(e.code, 'bad_response');
     return true;
   });
+});
+
+test('command: an explicit idemKey is used verbatim (docs/19 #16 — the offline queue replays under the original key)', async () => {
+  const { fetch: f, calls } = mock(200, { ok: true, result: { minutes: 30 } });
+  const c = new FieldOSClient({ ...opts, fetch: f });
+  const key = newIdempotencyKey();
+  await c.command('job.clockOut', { jobId: 'j1' }, key);
+  const headers = calls[0].init?.headers as Record<string, string>;
+  assert.equal(headers['idempotency-key'], key);
 });
 
 test('select: reads a view through PostgREST with apikey + JWT and a verbatim query', async () => {

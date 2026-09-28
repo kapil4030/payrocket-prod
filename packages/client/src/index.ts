@@ -38,8 +38,14 @@ export type {
 } from '../../../supabase/functions/_shared/commands/contracts.ts';
 
 /** A fresh idempotency key: crypto.randomUUID where the runtime has it
- * (browsers, Node 18+, modern Hermes), a time+random fallback elsewhere. */
-function newIdempotencyKey(): string {
+ * (browsers, Node 18+, modern Hermes), a time+random fallback elsewhere.
+ * Exported so a caller that needs to know the key BEFORE the call resolves
+ * (the offline queue, apps/mobile/src/lib/offline-queue.ts: mint the key,
+ * try the command, and if it fails for lack of a network, enqueue under
+ * that same key — replaying it later reuses it rather than minting a new
+ * one, so a request that actually reached the server before the client
+ * gave up is a replay, not a second execution — docs/19 #16). */
+export function newIdempotencyKey(): string {
   const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
   if (c?.randomUUID) return c.randomUUID();
   return `ik-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}-${Math.random().toString(36).slice(2, 12)}`;
@@ -99,12 +105,16 @@ export class FieldOSClient {
     });
   }
 
-  async command<N extends CommandName>(name: N, input: CommandInput<N>): Promise<CommandResult<N>> {
+  /** `idemKey`: normally omitted (a fresh one is minted per call). Pass one
+   * explicitly to REPLAY a specific earlier attempt under its original key —
+   * the offline queue's only use of this parameter — so a request that
+   * actually landed before the client saw the failure is a replay, not a
+   * second execution. */
+  async command<N extends CommandName>(name: N, input: CommandInput<N>, idemKey: string = newIdempotencyKey()): Promise<CommandResult<N>> {
     // One key per logical command, reused across retries: the server claims it
     // inside the command's transaction (migration 0007), so a retry after an
     // ambiguous network failure replays the committed result instead of
     // executing twice. Double-taps collapse the same way.
-    const idemKey = newIdempotencyKey();
     let res: Response;
     try {
       res = await this.postCommand(name, input, idemKey);

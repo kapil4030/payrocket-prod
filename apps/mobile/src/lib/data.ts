@@ -9,16 +9,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FieldOSError } from '@field-os/client';
 import type { CommandInput, CommandName, CommandResult } from '@field-os/client';
 
+import { describeQueueable, enqueueCommand, isQueueable, newQueueId } from './offline-queue-runtime';
+import { notify } from './notice';
+import { onRefresh, refreshAll } from './refresh-bus';
 import { useSession, useSessionStore } from './session-context';
 
-// ---------------------------------------------------------------- refresh bus
-
-const refreshListeners = new Set<() => void>();
-
-/** Ask every mounted reader to refetch (called after each command). */
-export function refreshAll(): void {
-  refreshListeners.forEach((l) => l());
-}
+export { refreshAll };
 
 // ---------------------------------------------------------------- reads
 
@@ -66,9 +62,9 @@ export function useSelect<T = Record<string, unknown>>(relation: string, query =
   useEffect(() => {
     if (status !== 'signed_in') return;
     load();
-    refreshListeners.add(load);
+    const off = onRefresh(load);
     return () => {
-      refreshListeners.delete(load);
+      off();
       gen.current++; // cancel in-flight
     };
   }, [load, status]);
@@ -95,11 +91,20 @@ export function useCommand(): CommandRunner {
     async <N extends CommandName>(name: N, input: CommandInput<N>): Promise<CommandResult<N> | null> => {
       setBusy(true);
       setError(null);
+      // A queueable action (docs/19 #16) gets its idempotency key minted up
+      // front: if the request never reaches the server, the queue replays
+      // under this SAME key later rather than risking a second execution.
+      const idemKey = isQueueable(name) ? newQueueId() : undefined;
       try {
-        const result = await store.client().command(name, input);
+        const result = await store.client().command(name, input, idemKey);
         refreshAll();
         return result;
       } catch (e) {
+        if (isQueueable(name) && idemKey && e instanceof FieldOSError && e.code === 'network') {
+          await enqueueCommand(idemKey, name, input, describeQueueable(name, input));
+          notify("Saved — you're offline. It'll send once you're back online.");
+          return null; // every call site already treats a null result as "nothing changed yet"
+        }
         setError(e instanceof FieldOSError ? e.message : e instanceof Error ? e.message : 'Request failed');
         return null;
       } finally {
