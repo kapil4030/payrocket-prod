@@ -5,15 +5,47 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "scheme": "fieldos",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.fieldos.app"
+      "bundleIdentifier": "com.payrocket.app",
+      "associatedDomains": [
+        "applinks:app.payrocket.ai"
+      ],
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
-      "package": "com.fieldos.app",
-      "predictiveBackGestureEnabled": false
+      "package": "com.payrocket.app",
+      "predictiveBackGestureEnabled": false,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#16213A"
+      },
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "app.payrocket.ai",
+              "pathPrefix": "/s"
+            },
+            {
+              "scheme": "https",
+              "host": "app.payrocket.ai",
+              "pathPrefix": "/p"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ]
     },
     "web": {
       "output": "single"
@@ -24,6 +56,7 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#0F2B46",
+          "image": "./assets/splash-icon.png",
           "imageWidth": 76
         }
       ],

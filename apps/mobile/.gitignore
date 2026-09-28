@@ -1,3 +1,7 @@
 node_modules/
 .expo/
 dist/
+
+# expo prebuild output — EAS generates these server-side; never commit
+/ios
+/android

@@ -15,16 +15,18 @@
       "distribution": "internal",
       "channel": "preview",
       "env": {
-        "EXPO_PUBLIC_SUPABASE_URL": "SET_TO_SANDBOX_SUPABASE_URL",
-        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "SET_TO_SANDBOX_ANON_KEY"
+        "EXPO_PUBLIC_SUPABASE_URL": "https://zzugqzhsihfxowndsxnn.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "SET_FROM_apps/mobile/.env_BEFORE_BUILD",
+        "EXPO_PUBLIC_SHARE_BASE_URL": "https://app.payrocket.ai/s/"
       }
     },
     "production": {
       "autoIncrement": true,
       "channel": "production",
       "env": {
-        "EXPO_PUBLIC_SUPABASE_URL": "SET_TO_PROD_SUPABASE_URL",
-        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "SET_TO_PROD_ANON_KEY"
+        "EXPO_PUBLIC_SUPABASE_URL": "https://zzugqzhsihfxowndsxnn.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "SET_FROM_apps/mobile/.env_BEFORE_BUILD",
+        "EXPO_PUBLIC_SHARE_BASE_URL": "https://app.payrocket.ai/s/"
       }
     }
   },

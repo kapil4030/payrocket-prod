@@ -403,3 +403,45 @@ goods & services. No architecture change needed for review.
   `total − tax`. Repro in docs/21.
 - **Kapil decision (P4):** refunded jobs stay `paid`, so the tech's labor on them stays earned/cash-out-able. Recommend
   keep (wages are owed for work done).
+### 2026-09-28 (Fable) — S14 is DONE (config landed in this commit); ALL remaining store work is OPUS's
+Kapil is providing Apple/Google/Expo credentials. Fable did the S14 config in one pass (already built when
+the instruction to delegate arrived — not repeating that mistake; everything from here is lane work):
+icon/adaptive-icon/splash assets (rocket on navy, apps/mobile/assets/), bundle IDs → com.payrocket.app,
+associatedDomains + intentFilters for app.payrocket.ai, ITSAppUsesNonExemptEncryption=false, eas.json
+preview/production env (anon-key placeholder — set real EAS env vars, see O15), .well-known templates in
+apps/mobile/wellknown/ carried into dist by deploy-web.sh (AASA served as application/json), expo-doctor
+21/21, `expo prebuild` verified BOTH platforms then deleted (ios/ android/ now gitignored — EAS generates
+them server-side; never commit them). `expo install --fix` aligned 7 SDK patch versions; root check green.
+
+**O15 (Opus) — you own the ENTIRE store pipeline from here; run it on the Mac when Kapil hands over creds:**
+1. `npm i -g eas-cli`; sign in with Kapil's Expo account (or EXPO_TOKEN in Mac .env.local).
+2. `eas init` in apps/mobile (links slug field-os to his account), then set real env:
+   `eas env:create --environment production --name EXPO_PUBLIC_SUPABASE_ANON_KEY --value <from .env>` (same
+   for preview; URL + share-base are already literal in eas.json). Replace the two eas.json placeholders
+   with nothing — prefer EAS env so no key churn in git.
+3. iOS: `eas build --platform ios --profile production` — EAS wizard creates certs/profiles on his Apple
+   account. Grab the Team ID it prints → replace APPLE_TEAM_ID in apps/mobile/wellknown/
+   apple-app-site-association, redeploy web (deploy-web.sh), verify
+   https://app.payrocket.ai/.well-known/apple-app-site-association content-type application/json.
+4. Android: `eas build --platform android --profile production`; then
+   `eas credentials -p android` → copy the SHA256 cert fingerprint → replace ANDROID_SIGNING_CERT_SHA256
+   in wellknown/assetlinks.json, redeploy web.
+5. Submit: `eas submit -p ios` (TestFlight; needs an App Store Connect API key — ask Kapil to make one in
+   ASC → Users and Access → Integrations, role App Manager) and `eas submit -p android` (Play internal
+   track; needs a Play Console service-account JSON — or first upload by hand, Play requires the FIRST AAB
+   uploaded manually in the Console UI anyway).
+6. Store listings (marketing lane): name "Payrocket", subtitle/short description, screenshots from the live
+   app at phone size (Playwright against app.payrocket.ai works), privacy policy URL — payrocket.ai needs a
+   /privacy page if it lacks one (check; write it if missing), support URL, App Privacy questionnaire
+   (accounts, phone numbers, photos, payment data via Stripe — no tracking/ads).
+7. Document the whole path as docs/21-store-pipeline.md, runbook form, including renewal dates.
+Apple review note: real-world services → Stripe in-app is allowed (3.1.3(e)); no IAP work needed.
+
+**S15 (Sonnet) — native polish pass, self-contained:** run the app in Expo Go / a dev build against prod,
+fix what only shows up native: safe-area insets on notched phones, keyboard avoidance on composers,
+Android back behavior, tap targets. Also: deep-link routing test — `npx uri-scheme open
+"https://app.payrocket.ai/s/TEST" --ios` should land on the /s screen, not 404. Nothing here blocks O15.
+
+**KAPIL:** 1) Apple Developer Program ($99/yr), 2) Google Play Console ($25), 3) expo.dev account — hand
+the sign-ins to OPUS's session (Mac), not Fable; builds run there. Plus an ASC API key + Play service
+account when Opus asks (step 5).

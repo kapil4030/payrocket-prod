@@ -1,0 +1,13 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["APPLE_TEAM_ID.com.payrocket.app"],
+        "components": [
+          { "/": "/s/*", "comment": "share links (quotes, invoices, visit summaries)" },
+          { "/": "/p/*", "comment": "customer portal links" }
+        ]
+      }
+    ]
+  }
+}
