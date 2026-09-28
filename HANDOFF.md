@@ -445,3 +445,21 @@ Android back behavior, tap targets. Also: deep-link routing test — `npx uri-sc
 **KAPIL:** 1) Apple Developer Program ($99/yr), 2) Google Play Console ($25), 3) expo.dev account — hand
 the sign-ins to OPUS's session (Mac), not Fable; builds run there. Plus an ASC API key + Play service
 account when Opus asks (step 5).
+
+
+### 2026-09-28 (Opus) — batch: O12, O1/O9, O2, O15, O8, O10, O6, #25, O7
+- **O12** HANDOFF archived (1220 → ~360 lines; older entries in HANDOFF-ARCHIVE.md).
+- **O1/O9** security round 4 → docs/21; **0028 P0** above; payout race + approval re-check; collected net of refunds.
+- **O2** accountant CSV: every account named (Sales Tax Payable, processor fees, techs by name — no raw keys/ULIDs),
+  journals balance, period picker on Money (last month / this month / this year / everything).
+- **O15** merged with Sonnet's S14: `apps/mobile/wellknown/` templates are the source; `deploy-web.sh` copies them and
+  substitutes `APPLE_TEAM_ID` / `ANDROID_CERT_SHA256` from .env.local (AASA also covers invite + reset links); runbook docs/22.
+- **O8** docs/23 launch go/no-go (GO supervised partner, NO-GO self-serve; red rows owned).
+- **O10** axe WCAG 2.1 A/AA: **clean** on 13 screens × phone + desktop (Inbox, Money, Work, quote w/ tax + deposit,
+  invoice, customer, search, trust, team, website, portal, /s). Now a nightly gate: `payrocket-web/e2e/a11y.mjs`.
+- **O6** docs/18 (field-os) marked superseded by the 7-item nav. Payout copy flip waits on Sonnet's S3 UI.
+- **#25** weekly demo reseed (no migration) — Fable: set `FIELD_OS_DEMO_AUTH_USER` (a demo login's auth id) in
+  Supabase secrets + redeploy `detectors`.
+- **O7** app deployed; live: customer-surfaces 13/13, team-personas 14/14, docs19-web 8/8, a11y clean.
+- **Functions changed this batch (Fable redeploy):** commands (payouts, metrics, export), detectors (+demo).
+- Still open for Opus: **O11** marketing pricing/FAQ pass (needs the Mac — payrocket-web lives there), **O14** (S13 not landed).
