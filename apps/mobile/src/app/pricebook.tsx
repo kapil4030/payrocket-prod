@@ -11,7 +11,7 @@ import { useCommand, useSelect } from '@/lib/data';
 import { notify } from '@/lib/notice';
 import { useSession } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
-import { Badge, Button, Card, Empty, ErrorNote, SectionLabel } from '@/lib/ui';
+import { Badge, Button, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
 
 interface ItemRow { id: string; name: string; description: string; trade: string; unit: string; unit_price_cents: string | number; active: boolean }
 interface TemplateRow { id: string; name: string; trade: string; line_items: { description: string; qty: number; unit_cents: number }[]; active: boolean }
@@ -93,7 +93,9 @@ export default function PriceBookScreen() {
         The assistant drafts quotes from this list: a new lead whose message names an item gets the quote proposed for your approval.
       </Text>
 
-      {items.rows.length === 0 ? (
+      {items.loading && items.rows.length === 0 ? (
+        <Loading label="Loading the price book…" />
+      ) : items.rows.length === 0 ? (
         <Empty message="No priced work yet. Add the jobs you quote most — water heater replacement, drain cleaning, AC tune-up — and new leads start arriving pre-quoted." />
       ) : (
         <Card style={{ paddingVertical: Spacing.xs }}>
@@ -133,7 +135,9 @@ export default function PriceBookScreen() {
         One-tap quotes for the jobs you run over and over — pick one from a customer's page and the quote form fills itself in.
       </Text>
 
-      {templates.rows.length === 0 ? (
+      {templates.loading && templates.rows.length === 0 ? (
+        <Loading label="Loading templates…" />
+      ) : templates.rows.length === 0 ? (
         canManage ? <Empty message="No templates yet. Save one for a job you quote often — Furnace tune-up, Drain cleaning — and it'll show up as a one-tap start on every customer's New quote." /> : null
       ) : (
         <Card style={{ paddingVertical: Spacing.xs }}>

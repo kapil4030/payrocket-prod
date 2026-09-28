@@ -10,7 +10,7 @@ import { useCommand, useSelect } from '@/lib/data';
 import { notify } from '@/lib/notice';
 import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
-import { Badge, Button, Card, Empty, ErrorNote, SectionLabel } from '@/lib/ui';
+import { Badge, Button, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
 
 interface StaffListRow { id: string; name: string; role: 'owner' | 'dispatcher' | 'technician'; phone: string; auth_user_id: string | null; hourly_rate_cents: string | number }
 interface CrewListRow { id: string; name: string; color: string; lead_user_id: string; active: boolean }
@@ -81,6 +81,9 @@ export default function TeamScreen() {
 
       <SectionLabel>{`People · ${staff.rows.length}`}</SectionLabel>
       {inviteErr ? <ErrorNote message={inviteErr} onRetry={() => setInviteErr(null)} /> : null}
+      {staff.loading && staff.rows.length === 0 ? (
+        <Loading label="Loading your team…" />
+      ) : (
       <Card style={{ paddingVertical: Spacing.xs }}>
         {staff.rows.map((p, i) => (
           <View key={p.id} style={[styles.row, i < staff.rows.length - 1 && styles.rowBorder]}>
@@ -113,6 +116,7 @@ export default function TeamScreen() {
           </View>
         ))}
       </Card>
+      )}
       {invite && (
         <Card>
           <Text style={styles.name}>Invite code for {invite.name}</Text>
@@ -152,7 +156,9 @@ export default function TeamScreen() {
       )}
 
       <SectionLabel>{`Crews · ${crews.rows.length}`}</SectionLabel>
-      {crews.rows.length === 0 ? (
+      {crews.loading && crews.rows.length === 0 ? (
+        <Loading label="Loading crews…" />
+      ) : crews.rows.length === 0 ? (
         <Empty message="No crews yet — most companies start with one truck, one crew." />
       ) : (
         <Card style={{ paddingVertical: Spacing.xs }}>
