@@ -28,6 +28,13 @@ export default function CustomerDetailScreen() {
   const customers = useSelect<CustomerRow>('customer', `id=eq.${id}`);
   const estimates = useSelect<EstimateRow & { created_at: string }>('estimate', `customer_id=eq.${id}&order=created_at.desc`);
   const invoices = useSelect<InvoiceRow>('invoice', `customer_id=eq.${id}&order=issued_on.desc.nullslast`);
+  // Customer timeline (docs/19 S9): activity_log has no customer_id of its
+  // own — action rows key off entity_type/entity_id (the job, quote, or
+  // invoice acted on) — so the filter is built from every id that's really
+  // this customer's: their own row plus every quote/invoice/job of theirs.
+  // A job read exists only for this (the job list above the fold doesn't
+  // need one); ids-only is enough, so keep the columns minimal.
+  const jobs = useSelect<{ id: string }>('job', `customer_id=eq.${id}&select=id`);
   const cmd = useCommand();
   const [portalUrl, setPortalUrl] = useState<string | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
@@ -65,6 +72,16 @@ export default function CustomerDetailScreen() {
   const [invoicing, setInvoicing] = useState(false);
   const [invTitle, setInvTitle] = useState('');
   const [invItems, setInvItems] = useState<DraftItem[]>([{ description: '', qty: '1', price: '', taxable: true }]);
+  // The id list activity_log filters on. Empty until quotes/invoices/jobs
+  // have loaded once — useSelect refetches automatically when its query
+  // string changes, so the timeline fills in as each read lands.
+  const activityIds = Array.from(new Set([
+    id, ...estimates.rows.map((e) => e.id), ...invoices.rows.map((inv) => inv.id), ...jobs.rows.map((j) => j.id),
+  ].filter((x): x is string => !!x)));
+  const activity = useSelect<{ id: string; actor_role: string; action: string; description: string; created_at: string }>(
+    'activity_log',
+    activityIds.length ? `entity_id=in.(${activityIds.join(',')})&select=id,actor_role,action,description,created_at&order=created_at.desc&limit=50` : 'id=eq.__none__',
+  );
 
   const c = customers.rows[0];
   if (customers.loading && !c) return <Loading label="Loading customer…" />;
@@ -371,6 +388,25 @@ export default function CustomerDetailScreen() {
                 <Text style={styles.meta}>{fmtCents(inv.amount_cents)}{inv.due_on ? ` · due ${fmtDay(inv.due_on)}` : ''}</Text>
               </View>
               <Badge label={inv.status} tone={INV_TONE[inv.status]} />
+            </View>
+          ))}
+        </Card>
+      )}
+
+      <SectionLabel>Timeline</SectionLabel>
+      {activity.loading && activity.rows.length === 0 ? (
+        <Loading label="Loading the timeline…" />
+      ) : activity.rows.length === 0 ? (
+        <Empty message="Nothing yet — quotes sent, jobs done, and payments will show up here." />
+      ) : (
+        <Card style={{ paddingVertical: Spacing.xs }}>
+          {activity.rows.map((a, i) => (
+            <View key={a.id} style={[styles.listRow, i < activity.rows.length - 1 && styles.rowBorder]}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowTitle}>{a.description}</Text>
+                <Text style={styles.meta}>{fmtDay(a.created_at)} · {new Date(a.created_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</Text>
+              </View>
+              <Badge label={a.action.replace(/_/g, ' ')} tone={a.actor_role === 'system' ? 'info' : 'success'} />
             </View>
           ))}
         </Card>
