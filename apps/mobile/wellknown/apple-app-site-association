@@ -5,9 +5,12 @@
         "appIDs": ["APPLE_TEAM_ID.com.payrocket.app"],
         "components": [
           { "/": "/s/*", "comment": "share links (quotes, invoices, visit summaries)" },
-          { "/": "/p/*", "comment": "customer portal links" }
+          { "/": "/p/*", "comment": "customer portal links" },
+          { "/": "/sign-in", "?": { "mode": "join" }, "comment": "team invite links" },
+          { "/": "/reset-password", "comment": "password reset links" }
         ]
       }
     ]
-  }
+  },
+  "webcredentials": { "apps": ["APPLE_TEAM_ID.com.payrocket.app"] }
 }

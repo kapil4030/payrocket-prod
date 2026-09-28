@@ -28,15 +28,22 @@ BUNDLE=$(ls dist/_expo/static/js/web/*.js | head -1)
 grep -q "${EXPO_PUBLIC_SUPABASE_URL#https://}" "$BUNDLE" || { echo "bundle lacks the Supabase URL — stale build?"; exit 1; }
 grep -q "app.payrocket.ai/s/" "$BUNDLE" || { echo "bundle lacks the branded share base"; exit 1; }
 
-# Universal/app links (native apps): serve the two .well-known files so iOS and
-# Android open texted /s and /p links in the installed app. Placeholders (Apple
-# Team ID, Android signing cert) are filled once the store accounts exist —
-# until then the files are valid JSON that simply matches no installed app.
+# Universal/app links (native apps, S14 + O15): serve the two .well-known files so iOS and Android open
+# texted /s and /p links (and invite/reset links) in the installed app; the web stays the fallback. The
+# templates in wellknown/ are the source of truth; the real IDs are substituted at deploy time from the root
+# .env.local (APPLE_TEAM_ID, ANDROID_CERT_SHA256) once the store accounts exist. Until then the files keep
+# their placeholders — valid JSON that simply matches no installed app.
 mkdir -p dist/.well-known
 cp wellknown/apple-app-site-association wellknown/assetlinks.json dist/.well-known/
+TEAM_ID="$(env_get APPLE_TEAM_ID || true)"
+ANDROID_SHA="$(env_get ANDROID_CERT_SHA256 || true)"
+[ -n "$TEAM_ID" ] && sed -i.bak "s/APPLE_TEAM_ID/$TEAM_ID/g" dist/.well-known/apple-app-site-association
+[ -n "$ANDROID_SHA" ] && sed -i.bak "s/ANDROID_SIGNING_CERT_SHA256/$ANDROID_SHA/g" dist/.well-known/assetlinks.json
+rm -f dist/.well-known/*.bak
 if grep -q "APPLE_TEAM_ID" dist/.well-known/apple-app-site-association; then
   echo "note: .well-known still has placeholder IDs (fine until the store accounts exist)"
 fi
+
 
 cat > dist/robots.txt <<'R'
 User-agent: *
