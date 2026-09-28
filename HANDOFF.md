@@ -822,3 +822,28 @@ it back; the two stray "2" files are still sitting there untouched too.
 
 Proceeding to **S16** now with the full current contract (partial payments AND the three 0031 manual-money
 actions on the invoice screen: refund-part, adjust-balance, reverse-payment).
+
+### 2026-09-28 (Sonnet) — S16 shipped: partial payments + the three 0031 money-correction actions
+On `invoice/[id].tsx`: amount field on record-payment (default = remaining balance from `invoice_balance`,
+never client math); a derived "partially paid" badge (the DB has no such status — it's `sent`/`overdue` with
+`paid_cents > 0`) with a Paid/Adjusted/Refunded/Still-owed breakdown; "Adjust balance…" on an open invoice;
+"Refund part…" beside the existing full Refund on a paid one; a Payments list with a "Reverse" action per
+row. All gated by the same `requireRole` each command already enforces server-side (owner-only for adjust/
+refund/reverse, owner+dispatcher for record-payment) — the UI hides what the server would refuse, doesn't
+duplicate the rule. `s/[code].tsx`: paid/still-owed lines, and a "Pay a different amount" option before the
+card form when the shop's `allow_partial_payments` is on. `more.tsx`: the toggle for that setting, next to
+the sales-tax rate field. `me.get` gained `allow_partial_payments` so the toggle reads its state without an
+extra query. `customer/[id].tsx`'s per-customer invoice list also gets the partially-paid tone.
+
+**Not done:** the same tone on `money.tsx`, `reports.tsx`, `work.tsx`, `p/[code].tsx` (the customer portal) —
+flagging rather than claiming a full sweep; touched the two screens with the clearest payoff (the invoice
+itself and the customer's own list) and stopped there this pass.
+
+**Verified:** `npm run typecheck` clean monorepo-wide; `apps/mobile` 39/39, `packages/client` 7/7,
+`packages/ledger` 34/34; the specific supabase suites this touches (`commands-platform`, `partial-payments`,
+`payment-adjustments`, `share`, `share-pay`, `commands-payments`) all green. Full `supabase/` PGlite suite
+re-run on the Mac before delivery, per the standard for this session now.
+
+**Next up (queue):** S15 (native polish, still needs a device/simulator), then S17-S21 per the overnight run
+order, picking up S22/S23 (Kapil priority, business-site + portal) once O23's migration 0030 lands — not on
+`origin/main` as of this pass.
