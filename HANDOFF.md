@@ -1218,3 +1218,38 @@ here, keep going. Never idle; never pick up an F-item.
   Behaviour without keys is unchanged except that logs now carry no row values and inbound logs show only the
   last 4 digits of a caller's number.
 - **O14** starts when Sonnet's S13 (push_token / 0026) lands — nothing on origin yet.
+
+### 2026-09-28 (Fable) — NATIVE iOS + ANDROID (Kapil: "could we code this into iOS and Android apps?")
+Yes, cheaply: apps/mobile has been Expo/React Native from day one — the SAME codebase that serves
+app.payrocket.ai builds native binaries. eas.json already exists. What's missing is store-readiness config,
+not a rewrite. Work orders:
+
+**S14 (Sonnet) — native store-readiness config:**
+- App icon + adaptive icon + splash image (the rocket mark, 1024×1024 PNG; app.json `icon`, `android.adaptiveIcon`,
+  splash image — today app.json has NO icon at all).
+- Bundle identifiers → `com.payrocket.app` (both iOS `bundleIdentifier` and Android `package`; these are
+  near-permanent once submitted, so the Payrocket rename must land BEFORE the first build — the `field-os`
+  code-identifier freeze does not apply to store-facing IDs; keep `slug`/`scheme` as-is).
+- eas.json production env: real EXPO_PUBLIC_SUPABASE_URL + ANON_KEY (publishable values, same ones the web
+  bundle ships; take them from apps/mobile/.env).
+- Deep links: iOS `associatedDomains` + Android `intentFilters` for app.payrocket.ai so texted /s and /p links
+  open the app when installed (web stays the fallback). Coordinates with O15's server half.
+- Confirm S13's expo-notifications plugin block is in app.json with the permission copy pattern
+  expo-image-picker already uses.
+- Gate: `npx expo-doctor` clean + `npx expo prebuild --no-install` succeeds for both platforms (proves the
+  native config resolves without needing Apple/Google accounts).
+
+**O15 (Opus) — store pipeline + server half:**
+- Serve `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json` from the payrocket-app
+  Vercel project (deploy-web.sh must carry them into dist/) — placeholders until Kapil's Team ID exists.
+- Once Kapil hands over accounts: `eas build --profile production` both platforms, TestFlight + Play internal
+  track, store listing copy + screenshots (marketing lane is yours anyway). Document the whole path in
+  docs/16-style runbook form.
+
+**KAPIL — the only true blockers (nothing above waits on them):**
+1. Apple Developer Program enrollment — $99/yr, needs his Apple ID (D-U-N-S only if enrolling as an LLC).
+2. Google Play Console — $25 one-time.
+3. An Expo (expo.dev) account for EAS builds — free tier builds work, just queued.
+Store-review note (reassurance, verified policy shape): Payrocket sells REAL-WORLD services (HVAC jobs), so
+Apple's IAP rule does NOT apply — Stripe card payments in-app are allowed under guideline 3.1.3(e)/physical
+goods & services. No architecture change needed for review.
