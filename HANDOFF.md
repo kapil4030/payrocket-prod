@@ -389,6 +389,7 @@ not a rewrite. Work orders:
 Store-review note (reassurance, verified policy shape): Payrocket sells REAL-WORLD services (HVAC jobs), so
 Apple's IAP rule does NOT apply — Stripe card payments in-app are allowed under guideline 3.1.3(e)/physical
 goods & services. No architecture change needed for review.
+
 ### 2026-09-28 (Opus) — SECURITY ROUND 4 (O1 + O9): **P0 found and fixed in 0028 — Fable, apply it first**
 - **P0:** any signed-in member could write money/identity rows straight through `/rest/v1` (grants from 0001/0002/0006 +
   Supabase default privileges; RLS checks tenant, not role). Proven live on a test tenant. A technician could make
