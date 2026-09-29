@@ -16,6 +16,7 @@ import { useSelect } from '@/lib/data';
 import { useSession } from '@/lib/session-context';
 import { Colors, FontSizes, Spacing } from '@/lib/theme';
 import { Badge, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
+import { t } from '@/lib/i18n';
 
 interface HoursRow {
   id: string;
@@ -64,20 +65,20 @@ export default function TimesheetsScreen() {
         <View style={styles.totalsRow}>
           <View style={{ flex: 1 }}>
             <Text style={styles.totalNum}>{weekTotal.toFixed(1)}h</Text>
-            <Text style={styles.totalLabel}>this week</Text>
+            <Text style={styles.totalLabel}>{t('timesheets.thisWeek')}</Text>
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.totalNum}>{allTotal.toFixed(1)}h</Text>
-            <Text style={styles.totalLabel}>all time on the board</Text>
+            <Text style={styles.totalLabel}>{t('timesheets.allTime')}</Text>
           </View>
         </View>
       </Card>
 
-      <SectionLabel>{`Shifts · ${shifts.length}`}</SectionLabel>
+      <SectionLabel>{t('timesheets.shifts', { n: shifts.length })}</SectionLabel>
       {board.loading && shifts.length === 0 ? (
-        <Loading label="Loading your hours…" />
+        <Loading label={t('timesheets.loading')} />
       ) : shifts.length === 0 ? (
-        <Empty message="No clocked shifts yet — clock in from a job you're on, and it shows up here." />
+        <Empty message={t('timesheets.empty')} />
       ) : (
         <Card style={{ paddingVertical: Spacing.xs }}>
           {shifts.map((s, i) => (
@@ -90,7 +91,7 @@ export default function TimesheetsScreen() {
               </View>
               <View style={{ alignItems: 'flex-end' }}>
                 <Text style={styles.hours}>{s.hours.toFixed(1)}h</Text>
-                {s.onClock && <Badge label="on the clock" tone="warning" />}
+                {s.onClock && <Badge label={t('timesheets.onTheClock')} tone="warning" />}
               </View>
             </View>
           ))}

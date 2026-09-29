@@ -12,6 +12,7 @@ import { notify } from '@/lib/notice';
 import { useSession } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 import { Button, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
+import { t } from '@/lib/i18n';
 
 interface OffRow { id: string; user_id: string; start_date: string; end_date: string; reason: string }
 interface Person { id: string; name: string; role: string }
@@ -41,7 +42,7 @@ export default function TimeOffScreen() {
   const [reason, setReason] = useState('');
 
   const people = useMemo(() => team.rows.filter((p) => p.role !== 'customer'), [team.rows]);
-  const name = (id: string) => people.find((p) => p.id === id)?.name ?? 'Teammate';
+  const name = (id: string) => people.find((p) => p.id === id)?.name ?? t('timeOff.teammate');
   const target = isTech ? me?.actorId ?? '' : who ?? me?.actorId ?? '';
   const rows = isTech ? off.rows.filter((r) => r.user_id === me?.actorId) : off.rows;
   const valid = DATE.test(start) && DATE.test(end) && end >= start && start >= today;
@@ -52,34 +53,36 @@ export default function TimeOffScreen() {
     if (!valid) return;
     const ok = await cmd.run('timeOff.add', { userId: target, startDate: start, endDate: end, reason: reason.trim() || undefined });
     if (ok) {
-      notify(`${target === me?.actorId ? "You're" : `${name(target)} is`} marked out ${pretty(start, end)} — nobody gets booked into it.`);
+      notify(target === me?.actorId
+        ? t('timeOff.markedOutYou', { range: pretty(start, end) })
+        : t('timeOff.markedOutOther', { name: name(target), range: pretty(start, end) }));
       setReason(''); off.refresh();
     }
   }
   async function remove(r: OffRow) {
     const ok = await cmd.run('timeOff.remove', { timeOffId: r.id });
-    if (ok !== null) { notify('Time off removed — they can be booked those days again.'); off.refresh(); }
+    if (ok !== null) { notify(t('timeOff.removed')); off.refresh(); }
   }
 
   return (
     <ScrollView contentContainerStyle={styles.screen}>
       {cmd.error ? <ErrorNote message={cmd.error} onRetry={cmd.clearError} /> : null}
-      <SectionLabel>{isTech ? 'Mark yourself out' : 'Mark someone out'}</SectionLabel>
+      <SectionLabel>{isTech ? t('timeOff.markYourself') : t('timeOff.markSomeone')}</SectionLabel>
       <Card>
         {!isTech ? (
           <View style={styles.chips}>
             {people.map((p) => {
               const sel = target === p.id;
               return (
-                <Pressable key={p.id} onPress={() => setWho(p.id)} style={[styles.chip, sel && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: sel }} accessibilityLabel={`Time off for ${p.name}`}>
-                  <Text style={[styles.chipText, sel && { color: Colors.white }]}>{p.id === me?.actorId ? `${p.name} (you)` : p.name}</Text>
+                <Pressable key={p.id} onPress={() => setWho(p.id)} style={[styles.chip, sel && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: sel }} accessibilityLabel={t('timeOff.timeOffFor', { name: p.name })}>
+                  <Text style={[styles.chipText, sel && { color: Colors.white }]}>{p.id === me?.actorId ? t('timeOff.you', { name: p.name }) : p.name}</Text>
                 </Pressable>
               );
             })}
           </View>
         ) : null}
         <View style={styles.chips}>
-          {[['Tomorrow', 1, 1], ['Next 3 days', 1, 3], ['Next week', 7 - ((new Date().getDay() + 6) % 7), 5]].map(([l, n, len]) => (
+          {[[t('timeOff.tomorrow'), 1, 1], [t('timeOff.next3Days'), 1, 3], [t('timeOff.nextWeek'), 7 - ((new Date().getDay() + 6) % 7), 5]].map(([l, n, len]) => (
             <Pressable key={l as string} onPress={() => quick(n as number, len as number)} style={styles.chipGhost} accessibilityRole="button">
               <Text style={styles.chipText}>{l as string}</Text>
             </Pressable>
@@ -87,33 +90,33 @@ export default function TimeOffScreen() {
         </View>
         <View style={styles.dates}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.label}>First day out</Text>
-            <TextInput style={styles.input} value={start} onChangeText={(t) => { setStart(t); if (DATE.test(t) && t > end) setEnd(t); }} placeholder="YYYY-MM-DD" placeholderTextColor={Colors.gray} accessibilityLabel="First day out" />
+            <Text style={styles.label}>{t('timeOff.firstDayOut')}</Text>
+            <TextInput style={styles.input} value={start} onChangeText={(d) => { setStart(d); if (DATE.test(d) && d > end) setEnd(d); }} placeholder="YYYY-MM-DD" placeholderTextColor={Colors.gray} accessibilityLabel={t('timeOff.firstDayOut')} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.label}>Last day out</Text>
-            <TextInput style={styles.input} value={end} onChangeText={setEnd} placeholder="YYYY-MM-DD" placeholderTextColor={Colors.gray} accessibilityLabel="Last day out" />
+            <Text style={styles.label}>{t('timeOff.lastDayOut')}</Text>
+            <TextInput style={styles.input} value={end} onChangeText={setEnd} placeholder="YYYY-MM-DD" placeholderTextColor={Colors.gray} accessibilityLabel={t('timeOff.lastDayOut')} />
           </View>
         </View>
-        <Text style={styles.label}>Reason (optional — only the office sees it)</Text>
-        <TextInput style={styles.input} value={reason} onChangeText={setReason} placeholder="Vacation, doctor, training…" placeholderTextColor={Colors.gray} accessibilityLabel="Reason" />
-        {DATE.test(start) && DATE.test(end) && !valid ? <Text style={styles.warn}>{end < start ? 'The last day is before the first.' : "Pick today or later."}</Text> : null}
-        <Button label={cmd.busy ? 'Saving…' : DATE.test(start) && DATE.test(end) && valid ? `Mark out ${pretty(start, end)}` : 'Mark out'} disabled={!valid || cmd.busy || !target} onPress={() => void add()} />
+        <Text style={styles.label}>{t('timeOff.reasonLabel')}</Text>
+        <TextInput style={styles.input} value={reason} onChangeText={setReason} placeholder={t('timeOff.reasonPlaceholder')} placeholderTextColor={Colors.gray} accessibilityLabel={t('timeOff.reasonA11y')} />
+        {DATE.test(start) && DATE.test(end) && !valid ? <Text style={styles.warn}>{end < start ? t('timeOff.lastBeforeFirst') : t('timeOff.pickTodayOrLater')}</Text> : null}
+        <Button label={cmd.busy ? t('timeOff.saving') : DATE.test(start) && DATE.test(end) && valid ? t('timeOff.markOutRange', { range: pretty(start, end) }) : t('timeOff.markOut')} disabled={!valid || cmd.busy || !target} onPress={() => void add()} />
       </Card>
 
-      <SectionLabel>{`Coming up · ${rows.length}`}</SectionLabel>
+      <SectionLabel>{t('timeOff.comingUp', { n: rows.length })}</SectionLabel>
       {off.error ? <ErrorNote message={off.error} onRetry={off.refresh} /> : null}
-      {off.loading && rows.length === 0 ? <Loading label="Loading time off…" /> : rows.length === 0 ? (
-        <Empty message={isTech ? "You're not marked out any upcoming days." : 'Nobody is marked out. Add a block above — dispatch and the week planner work around it.'} />
+      {off.loading && rows.length === 0 ? <Loading label={t('timeOff.loading')} /> : rows.length === 0 ? (
+        <Empty message={isTech ? t('timeOff.emptyTech') : t('timeOff.emptyStaff')} />
       ) : (
         <Card>
           {rows.map((r, i) => (
             <View key={r.id} style={[styles.row, i < rows.length - 1 && styles.rowBorder]}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.name}>{isTech ? pretty(r.start_date, r.end_date) : name(r.user_id)}</Text>
-                <Text style={styles.meta}>{isTech ? r.reason || 'Time off' : `${pretty(r.start_date, r.end_date)}${r.reason ? ` · ${r.reason}` : ''}`}</Text>
+                <Text style={styles.meta}>{isTech ? r.reason || t('timeOff.reasonFallback') : `${pretty(r.start_date, r.end_date)}${r.reason ? ` · ${r.reason}` : ''}`}</Text>
               </View>
-              <Button label="Remove" variant="ghost" disabled={cmd.busy} onPress={() => void remove(r)} />
+              <Button label={t('timeOff.remove')} variant="ghost" disabled={cmd.busy} onPress={() => void remove(r)} />
             </View>
           ))}
         </Card>

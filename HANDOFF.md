@@ -943,3 +943,79 @@ parsing and `/100` display formatting are fine. Findings:
   card refund rolls back whole (`rails_unavailable`). Customer-facing text never leaks vendor internals.
   Pool exhaustion isn't reproducible on PGlite; covered by the O18 burst row once someone runs it with a session.
 - **Fable:** redeploy `commands` + `share` for O24's refusals.
+
+### 2026-09-29 (Sonnet) — S25 Spanish for the crew: i18n scaffold + Home "My day"/"Your pay", job screen, Time, Time off, offline banners translated es-US
+No heavy library (per spec) — `lib/i18n.ts` reads the device locale once per
+app run off React Native's own native-module locale fields (the same source
+`expo-localization` reads internally, without adding the dependency), maps
+any `es*` tag to `es`, and `t(key, vars?)` is a plain function (not a hook —
+locale is static for the app's lifetime, no in-app switcher, so nothing here
+needs to re-render on a change the way S24's theme hook does for OS
+appearance). `t()` is callable from plain modules too, not just components —
+needed because the offline-queue notify text lives outside React.
+
+**Translated, verified by content (every string in these surfaces resolves
+through `t()`, en/es both written by hand — not machine-translated):**
+- `lib/data.ts` + `lib/offline-queue-runtime.ts` (the offline-save and
+  sync-result banners). **Not** `lib/offline-queue.ts`'s `describeQueueable()`
+  itself — that file is explicitly pure/no-React so `offline-queue.test.ts`
+  can run it under plain Node, and importing `i18n.ts` there would pull in
+  `react-native` (breaks under plain `node --test`, no RN runtime). Its
+  English labels stay the stable internal identifier; `offline-queue-runtime.ts`
+  maps each one to a translated string ONLY at the point it reaches a person
+  (`LABEL_KEYS` + `displayLabel()`). Verified: `offline-queue.test.ts` still
+  asserts the exact English labels and all 41 mobile tests pass unchanged.
+- `app/(tabs)/jobs.tsx`: `STATUS_LABEL` (the 7 job statuses), `dayLabel()`
+  ("Needs a slot"/"Today"/"Tomorrow"), `JobCard`'s own strings — shared by
+  Home's "My day" board.
+- `app/(tabs)/home.tsx`: the tech-visible parts only — greeting, "My day"
+  section + empty states, "Your pay" (earned/available/cash-out flow/recent
+  requests), and "Account" (crew-pay line + sign out, since techs see this
+  section too). Staff-only sections (Collected/pipeline, Agent teaser, New
+  here, Getting started, Needs attention) are untouched — office stays
+  English per spec.
+- `app/(tabs)/timesheets.tsx` ("Time") — full screen.
+- `app/(tabs)/time-off.tsx` ("Time off") — full screen (shared by staff too;
+  translating it fully rather than tech-only avoids a half-English screen).
+- `app/job/[id].tsx` ("job screen") — full screen, INCLUDING the
+  dispatcher-only Dispatch/costing sections. This is one shared file a
+  dispatcher opens too; splitting translation by role inside one screen
+  seemed more likely to drift/break than translating all of it, so the whole
+  screen is in es now, wider than the spec's tech-only framing.
+
+**Explicit backlog — not touched, still English-only:**
+- **"push copy"** (the spec's own item) — **blocked, not app-UI's to fix.**
+  Push title/body text (`PUSH_TITLES` in `supabase/functions/_shared/commands/
+  notify.ts`, plus whatever composes the `message` argument to `notifyTeam()`)
+  is composed server-side in the Edge Functions, not the client. The mobile
+  app's `push.ts` is registration plumbing only — no copy lives there.
+  Locale-aware push text needs a locale column on `app_user` (or similar) and
+  template changes in Fable's lane; flagging this the same way the
+  `receipt/[id].tsx` subtotal was flagged for Opus rather than inventing a
+  backend fix myself.
+- `app/(tabs)/work.tsx` (the actual "Work" tab tech primary nav item) — not
+  translated. It mixes Quotes/Jobs/Invoices in one segmented view; the Jobs
+  segment reuses the now-translated `JobCard`/`dayLabel`, but Quotes/Invoices
+  segment labels, statuses, and empty states are still English. Translating
+  only the Jobs segment would leave one tab visibly half-Spanish, which
+  seemed worse than flagging it whole for a follow-up pass.
+- `lib/ui.tsx`'s `STATUS_WORDS`/`statusLabel()` (invoice/quote/lead status
+  words) — deliberately NOT touched. It's shared by every money/office
+  screen (Money, Customers, invoice/estimate detail, etc.), not just tech
+  surfaces; translating it means translating those screens too, which is
+  out of this batch's scope ("office screens stay English for now").
+  `job/[id].tsx` and `jobs.tsx` use their OWN smaller `STATUS_LABEL` (7 job
+  statuses only) — that one IS translated, and doesn't touch this.
+- Schedule, Inbox (both tech primary-nav tabs, not named in the spec) —
+  untouched.
+- No in-app language picker / override exists — `es` follows the device
+  language exactly, with no way to force it for testing on a real device
+  short of changing the OS language. Verified via `__setLocaleForTests` unit
+  behavior only (interpolation + fallback), not an on-device Spanish check.
+
+Verified: `tsc --noEmit` clean; apps/mobile 41/41 (offline-queue.test.ts's
+exact-English assertions intact, confirming the pure/no-RN boundary held).
+Branch `s25-i18n-crew`, off `origin/main` (86b25cd) — same tip S24 branched
+from, so both are independent, non-conflicting, fast-forward-ready branches.
+Same credential situation as always: this sandbox can't push; ready to
+verify on the Mac and hand off from there.

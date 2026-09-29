@@ -10,6 +10,7 @@ import type { BusinessPulse } from '@field-os/client';
 import { agentStyles, describeAction, TRUST_TONE, type ProposalListRow } from '@/components/agent-shared';
 import { Colors, FontSizes, Spacing } from '@/lib/theme';
 import { Badge, Button, Card, Empty, SectionLabel } from '@/lib/ui';
+import { t } from '@/lib/i18n';
 import { JobCard } from './jobs';
 import type { BoardRow } from './jobs';
 
@@ -78,7 +79,7 @@ export default function HomeScreen() {
     if (ok) {
       setCashingOut(false);
       setCashAmount('');
-      notify(`Cash-out requested — $${(cents / 100).toFixed(2)} is with your owner for approval.`);
+      notify(t('home.cashOutRequested', { amount: (cents / 100).toFixed(2) }));
       loadPayoutAvail();
       payoutHistory.refresh();
     }
@@ -117,7 +118,7 @@ export default function HomeScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.screen}>
-      <Text style={styles.hello}>{a ? `Hi, ${a.name.split(' ')[0]}` : 'Welcome'}</Text>
+      <Text style={styles.hello}>{a ? t('home.hi', { name: a.name.split(' ')[0] }) : t('home.welcome')}</Text>
       {a && <Text style={styles.meta}>{a.tenantName} · {a.role}</Text>}
 
       {pulse && !isTech && (
@@ -137,9 +138,9 @@ export default function HomeScreen() {
 
       {showMyDay && (
         <>
-          <SectionLabel>{`My day · ${myJobs.length} job${myJobs.length === 1 ? '' : 's'}`}</SectionLabel>
+          <SectionLabel>{t('home.myDay', { n: myJobs.length, s: myJobs.length === 1 ? '' : 's' })}</SectionLabel>
           {myJobs.length === 0 ? (
-            <Empty message={board.loading ? 'Loading your day…' : 'Nothing on your board today. Dispatch will assign you from the office.'} />
+            <Empty message={board.loading ? t('home.loadingDay') : t('home.nothingToday')} />
           ) : (
             myJobs.map((job) => <JobCard key={job.id} job={job} onPress={() => router.push(`/job/${job.id}`)} />)
           )}
@@ -148,15 +149,15 @@ export default function HomeScreen() {
 
       {isTech && payoutAvail && (
         <>
-          <SectionLabel>Your pay</SectionLabel>
+          <SectionLabel>{t('home.yourPay')}</SectionLabel>
           <Card>
             {cmd.error ? <Text style={[styles.stat, { color: Colors.danger }]}>{cmd.error}</Text> : null}
             <View style={styles.keyRow}>
-              <KeyStat label="Earned" value={fmtCents(payoutAvail.earnedCents)} sub="clocked labor on paid jobs" />
-              <KeyStat label="Available to cash out" value={fmtCents(payoutAvail.availableCents)} sub={`${fmtCents(payoutAvail.paidOutCents)} already paid out`} />
+              <KeyStat label={t('home.earned')} value={fmtCents(payoutAvail.earnedCents)} sub={t('home.earnedSub')} />
+              <KeyStat label={t('home.availableToCashOut')} value={fmtCents(payoutAvail.availableCents)} sub={t('home.alreadyPaidOut', { amount: fmtCents(payoutAvail.paidOutCents) })} />
             </View>
             {payoutAvail.availableCents > 0 && !cashingOut && (
-              <Button label="Cash out" onPress={() => setCashingOut(true)} />
+              <Button label={t('home.cashOut')} onPress={() => setCashingOut(true)} />
             )}
             {cashingOut && (
               <>
@@ -165,17 +166,17 @@ export default function HomeScreen() {
                   value={cashAmount}
                   onChangeText={setCashAmount}
                   keyboardType="decimal-pad"
-                  placeholder={`Up to $${(payoutAvail.availableCents / 100).toFixed(2)} — blank = all of it`}
+                  placeholder={t('home.cashOutPlaceholder', { amount: `$${(payoutAvail.availableCents / 100).toFixed(2)}` })}
                   placeholderTextColor={Colors.gray}
-                  accessibilityLabel="Cash-out amount"
+                  accessibilityLabel={t('home.cashOutAmountA11y')}
                 />
-                <Button label={cmd.busy ? 'Sending…' : 'Request cash-out'} onPress={() => void requestCashOut()} disabled={cmd.busy} />
-                <Button label="Never mind" variant="ghost" onPress={() => { setCashingOut(false); setCashAmount(''); cmd.clearError(); }} />
+                <Button label={cmd.busy ? t('home.sending') : t('home.requestCashOut')} onPress={() => void requestCashOut()} disabled={cmd.busy} />
+                <Button label={t('home.neverMind')} variant="ghost" onPress={() => { setCashingOut(false); setCashAmount(''); cmd.clearError(); }} />
               </>
             )}
             {payoutHistory.rows.length > 0 && (
               <>
-                <Text style={[styles.agentGroupLabel, { marginTop: Spacing.md }]}>Recent requests</Text>
+                <Text style={[styles.agentGroupLabel, { marginTop: Spacing.md }]}>{t('home.recentRequests')}</Text>
                 {payoutHistory.rows.map((p) => (
                   <Text key={p.id} style={styles.meta}>
                     {fmtCents(p.amount_cents)} · {p.status} · {new Date(p.created_at).toLocaleDateString()}
@@ -294,14 +295,17 @@ export default function HomeScreen() {
       )}
       </>)}
 
-      <SectionLabel>Account</SectionLabel>
+      <SectionLabel>{t('home.account')}</SectionLabel>
       <Card>
         {a && (
           <Text style={styles.meta}>
-            Crew pay: {({ hours: 'split by hours worked', equal: 'split evenly', role: 'lead gets a double share' } as Record<string, string>)[a.settings.commission_split] ?? a.settings.commission_split} · {a.settings.any_member_can_close ? 'anyone on the crew can close a job' : 'only the lead closes jobs'}
+            {t('home.crewPay', {
+              split: ({ hours: t('home.splitHours'), equal: t('home.splitEqual'), role: t('home.splitRole') } as Record<string, string>)[a.settings.commission_split] ?? a.settings.commission_split,
+              closeRule: a.settings.any_member_can_close ? t('home.closeAnyone') : t('home.closeLeadOnly'),
+            })}
           </Text>
         )}
-        <Button label="Sign out" variant="ghost" onPress={signOut} />
+        <Button label={t('home.signOut')} variant="ghost" onPress={signOut} />
       </Card>
     </ScrollView>
   );

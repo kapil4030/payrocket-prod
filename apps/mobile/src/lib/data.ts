@@ -13,6 +13,7 @@ import { describeQueueable, enqueueCommand, isQueueable, newQueueId } from './of
 import { notify } from './notice';
 import { onRefresh, refreshAll } from './refresh-bus';
 import { useSession, useSessionStore } from './session-context';
+import { t } from './i18n';
 
 export { refreshAll };
 
@@ -102,7 +103,7 @@ export function useCommand(): CommandRunner {
       } catch (e) {
         if (isQueueable(name) && idemKey && e instanceof FieldOSError && e.code === 'network') {
           await enqueueCommand(idemKey, name, input, describeQueueable(name, input));
-          notify("Saved — you're offline. It'll send once you're back online.");
+          notify(t('offline.savedOffline'));
           return null; // every call site already treats a null result as "nothing changed yet"
         }
         setError(e instanceof FieldOSError ? e.message : e instanceof Error ? e.message : 'Request failed');
