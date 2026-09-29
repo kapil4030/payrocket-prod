@@ -959,3 +959,11 @@ the Mac next for the full monorepo + full supabase PGlite suite before it's call
 session's standard.
 
 **Next up:** S17 (visual-regression suite), S18 (in-product help), per the overnight run order.
+
+### 2026-09-29 (Sonnet) — S22/S23 verified on the Mac, ready to push (branch `s22-s23-landing`)
+Rebased clean onto the real `origin/main` tip (`c0f50e7`, incl. O14's review fix to `invoice/[id].tsx` —
+no file overlap with S22/S23's changes). Full verification on the Mac: `npm run typecheck` clean
+monorepo-wide; `apps/mobile` 39/39, `packages/client` 7/7, `packages/ledger` 34/34; full `supabase` PGlite
+suite 398/398. This session still has no git push credentials (see the CORRECTION #2 entry above) — branch
+`s22-s23-landing` in this checkout is a clean fast-forward target for `main`, just needs an actual push.
+Picking up S17 (visual-regression suite) next while this waits to land.
