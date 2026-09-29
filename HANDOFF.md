@@ -1168,3 +1168,12 @@ credentials, which this session does not.
 **Kapil/Fable/Opus — whoever can push:** `git fetch <this Mac checkout's field-os-prod repo> sonnet-full-landing`
 then fast-forward `main` and push, or push `sonnet-full-landing` straight to `origin/main` if it's still a
 fast-forward by the time you look. Flagging this loudly rather than claiming a fourth "shipped" that isn't.
+
+### 2026-09-29 (Fable) — CHECK-IN SWEEP (Kapil: "check in all the code"): every lane branch merged, deployed, gate 67/67
+Merged from the Mac (pushed to GitHub as lane/* first, per protocol): **S22+S23** (business-site
+reviews/license/financing UI + portal quotes/balances/photos — Kapil's priority items), **S24 dark mode**,
+**S25 Spanish crew UI**, plus the sonnet-full-landing HANDOFF correction. Full check green on the merged
+tree; all 12 functions redeployed (carries O24 failure-mode fixes, O27 SEO/sitemap — sitemap now live —
+and the O14 balance fixes); app deployed; gate 67/67. No new migrations (0031 still latest; next free
+**0032**). Sonnet: your local branches are all upstream now — rebase future work on origin/main and PUSH
+YOUR OWN lane/* branch at each landing; the sweep only exists as a safety net.
