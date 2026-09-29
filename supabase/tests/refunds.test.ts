@@ -110,7 +110,8 @@ test('with the vendor call injected, real Stripe money refunds — and a vendor 
   const failing = { stripeRefund: async () => { throw new Error('stripe: card network says no'); } };
   await assert.rejects(
     inTx((q) => refundInvoice({ ...ctx(q), vendor: failing }, invId)),
-    /card network says no/,
+    // O24: surfaced as an honest refusal (4xx), not the vendor's raw error.
+    (e: Error & { code?: string }) => e.code === 'rails_unavailable' && !/card network/.test(e.message),
   );
   const still = await db.query<{ status: string }>(`select status::text as status from invoice where tenant_id = '${T}' and id = '${invId}'`);
   assert.equal((still.rows[0] as { status: string }).status, 'paid', 'vendor failure keeps the books untouched');

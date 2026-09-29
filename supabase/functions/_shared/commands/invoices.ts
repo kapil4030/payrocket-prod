@@ -540,7 +540,12 @@ export async function refundInvoice(
   for (const r of pieces) {
     const pay = refundable.find((p) => p.id === r.id)!;
     if (isRealStripe(pay) && ctx.vendor?.stripeRefund) {
-      await ctx.vendor.stripeRefund(pay.rail_ref, r.amountCents, { tenant_id: ctx.tenantId, invoice_id: invoiceId, payment_id: pay.id });
+      try {
+        await ctx.vendor.stripeRefund(pay.rail_ref, r.amountCents, { tenant_id: ctx.tenantId, invoice_id: invoiceId, payment_id: pay.id });
+      } catch {
+        // O24: the whole refund rolls back with this throw — books and invoice untouched.
+        throw new CommandError('rails_unavailable', "Stripe didn't accept the refund — nothing changed. Try again shortly.");
+      }
     }
   }
   return { ...updated[0], refundedCents: refunded };

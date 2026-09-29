@@ -75,9 +75,15 @@ export async function startSharePayment(db: Q, secret: string, code: string, dep
 
   if (deps.railsMode !== 'mock') {
     if (!deps.createIntent) throw new CommandError('rails_unavailable', 'card payment is not configured yet');
-    const intent = await deps.createIntent(amountCents, {
-      tenant_id: inv.tenant_id, invoice_id: inv.id, payment_id: paymentId,
-    }, `pi-inv-${inv.id}-${paid}-${amountCents}`);
+    let intent: { id: string; clientSecret: string };
+    try {
+      intent = await deps.createIntent(amountCents, {
+        tenant_id: inv.tenant_id, invoice_id: inv.id, payment_id: paymentId,
+      }, `pi-inv-${inv.id}-${paid}-${amountCents}`);
+    } catch {
+      // O24: Stripe down — nothing was charged and no payment row exists.
+      throw new CommandError('rails_unavailable', "card payment isn't reachable right now — nothing was charged. Try again shortly.");
+    }
     // Repeat taps for the same piece return the SAME intent (idempotency key
     // per invoice + balance + amount), so the pending row already exists on a
     // retry — that's fine, not an error.

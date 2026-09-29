@@ -65,7 +65,13 @@ export async function requestPhotoUpload(ctx: CommandCtx, input: RequestPhotoUpl
   await requireJob(ctx, input.jobId);
   if (!ctx.storage?.signUpload) throw new CommandError('storage_unavailable', "photo storage isn't switched on yet");
   const path = `${ctx.tenantId}/${input.jobId}/${newId()}.${extFor(input.contentType)}`;
-  const { uploadUrl } = await ctx.storage.signUpload(path);
+  let uploadUrl: string;
+  try {
+    ({ uploadUrl } = await ctx.storage.signUpload(path));
+  } catch {
+    // O24: storage configured but not answering — refuse honestly, don't 500.
+    throw new CommandError('storage_unavailable', "photo storage isn't answering right now — try again in a minute");
+  }
   return { path, uploadUrl };
 }
 

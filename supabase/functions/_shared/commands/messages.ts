@@ -98,7 +98,14 @@ export async function sendMessage(ctx: CommandCtx, input: ThreadKey & { body?: s
   // refused visibly, and the throw rolls the message row back with it.
   if (phone && ctx.rails) {
     await assertSmsAllowed(ctx.db, ctx.tenantId, phone);
-    await ctx.rails.sendSms(phone, body, { db: ctx.db, tenantId: ctx.tenantId });
+    try {
+      await ctx.rails.sendSms(phone, body, { db: ctx.db, tenantId: ctx.tenantId });
+    } catch (e) {
+      if (e instanceof CommandError) throw e;
+      // O24: the texting rail is down — say so plainly (4xx, not a 500); the
+      // throw rolls the message row back, so nothing claims it was sent.
+      throw new CommandError('sms_unavailable', "the text didn't go out — texting isn't answering right now. Try again in a minute.");
+    }
   }
   return inserted[0];
 }
