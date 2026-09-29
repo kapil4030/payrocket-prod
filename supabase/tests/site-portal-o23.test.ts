@@ -20,7 +20,7 @@ import { createCustomer, customerPortalLink } from '../functions/_shared/command
 import { createEstimate, sendEstimate } from '../functions/_shared/commands/estimates.ts';
 import { createInvoice, sendInvoice, recordPayment } from '../functions/_shared/commands/invoices.ts';
 import { adjustInvoice } from '../functions/_shared/commands/adjustments.ts';
-import { loadPublicSite } from '../functions/_shared/site-public.ts';
+import { listPublishedSites, loadPublicSite } from '../functions/_shared/site-public.ts';
 import { loadPortalExtras } from '../functions/_shared/portal.ts';
 import { loadShare } from '../functions/_shared/share.ts';
 import { mockMessaging } from '../functions/_shared/messaging.ts';
@@ -150,4 +150,15 @@ test('portal: open quotes to approve, invoice history with balances and pay code
   // without a storage signer (mock env) the portal still loads, just without photos
   const y = await inTx((q) => loadPortalExtras(q, SECRET, code, NOW_MS));
   assert.deepEqual(y.visits.past.find((v) => v.id === pastJob)?.photos, []);
+});
+
+test('O27 sitemap list: published business sites only; our own demo shop and its archives stay out', async () => {
+  await db.exec(`
+    insert into tenant (id, name, slug) values ('t-demo', 'Demo', 'payrocket-demo'), ('t-arch', 'Old demo', 'payrocket-demo-archived-2026-w39-x'), ('t-off', 'Draft Co', 'draft-co');
+    insert into business_settings (tenant_id, site_published) values ('t-demo', true), ('t-arch', true), ('t-off', false);
+  `);
+  await inTx((q) => updateSite(ctx(q), { published: true }));
+  const slugs = (await inTx((q) => listPublishedSites(q))).map((s) => s.slug);
+  assert.ok(slugs.includes('summit'));
+  for (const hidden of ['payrocket-demo', 'payrocket-demo-archived-2026-w39-x', 'draft-co']) assert.ok(!slugs.includes(hidden), hidden);
 });

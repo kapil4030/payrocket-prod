@@ -56,3 +56,16 @@ export async function loadPublicSite(db: Q, slug: string): Promise<PublicSite | 
     reviews, license: r.site_license ?? '', financingEnabled: Boolean(r.site_financing_enabled),
   };
 }
+
+/** O27: every published business site for sitemap.xml. Our own demo shop (and its weekly archives)
+ * stays out of search results — it's a sales tool, not a business anyone should find on Google. */
+export async function listPublishedSites(db: Q): Promise<{ slug: string; updatedAt: string | null }[]> {
+  const { rows } = await db.query<{ slug: string; updated_at: string | null }>(
+    `select t.slug, bs.updated_at::text as updated_at
+       from tenant t join business_settings bs on bs.tenant_id = t.id
+      where bs.site_published = true and t.slug not like 'payrocket%'
+      order by bs.updated_at desc nulls last
+      limit 50000`,
+  );
+  return rows.map((r) => ({ slug: r.slug, updatedAt: r.updated_at }));
+}

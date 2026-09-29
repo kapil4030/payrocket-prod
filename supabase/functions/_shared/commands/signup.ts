@@ -37,7 +37,7 @@ const GENERIC_SLUGS = [ // exact only — "Support Plumbing Co" stays a valid bu
   'admin', 'support', 'help', 'billing', 'security', 'official', 'verify', 'verified',
   'api', 'app', 'www', 'ops', 'status', 'mail', 'email', 'sms', 'noreply', 'no-reply',
   'login', 'signin', 'sign-in', 'signup', 'sign-up', 'account', 'accounts', 'settings',
-  'site', 'share', 'portal', 'invoice', 'invoices', 'pay', 'payments', 'test', 'demo',
+  'site', 'share', 'portal', 'invoice', 'invoices', 'pay', 'payments', 'test', 'demo', 'sitemap', 'robots',
 ];
 export function isReservedSlug(base: string): boolean {
   return BRAND_SLUGS.some((r) => base === r || base.startsWith(`${r}-`)) || GENERIC_SLUGS.includes(base);

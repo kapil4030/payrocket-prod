@@ -9,7 +9,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(cd ../.. && pwd)"
-env_get() { grep "^$1=" "$ROOT/.env.local" | cut -d= -f2- | tr -d '"'; }
+ENVF="${ENV_FILE:-$ROOT/.env.local}"
+env_get() { grep "^$1=" "$ENVF" | cut -d= -f2- | tr -d '"'; }
 export EXPO_PUBLIC_SUPABASE_URL="$(env_get SUPABASE_URL)"
 export EXPO_PUBLIC_SUPABASE_ANON_KEY="$(env_get SUPABASE_ANON_KEY)"
 export EXPO_PUBLIC_SHARE_BASE_URL="https://app.payrocket.ai/s/"
@@ -51,7 +52,18 @@ Disallow: /s/
 Disallow: /p/
 Disallow: /
 Allow: /site/
+Sitemap: https://app.payrocket.ai/sitemap.xml
 R
+
+# O27 tenant-site SEO: /site/<slug> is served by a tiny function that injects that business's title,
+# description, canonical, OG/Twitter cards, LocalBusiness JSON-LD and a crawler-readable <noscript>
+# into the same app shell (web-edge/). /sitemap.xml lists every published business site.
+mkdir -p dist/api
+cp web-edge/site-seo.cjs dist/site-seo.cjs
+cp web-edge/api/site.js web-edge/api/sitemap.js dist/api/
+printf "module.exports = { SUPABASE_URL: %s, ANON: %s };\n" \
+  "$(node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$EXPO_PUBLIC_SUPABASE_URL")" \
+  "$(node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$EXPO_PUBLIC_SUPABASE_ANON_KEY")" > dist/api/_config.cjs
 node -e '
 const sec = [
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
@@ -63,7 +75,12 @@ const sec = [
 ];
 const noindex = [{ key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" }, { key: "Referrer-Policy", value: "no-referrer" }];
 require("fs").writeFileSync("dist/vercel.json", JSON.stringify({
-  rewrites: [{ source: "/:path*", destination: "/index.html" }],
+  functions: { "api/site.js": { includeFiles: "index.html" } },
+  rewrites: [
+    { source: "/site/:slug", destination: "/api/site?slug=:slug" },
+    { source: "/sitemap.xml", destination: "/api/sitemap" },
+    { source: "/:path*", destination: "/index.html" },
+  ],
   headers: [
     { source: "/(.*)", headers: sec },
     { source: "/s/(.*)", headers: noindex },
@@ -78,5 +95,7 @@ STAGE="$(mktemp -d /tmp/payrocket-app-XXXX)"
 cp -R dist/. "$STAGE/"
 mkdir -p "$STAGE/.vercel"
 echo '{"projectId":"prj_CEeaYPKb9kLxWvpjAhEFMWceEA7w","orgId":"team_HvBreTqM0SMx5IKPiezVV9c6","projectName":"payrocket-app"}' > "$STAGE/.vercel/project.json"
-(cd "$STAGE" && npx -y vercel@latest deploy --prod --yes --token "$(env_get VERCEL_TOKEN)" 2>&1 | grep -E 'Production|Error|error' | grep -v -i token)
+# PREVIEW=1: deploy a preview (not the live domain) to check risky changes first; prints its URL.
+PROD_FLAG="--prod"; [ "${PREVIEW:-}" = "1" ] && PROD_FLAG=""
+(cd "$STAGE" && npx -y vercel@latest deploy $PROD_FLAG --yes --token "$(env_get VERCEL_TOKEN)" 2>&1 | grep -E 'Production|Preview|https://|Error|error' | grep -v -i token)
 echo "deployed from $STAGE"

@@ -8,7 +8,7 @@
 import { sql } from '../_shared/db.ts';
 import type { Tx } from '../_shared/db.ts';
 import { asQ } from '../_shared/q-adapter.ts';
-import { loadPublicSite } from '../_shared/site-public.ts';
+import { listPublishedSites, loadPublicSite } from '../_shared/site-public.ts';
 import { afterResponse, captureException, logFailure, obsFromEnv } from '../_shared/observability.ts';
 
 const obs = obsFromEnv((k) => Deno.env.get(k));
@@ -29,6 +29,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (!slug) return json({ error: 'missing slug' }, 400);
 
   try {
+    if (slug === 'sitemap') {
+      // O27: the app host's /sitemap.xml reads this list ('sitemap' is a reserved slug).
+      const sites = await listPublishedSites(asQ(sql as unknown as Tx));
+      return new Response(JSON.stringify({ ok: true, sites }), {
+        status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=300', ...CORS },
+      });
+    }
     // O18: one read, no BEGIN/COMMIT — a single pooler round trip.
     const site = await loadPublicSite(asQ(sql as unknown as Tx), slug);
     if (!site) return json({ ok: false, error: 'not_found' }, 404);
