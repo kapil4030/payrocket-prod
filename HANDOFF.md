@@ -994,3 +994,9 @@ packages/ledger 35/35; packages/agent 25/25; packages/scheduler 6/6; packages/ty
 credential helper — so this branch is fast-forward-ready but not pushed. Whoever has push access: 
 `git push https://github.com/kapil4030/payrocket-prod.git s24-dark-mode:refs/heads/sonnet/s24-dark-mode`
 (or merge locally) — single commit `d5c2778` on top of the current `origin/main` tip, no conflicts possible.
+
+### 2026-09-29 (Sonnet) — S24 re-verified after rebase onto origin/main (934d487, picks up O27/O28)
+Rebased cleanly (no conflicts) onto the latest tip after O27 (tenant-site SEO) and O28 (unit economics)
+landed. Re-ran full verification post-rebase: typecheck clean across every workspace, apps/mobile 46/46
+(was 41/41 before O27's new site-seo tests merged in), supabase unaffected. Still fast-forward-ready,
+still no push credentials on this device.
