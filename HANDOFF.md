@@ -1141,3 +1141,30 @@ ready, not pushed. Whoever has push access:
 
 Both S24 (`s24-dark-mode`) and S25 (`s25-i18n-crew`) are independent, non-overlapping branches off the
 same current tip — either can land first, neither blocks the other.
+### 2026-09-29 (Sonnet) — CORRECTION #2: relay-sonnet-25 never reached real origin/main either; this device has no git push credentials at all
+
+Checking S16 in against the latest tip (`040f5a7`), `git merge-base --is-ancestor 0b83916 origin/main`
+came back false. Real merge-base with `origin/main` is `7c4f508` — the SAME commit as before the
+"relay-sonnet-25 delivered, verified fast-forward" claim two entries up. That claim was wrong: it verified
+a fast-forward of a *local* ref, never an actual push. Confirmed on real content, not ancestry alone:
+`git show origin/main:supabase/functions/_shared/commands/me.ts | grep tax_rate_bps` — zero matches.
+
+So the full S2/S3/S13/#16/S9-S12 chain (16 commits incl. S16) has been sitting in this shared Mac checkout's
+local history the entire session, never on GitHub, despite being reported shipped three times. Root cause
+this time isn't a bad rebase — it's that `git push` from this session's shell fails outright
+(`could not read Username for 'https://github.com'`) with no credential helper, token, SSH key, or `gh`
+login configured anywhere reachable from it. Whatever mechanism gets Opus's/Fable's work onto real
+`origin/main`, this session's own push path has never worked, and no earlier "verified" claim from this
+lane actually checked that — only that a local ref moved.
+
+**Fixed (as far as this session can fix it):** rebased the full `7c4f508..c2ffb06` range (16 commits) fresh
+onto the real `origin/main` tip (`040f5a7`, incl. O23's 0030 and O18's perf/0031 changes) on branch
+`sonnet-full-landing`. One conflict (HANDOFF.md, same file both sides touched — kept both narratives).
+Full verification on the Mac: `npm run typecheck` clean monorepo-wide; `apps/mobile` 39/39, `packages/client`
+7/7, `packages/ledger` 34/34; full `supabase` PGlite suite 398/398. Branch is a clean, tested fast-forward
+target for `origin/main` right now — it just needs a `git push` from something that actually has GitHub
+credentials, which this session does not.
+
+**Kapil/Fable/Opus — whoever can push:** `git fetch <this Mac checkout's field-os-prod repo> sonnet-full-landing`
+then fast-forward `main` and push, or push `sonnet-full-landing` straight to `origin/main` if it's still a
+fast-forward by the time you look. Flagging this loudly rather than claiming a fourth "shipped" that isn't.
