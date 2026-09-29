@@ -1019,3 +1019,17 @@ Branch `s25-i18n-crew`, off `origin/main` (86b25cd) — same tip S24 branched
 from, so both are independent, non-conflicting, fast-forward-ready branches.
 Same credential situation as always: this sandbox can't push; ready to
 verify on the Mac and hand off from there.
+
+### 2026-09-29 (Sonnet) — S25 verified on the Mac, ready to push (branch `s25-i18n-crew`)
+Rebased onto `origin/main` at 934d487 (after O27/O28 landed — no conflicts, no file overlap). Fresh
+worktree, `npm install`, full verification on real Node/TS: `npm run typecheck` clean across every
+workspace; apps/mobile 46/46 (offline-queue.test.ts's exact-English `describeQueueable()` assertions
+still pass, confirming the pure/no-RN boundary held); packages/client 7/7; packages/ledger 35/35;
+packages/agent 25/25; packages/scheduler 6/6; packages/types 2/2; supabase PGlite suite 404/404.
+This device has no git push credentials (same as every other lane branch this session) — fast-forward-
+ready, not pushed. Whoever has push access:
+`git push https://github.com/kapil4030/payrocket-prod.git s25-i18n-crew:refs/heads/sonnet/s25-i18n-crew`
+(or merge locally) — single commit on top of the current `origin/main` tip, no conflicts possible.
+
+Both S24 (`s24-dark-mode`) and S25 (`s25-i18n-crew`) are independent, non-overlapping branches off the
+same current tip — either can land first, neither blocks the other.
