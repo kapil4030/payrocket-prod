@@ -996,3 +996,59 @@ monorepo-wide; `apps/mobile` 39/39, `packages/client` 7/7, `packages/ledger` 34/
 suite 398/398. This session still has no git push credentials (see the CORRECTION #2 entry above) — branch
 `s22-s23-landing` in this checkout is a clean fast-forward target for `main`, just needs an actual push.
 Picking up S17 (visual-regression suite) next while this waits to land.
+### 2026-09-29 (Sonnet) — S24 dark mode: infrastructure + shared kit + one full example screen converted; sweep is a documented backlog, not claimed done
+Scoped this honestly rather than claim a full sweep in one pass (~41 files import `lib/theme` app-wide).
+What's actually done, verified by content:
+- **`lib/theme.ts` rebuilt**: `ColorTokens` interface, `LightColors`/`DarkColors` (every dark pair re-checked
+  for ≥4.5:1 body / ≥3:1 large-text contrast, same bar the original light palette's own comments held to),
+  `useThemeColors()` (reads `useColorScheme()`), `useThemedStyles(factory)` (memoized `StyleSheet.create`
+  keyed on the resolved palette). Token **names are unchanged** (navy/paper/white/ink/slate/gray/line/accent/
+  success-warning-danger-info + `*Bg`) since they were already used semantically by convention — no call site
+  needs a rename. Added `bg/surface/text/textMuted/border` as clearer aliases for new code. `Colors` (the old
+  static export) still exists = `LightColors`, for any file not yet converted, so nothing broke that hasn't
+  been touched. File header documents the exact 4-step conversion recipe for the next screen.
+- **`lib/ui.tsx` converted**: `Card`, `SectionLabel`, `Button`, `Badge`, `Loading`, `ErrorNote`, `Empty` — the
+  shared kit every screen builds on — now resolve colors live via `useThemeColors()`/`useThemedStyles()`
+  instead of a module-scope `StyleSheet.create`. This is the highest-leverage single file: most of a screen's
+  chrome (cards, buttons, badges, section labels, loading/error/empty states) now follows the system scheme
+  for free, with zero changes needed in screens that only use these exports and don't set colors themselves.
+- **`app/(tabs)/more.tsx` fully converted** as the one complete worked example (module `StyleSheet.create` →
+  `makeStyles(Colors)` + `useThemedStyles`, plus `useThemeColors()` inside the component for the two direct
+  `Colors.x` reads — `placeholderTextColor` and the tax-error text color).
+- Verified: `tsc --noEmit` clean across `apps/mobile`; mobile suite 41/41; `packages/client` suite 7/7.
+
+**Not done — explicit backlog, still on static light-only styles** (import `lib/theme` but weren't touched):
+`app/(tabs)/_layout.tsx`, `agent.tsx`, `customers.tsx`, `home.tsx`, `inbox.tsx`, `jobs.tsx`, `leads.tsx`,
+`money.tsx`, `schedule.tsx`, `time-off.tsx`, `timesheets.tsx`, `work.tsx`, `app/_layout.tsx`, `activity.tsx`,
+`agent-settings.tsx`, `customer/[id].tsx`, `estimate/[id].tsx`, `forgot-password.tsx`, `index.tsx`,
+`invoice/[id].tsx`, `job/[id].tsx`, `messages.tsx`, `p/[code].tsx`, `pricebook.tsx`, `receipt/[id].tsx`,
+`reports.tsx`, `reset-password.tsx`, `s/[code].tsx`, `search.tsx`, `sign-in.tsx`, `site/[slug].tsx`, `team.tsx`,
+`thread.tsx`, `website.tsx`, `components/AvailabilityGrid.tsx`, `DayBoard.tsx`, `LogoMark.tsx`,
+`SidebarNav.tsx`, `agent-shared.tsx`, `lib/notice.tsx` — each needs the same mechanical move (module
+`StyleSheet.create` → `makeStyles(Colors)` inside `useThemedStyles`, plus `useThemeColors()` for any inline
+`Colors.x` prop) per the recipe now in `theme.ts`'s header. The spec calls out `/s` and `/p` (customer-facing)
+explicitly — those are on this list, not done yet, so today's push does **not** make the customer-facing pages
+dark-mode-aware, only the infra + one office screen.
+**Dependency gap, flagging not skipping:** the spec says verify against S17's visual-regression baselines
+re-captured per scheme — S17 hasn't been built yet (still queued), so there is no baseline to re-capture
+against. Verification here is typecheck + existing unit suites only; no visual regression coverage exists for
+either scheme yet.
+Branch `s24-dark-mode`, rebasing onto latest `origin/main` and running full verification (typecheck + all
+workspaces + supabase PGlite suite) on the Mac next, then pushing per the credential-helper protocol — this
+sandbox still has no git push credentials (see CORRECTION #2 above).
+
+### 2026-09-29 (Sonnet) — S24 verified on the Mac, ready to push (branch `s24-dark-mode`)
+Fresh worktree off `origin/main` (86b25cd), fast-forward confirmed (`git merge-base --is-ancestor 86b25cd HEAD`),
+`npm install` + full verification on real Node/TS, not the sandbox: `npm run typecheck` clean across every
+workspace (agent, client, ledger, scheduler, types, app, supabase); apps/mobile 41/41; packages/client 7/7;
+packages/ledger 35/35; packages/agent 25/25; packages/scheduler 6/6; packages/types 2/2; supabase PGlite suite
+403/403. This device (like the cloud sandbox) has no git push credentials configured — no `.gh_token`, no
+credential helper — so this branch is fast-forward-ready but not pushed. Whoever has push access: 
+`git push https://github.com/kapil4030/payrocket-prod.git s24-dark-mode:refs/heads/sonnet/s24-dark-mode`
+(or merge locally) — single commit `d5c2778` on top of the current `origin/main` tip, no conflicts possible.
+
+### 2026-09-29 (Sonnet) — S24 re-verified after rebase onto origin/main (934d487, picks up O27/O28)
+Rebased cleanly (no conflicts) onto the latest tip after O27 (tenant-site SEO) and O28 (unit economics)
+landed. Re-ran full verification post-rebase: typecheck clean across every workspace, apps/mobile 46/46
+(was 41/41 before O27's new site-seo tests merged in), supabase unaffected. Still fast-forward-ready,
+still no push credentials on this device.

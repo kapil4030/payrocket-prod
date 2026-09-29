@@ -9,13 +9,14 @@
  * owner-only (the server refuses anyone else; the UI hides it too).
  */
 import React from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { useCommand, useSelect } from '@/lib/data';
 import { notify } from '@/lib/notice';
 import { useSession, useSessionStore } from '@/lib/session-context';
-import { Colors, FontSizes, Spacing } from '@/lib/theme';
+import { FontSizes, Spacing, useThemeColors, useThemedStyles } from '@/lib/theme';
+import type { ColorTokens } from '@/lib/theme';
 import { Button, Card, ErrorNote, SectionLabel } from '@/lib/ui';
 
 /** bps ↔ the percent string an owner actually types (1025 ↔ "10.25"). */
@@ -50,6 +51,8 @@ export default function MoreScreen() {
   const store = useSessionStore();
   const router = useRouter();
   const cmd = useCommand();
+  const Colors = useThemeColors();
+  const styles = useThemedStyles(makeStyles);
   const me = session.actor;
   const isStaff = me?.role === 'owner' || me?.role === 'dispatcher';
   const isTech = me?.role === 'technician';
@@ -229,13 +232,15 @@ export default function MoreScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  linkInput: { borderWidth: 1, borderColor: Colors.line, borderRadius: 10, backgroundColor: Colors.white, paddingHorizontal: Spacing.sm, paddingVertical: Spacing.sm, fontSize: FontSizes.sm, color: Colors.ink, marginTop: Spacing.xs },
-  screen: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
-  meta: { fontSize: FontSizes.xs, color: Colors.slate, marginTop: 1, marginBottom: Spacing.xs },
-  subhead: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.ink },
-  splitRow: { flexDirection: 'row', gap: Spacing.xs, marginTop: Spacing.xs },
-  taxRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, marginTop: Spacing.xs },
-  notifyRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: Spacing.xs },
-  notifyLabel: { fontSize: FontSizes.base, fontWeight: '700', color: Colors.ink },
-});
+function makeStyles(Colors: ColorTokens) {
+  return {
+    linkInput: { borderWidth: 1, borderColor: Colors.line, borderRadius: 10, backgroundColor: Colors.white, paddingHorizontal: Spacing.sm, paddingVertical: Spacing.sm, fontSize: FontSizes.sm, color: Colors.ink, marginTop: Spacing.xs },
+    screen: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
+    meta: { fontSize: FontSizes.xs, color: Colors.slate, marginTop: 1, marginBottom: Spacing.xs },
+    subhead: { fontSize: FontSizes.sm, fontWeight: '800' as const, color: Colors.ink },
+    splitRow: { flexDirection: 'row' as const, gap: Spacing.xs, marginTop: Spacing.xs },
+    taxRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: Spacing.xs, marginTop: Spacing.xs },
+    notifyRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: Spacing.md, paddingVertical: Spacing.xs },
+    notifyLabel: { fontSize: FontSizes.base, fontWeight: '700' as const, color: Colors.ink },
+  };
+}
