@@ -13,10 +13,30 @@ import { OfflineQueueStore } from './offline-queue';
 import type { QueueableCommand } from './offline-queue';
 import { notify } from './notice';
 import { refreshAll } from './refresh-bus';
+import { t } from './i18n';
+import type { TKey } from './i18n';
 
 export { isQueueable, describeQueueable, newQueueId } from './offline-queue';
 
 const queue = new OfflineQueueStore(AsyncStorage);
+
+// describeQueueable() (offline-queue.ts) returns a stable English label —
+// it's Node-tested and asserts exact English strings, so it stays untranslated
+// there. This maps that same label to the translated string ONLY at the
+// point it actually reaches a person (the notify() calls below).
+const LABEL_KEYS: Record<string, TKey> = {
+  'Clock in': 'offline.label.clockIn',
+  'Clock out': 'offline.label.clockOut',
+  'Job status update': 'offline.label.jobStatus',
+  'Checklist update': 'offline.label.checklist',
+  'Job notes': 'offline.label.jobNotes',
+  'Job update': 'offline.label.jobUpdate',
+  'Update': 'offline.label.update',
+};
+function displayLabel(label: string): string {
+  const key = LABEL_KEYS[label];
+  return key ? t(key) : label;
+}
 
 export async function enqueueCommand(id: string, name: QueueableCommand, input: unknown, label: string): Promise<void> {
   return queue.enqueue(id, name, input, label);
@@ -43,10 +63,10 @@ export async function flushOfflineQueue(client: FieldOSClient): Promise<void> {
   const untypedCommand = client.command.bind(client) as (name: string, input: unknown, idemKey?: string) => Promise<unknown>;
   const { synced, failed } = await queue.flush(untypedCommand);
   for (const f of failed) {
-    notify(`Couldn't sync "${f.label}" from earlier — it needs a fresh look: ${f.message}.`);
+    notify(t('offline.syncFailed', { label: displayLabel(f.label), message: f.message }));
   }
   if (synced > 0) {
-    notify(synced === 1 ? 'Synced 1 update made while offline.' : `Synced ${synced} updates made while offline.`);
+    notify(synced === 1 ? t('offline.syncedOne') : t('offline.syncedMany', { n: synced }));
     refreshAll();
   }
 }

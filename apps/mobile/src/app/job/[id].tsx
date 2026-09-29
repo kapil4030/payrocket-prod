@@ -29,15 +29,16 @@ import { fmtCents } from '@/lib/money';
 import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 import { Badge, Button, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
+import { t } from '@/lib/i18n';
 import { STATUS_LABEL, STATUS_TONE } from './../(tabs)/jobs';
 import type { BoardRow } from './../(tabs)/jobs';
 import { AvailabilityGrid, type GridJob, type GridSelection } from '@/components/AvailabilityGrid';
 import { addDaysStr, formatDayLabel, rangesOverlap, slotEndIso, slotToIso, STANDARD_TIME_SLOTS, ymd } from '@/components/schedule-shared';
 
 const NEXT_ACTION: Partial<Record<BoardRow['status'], string>> = {
-  scheduled: 'Head out (en route)',
-  en_route: 'Arrived — start work',
-  in_progress: 'Close the job',
+  scheduled: t('job.next.headOut'),
+  en_route: t('job.next.arrived'),
+  in_progress: t('job.next.close'),
 };
 
 interface TechRow { id: string; name: string; role: string }
@@ -117,8 +118,8 @@ export default function JobDetailScreen() {
   }, [job]);
   const dayJobs = useSelect<GridJob>('job_with_assignees', `select=*&date=eq.${gridDate}`);
 
-  if (jobs.loading && !job) return <Loading label="Loading job…" />;
-  if (!job) return <Empty message={jobs.error ?? 'Job not found (or not in your company).'} />;
+  if (jobs.loading && !job) return <Loading label={t('job.loading')} />;
+  if (!job) return <Empty message={jobs.error ?? t('job.notFound')} />;
 
   const myAssignment = job.assignees.find((a) => a.user_id === me?.actorId);
   const canDispatch = me?.role === 'owner' || me?.role === 'dispatcher';
@@ -173,9 +174,9 @@ export default function JobDetailScreen() {
     // Mint the customer's OK link; the agent texts it (auto, dial-governed).
     try {
       await store.client().shareLink('job_change', job.id);
-      setChangeMsg("Sent — they'll get a text with an Approve button. It only bills if they OK it.");
+      setChangeMsg(t('job.changeSent'));
     } catch {
-      setChangeMsg('Added as pending — could not mint the link; try again from a better connection.');
+      setChangeMsg(t('job.changeAddedNoLink'));
     }
     setChangeDesc(''); setChangeAmt('');
     details.refresh();
@@ -196,7 +197,7 @@ export default function JobDetailScreen() {
     const perm = source === 'camera'
       ? await ImagePicker.requestCameraPermissionsAsync()
       : await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) { setPhotoErr('Permission needed — allow it in Settings to add a photo.'); return; }
+    if (!perm.granted) { setPhotoErr(t('job.permissionNeeded')); return; }
     const result = source === 'camera'
       ? await ImagePicker.launchCameraAsync({ quality: 0.7 })
       : await ImagePicker.launchImageLibraryAsync({ quality: 0.7, mediaTypes: ImagePicker.MediaTypeOptions.Images });
@@ -206,15 +207,15 @@ export default function JobDetailScreen() {
     setUploading(true);
     try {
       const up = await cmd.run('photo.requestUpload', { jobId: job.id, contentType });
-      if (!up) throw new Error(cmd.error ?? "Photo storage isn't switched on yet.");
+      if (!up) throw new Error(cmd.error ?? t('job.storageOff'));
       const blob = await (await fetch(asset.uri)).blob();
       const put = await fetch(up.uploadUrl, { method: 'PUT', headers: { 'content-type': contentType }, body: blob });
-      if (!put.ok) throw new Error('Upload failed — check your connection and try again.');
+      if (!put.ok) throw new Error(t('job.uploadFailed'));
       const attached = await cmd.run('photo.attach', { jobId: job.id, path: up.path });
-      if (!attached) throw new Error(cmd.error ?? 'Could not save the photo.');
+      if (!attached) throw new Error(cmd.error ?? t('job.couldNotSavePhoto'));
       photos.refresh();
     } catch (e) {
-      setPhotoErr(e instanceof Error ? e.message : 'Could not upload the photo.');
+      setPhotoErr(e instanceof Error ? e.message : t('job.couldNotUploadPhoto'));
     } finally {
       setUploading(false);
     }
@@ -224,15 +225,15 @@ export default function JobDetailScreen() {
     if (!pending) return;
     const startAt = slotToIso(gridDate, pending.slot);
     const endAt = slotEndIso(gridDate, STANDARD_TIME_SLOTS, pending.slot);
-    const who = techs.rows.find((t) => t.id === pending.techId)?.name ?? 'them';
+    const who = techs.rows.find((tech) => tech.id === pending.techId)?.name ?? t('job.them');
     const sameTech = pending.techId === currentLeadId;
     const ok = sameTech
       ? await cmd.run('job.reschedule', { jobId: job.id, slot: { date: gridDate, startAt, endAt } })
       : await cmd.run('job.assignTechnician', { jobId: job.id, technicianId: pending.techId, slot: { date: gridDate, startAt, endAt } });
     if (ok) {
       notify(sameTech
-        ? `Moved to ${formatDayLabel(gridDate)}, ${pending.slot}.`
-        : `${who} is on this job — ${formatDayLabel(gridDate)}, ${pending.slot}.`);
+        ? t('job.movedTo', { day: formatDayLabel(gridDate), slot: pending.slot })
+        : t('job.nowOnJob', { name: who, day: formatDayLabel(gridDate), slot: pending.slot }));
       setPending(null);
     }
   }
@@ -245,30 +246,30 @@ export default function JobDetailScreen() {
         <View style={styles.head}>
           <View style={{ flex: 1 }}>
             <Text style={styles.title}>{job.title}</Text>
-            <Text style={styles.meta}>{job.customer_name} · {job.trade}{job.date ? ` · ${fmtDay(job.date)}` : ' · unscheduled'}</Text>
+            <Text style={styles.meta}>{job.customer_name} · {job.trade}{job.date ? ` · ${fmtDay(job.date)}` : ` · ${t('job.unscheduled')}`}</Text>
           </View>
           <Badge label={STATUS_LABEL[job.status]} tone={STATUS_TONE[job.status]} />
         </View>
         {nextLabel && (
           <Button
-            label={cmd.busy ? 'Working…' : nextLabel}
+            label={cmd.busy ? t('job.working') : nextLabel}
             onPress={() => void cmd.run('job.advance', { jobId: job.id }).then((out) => {
               if (!out) return;
-              if (out.status === 'completed') notify('Job closed. The assistant is drafting the invoice — it will wait for your OK in the Agent tab.');
-              else notify(`Status updated: ${STATUS_LABEL[out.status as BoardRow['status']] ?? out.status}.`);
+              if (out.status === 'completed') notify(t('job.closedDraftingInvoice'));
+              else notify(t('job.statusUpdated', { status: STATUS_LABEL[out.status as BoardRow['status']] ?? out.status }));
             })}
             disabled={cmd.busy}
           />
         )}
         {job.status === 'unscheduled' && canDispatch && (
-          <Text style={styles.hint}>Pick a day & time below to put it on the board.</Text>
+          <Text style={styles.hint}>{t('job.pickSlotHint')}</Text>
         )}
         {job.status === 'completed' && (
           <Button
-            label={cmd.busy ? 'Working…' : 'Draft the invoice'}
+            label={cmd.busy ? t('job.working') : t('job.draftInvoice')}
             onPress={() => void cmd.run('invoice.createFromJob', { jobId: job.id }).then((inv) => {
               if (!inv) return;
-              notify('Invoice drafted from the logged work — review and send it.');
+              notify(t('job.invoiceDrafted'));
               router.push(`/invoice/${inv.id}`);
             })}
             disabled={cmd.busy}
@@ -277,22 +278,22 @@ export default function JobDetailScreen() {
         {canDispatch && (job.status === 'completed' || job.status === 'invoiced' || job.status === 'paid') && (
           <>
             <Button
-              label={visitUrl ? 'Get a fresh visit-summary link' : "Customer's visit summary"}
+              label={visitUrl ? t('job.freshVisitLink') : t('job.visitSummaryLink')}
               variant="secondary"
               onPress={() => {
                 setVisitErr(null);
                 store.client().shareLink('visit', job.id)
                   .then((o) => setVisitUrl(o.url))
-                  .catch((e: unknown) => setVisitErr(e instanceof Error ? e.message : 'Could not create the link'));
+                  .catch((e: unknown) => setVisitErr(e instanceof Error ? e.message : t('job.visitLinkError')));
               }}
             />
             {visitUrl ? (
-              <Text selectable style={styles.hint}>What was done, the receipts and a pay link — the page your customer sees (texted automatically when the job closed): {visitUrl}</Text>
+              <Text selectable style={styles.hint}>{t('job.visitLinkHint', { url: visitUrl })}</Text>
             ) : null}
             {visitErr ? <ErrorNote message={visitErr} onRetry={() => setVisitErr(null)} /> : null}
           </>
         )}
-        <Button label="Open customer" variant="ghost" onPress={() => router.push(`/customer/${job.customer_id}`)} />
+        <Button label={t('job.openCustomer')} variant="ghost" onPress={() => router.push(`/customer/${job.customer_id}`)} />
       </Card>
 
       {(job.status === 'unscheduled' || job.status === 'scheduled' || job.status === 'en_route' || job.status === 'in_progress') && (() => {
@@ -302,26 +303,26 @@ export default function JobDetailScreen() {
         if (!where && !phone && !c?.property_notes) return null;
         return (
           <>
-            <SectionLabel>Getting there</SectionLabel>
+            <SectionLabel>{t('job.gettingThere')}</SectionLabel>
             <Card>
               {c?.property_notes ? (
-                <View style={styles.accessNote} accessibilityLabel={`Access notes: ${c.property_notes}`}>
-                  <Text style={styles.accessLabel}>Access notes</Text>
+                <View style={styles.accessNote} accessibilityLabel={t('job.accessNotesA11y', { notes: c.property_notes })}>
+                  <Text style={styles.accessLabel}>{t('job.accessNotes')}</Text>
                   <Text style={styles.accessText}>{c.property_notes}</Text>
                 </View>
               ) : null}
               {where ? (
-                <Pressable onPress={() => void Linking.openURL(`https://maps.google.com/?q=${encodeURIComponent(where)}`)} accessibilityRole="link" accessibilityLabel={`Directions to ${where}`}>
-                  <Text style={styles.linkLine}>{where} · Directions</Text>
+                <Pressable onPress={() => void Linking.openURL(`https://maps.google.com/?q=${encodeURIComponent(where)}`)} accessibilityRole="link" accessibilityLabel={t('job.directionsA11y', { address: where })}>
+                  <Text style={styles.linkLine}>{t('job.directions', { address: where })}</Text>
                 </Pressable>
               ) : null}
               {phone ? (
                 <View style={{ flexDirection: 'row', gap: Spacing.md, marginTop: Spacing.xs }}>
-                  <Pressable onPress={() => void Linking.openURL(`tel:${phone}`)} accessibilityRole="link" accessibilityLabel={`Call ${job.customer_name}`}>
-                    <Text style={styles.linkLine}>Call {job.customer_name.split(' ')[0]}</Text>
+                  <Pressable onPress={() => void Linking.openURL(`tel:${phone}`)} accessibilityRole="link" accessibilityLabel={t('job.callA11y', { name: job.customer_name })}>
+                    <Text style={styles.linkLine}>{t('job.call', { name: job.customer_name.split(' ')[0] })}</Text>
                   </Pressable>
-                  <Pressable onPress={() => void Linking.openURL(`sms:${phone}`)} accessibilityRole="link" accessibilityLabel={`Text ${job.customer_name}`}>
-                    <Text style={styles.linkLine}>Text</Text>
+                  <Pressable onPress={() => void Linking.openURL(`sms:${phone}`)} accessibilityRole="link" accessibilityLabel={t('job.textA11y', { name: job.customer_name })}>
+                    <Text style={styles.linkLine}>{t('job.text')}</Text>
                   </Pressable>
                 </View>
               ) : null}
@@ -332,14 +333,14 @@ export default function JobDetailScreen() {
 
       {det && det.line_items.length > 0 && (
         <>
-          <SectionLabel>Scope of work</SectionLabel>
+          <SectionLabel>{t('job.scopeOfWork')}</SectionLabel>
           <Card>
             {det.line_items.map((li, i) => (
               <View key={i} style={styles.scopeRow}>
                 <Text style={styles.scopeDesc}>
                   {li.description}{li.qty > 1 ? `  ×${li.qty}` : ''}
-                  {li.approval === 'pending' ? <Text style={styles.scopePending}>  · awaiting customer OK</Text> : null}
-                  {li.approval === 'declined' ? <Text style={styles.scopeDeclined}>  · declined — not billed</Text> : null}
+                  {li.approval === 'pending' ? <Text style={styles.scopePending}>{t('job.awaitingOk')}</Text> : null}
+                  {li.approval === 'declined' ? <Text style={styles.scopeDeclined}>{t('job.declinedNotBilled')}</Text> : null}
                 </Text>
                 {seesPrices && <Text style={styles.scopeAmt}>{fmtCents(li.unit_cents)}{li.qty > 1 ? ' ea' : ''}</Text>}
               </View>
@@ -350,18 +351,18 @@ export default function JobDetailScreen() {
 
       {canWork && job.status !== 'invoiced' && job.status !== 'paid' && (
         <>
-          <SectionLabel>Added work (customer OK first)</SectionLabel>
+          <SectionLabel>{t('job.addedWork')}</SectionLabel>
           <Card>
             {changeMsg ? <Text style={styles.changeMsg}>{changeMsg}</Text> : null}
-            <Text style={styles.helper}>Found something mid-job? Describe it and the customer gets a text with an Approve button — it only reaches the invoice if they say yes.</Text>
+            <Text style={styles.helper}>{t('job.addedWorkHelper')}</Text>
             <View style={styles.addRow}>
               <TextInput
                 style={[styles.input, { flex: 1, marginTop: 0 }]}
-                placeholder="e.g. Expansion valve replacement"
+                placeholder={t('job.addedWorkPlaceholder')}
                 placeholderTextColor={Colors.gray}
                 value={changeDesc}
                 onChangeText={setChangeDesc}
-                accessibilityLabel="Added work description"
+                accessibilityLabel={t('job.addedWorkDescA11y')}
               />
               <TextInput
                 style={[styles.input, styles.amtInput]}
@@ -370,23 +371,23 @@ export default function JobDetailScreen() {
                 value={changeAmt}
                 onChangeText={setChangeAmt}
                 keyboardType="decimal-pad"
-                accessibilityLabel="Added work price"
+                accessibilityLabel={t('job.addedWorkPriceA11y')}
               />
             </View>
-            <Button label={cmd.busy ? 'Working…' : 'Ask the customer to OK it'} variant="secondary" onPress={() => void proposeAddedWork()} disabled={cmd.busy || !changeDesc.trim() || !changeAmt.trim()} />
+            <Button label={cmd.busy ? t('job.working') : t('job.askCustomerOk')} variant="secondary" onPress={() => void proposeAddedWork()} disabled={cmd.busy || !changeDesc.trim() || !changeAmt.trim()} />
           </Card>
 
-          <SectionLabel>Expenses on this job</SectionLabel>
+          <SectionLabel>{t('job.expensesOnJob')}</SectionLabel>
           <Card>
-            <Text style={styles.helper}>Permits, dump fees, supply runs — logged straight to the books so "what this job made" stays honest.</Text>
+            <Text style={styles.helper}>{t('job.expensesHelper')}</Text>
             <View style={styles.addRow}>
               <TextInput
                 style={[styles.input, { flex: 1, marginTop: 0 }]}
-                placeholder="e.g. Dump fee"
+                placeholder={t('job.expensePlaceholder')}
                 placeholderTextColor={Colors.gray}
                 value={expDesc}
                 onChangeText={setExpDesc}
-                accessibilityLabel="Expense description"
+                accessibilityLabel={t('job.expenseDescA11y')}
               />
               <TextInput
                 style={[styles.input, styles.amtInput]}
@@ -395,36 +396,36 @@ export default function JobDetailScreen() {
                 value={expAmt}
                 onChangeText={setExpAmt}
                 keyboardType="decimal-pad"
-                accessibilityLabel="Expense amount"
+                accessibilityLabel={t('job.expenseAmountA11y')}
               />
             </View>
-            <Button label={cmd.busy ? 'Working…' : 'Log expense'} variant="secondary" onPress={() => void logJobExpense()} disabled={cmd.busy || !expDesc.trim() || !expAmt.trim()} />
+            <Button label={cmd.busy ? t('job.working') : t('job.logExpense')} variant="secondary" onPress={() => void logJobExpense()} disabled={cmd.busy || !expDesc.trim() || !expAmt.trim()} />
           </Card>
         </>
       )}
 
       {canSeeCosting && costing && costing.priceCents > 0 && (
         <>
-          <SectionLabel>What this job made</SectionLabel>
+          <SectionLabel>{t('job.whatJobMade')}</SectionLabel>
           <Card>
             <View style={styles.costRow}>
-              <Text style={styles.costLabel}>Price</Text>
+              <Text style={styles.costLabel}>{t('job.price')}</Text>
               <Text style={styles.costAmt}>{fmtCents(costing.priceCents)}</Text>
             </View>
             <View style={styles.costRow}>
-              <Text style={styles.costLabel}>Labor ({Math.round(costing.laborMinutes / 6) / 10} h clocked)</Text>
+              <Text style={styles.costLabel}>{t('job.laborHours', { hours: Math.round(costing.laborMinutes / 6) / 10 })}</Text>
               <Text style={styles.costAmt}>−{fmtCents(costing.laborCostCents)}</Text>
             </View>
             <View style={styles.costRow}>
-              <Text style={styles.costLabel}>Expenses</Text>
+              <Text style={styles.costLabel}>{t('job.expenses')}</Text>
               <Text style={styles.costAmt}>−{fmtCents(costing.expenseCents)}</Text>
             </View>
             <View style={[styles.costRow, styles.costTotal]}>
-              <Text style={[styles.costLabel, { fontWeight: '800', color: Colors.ink }]}>Profit{costing.marginPct !== null ? ` · ${costing.marginPct}%` : ''}</Text>
+              <Text style={[styles.costLabel, { fontWeight: '800', color: Colors.ink }]}>{t('job.profit', { margin: costing.marginPct !== null ? ` · ${costing.marginPct}%` : '' })}</Text>
               <Text style={[styles.costAmt, { fontWeight: '800', color: costing.profitCents >= 0 ? Colors.success : Colors.danger }]}>{fmtCents(costing.profitCents)}</Text>
             </View>
             {costing.unratedTechs.length > 0 && (
-              <Text style={styles.costWarn}>Soft number: {costing.unratedTechs.join(', ')} clocked time but has no hourly cost set — add it under Team.</Text>
+              <Text style={styles.costWarn}>{t('job.softNumberWarn', { names: costing.unratedTechs.join(', ') })}</Text>
             )}
           </Card>
         </>
@@ -432,9 +433,9 @@ export default function JobDetailScreen() {
 
       {det && (
         <>
-          <SectionLabel>Checklist</SectionLabel>
+          <SectionLabel>{t('job.checklist')}</SectionLabel>
           <Card>
-            {det.checklist.length === 0 && <Text style={styles.meta}>No checklist yet — add the steps below.</Text>}
+            {det.checklist.length === 0 && <Text style={styles.meta}>{t('job.noChecklistYet')}</Text>}
             {det.checklist.map((c, i) => (
               <Pressable
                 key={i}
@@ -452,24 +453,24 @@ export default function JobDetailScreen() {
               <View style={styles.addRow}>
                 <TextInput
                   style={[styles.input, { flex: 1, marginTop: 0 }]}
-                  placeholder="Add a step…"
+                  placeholder={t('job.addStepPlaceholder')}
                   placeholderTextColor={Colors.gray}
                   value={newItem}
                   onChangeText={setNewItem}
                   onSubmitEditing={addItem}
-                  accessibilityLabel="New checklist step"
+                  accessibilityLabel={t('job.newStepA11y')}
                 />
-                <Button label="Add" variant="secondary" onPress={addItem} disabled={cmd.busy || !newItem.trim()} />
+                <Button label={t('job.add')} variant="secondary" onPress={addItem} disabled={cmd.busy || !newItem.trim()} />
               </View>
             )}
           </Card>
 
-          <SectionLabel>Notes</SectionLabel>
+          <SectionLabel>{t('job.notes')}</SectionLabel>
           <Card>
             {!editingNotes ? (
               <>
-                <Text style={det.notes ? styles.notesText : styles.meta}>{det.notes || 'Nothing yet — gate codes, parking, what the customer said.'}</Text>
-                {canWork && <Button label={det.notes ? 'Edit notes' : 'Add notes'} variant="ghost" onPress={() => { setNotesDraft(det.notes); setEditingNotes(true); }} />}
+                <Text style={det.notes ? styles.notesText : styles.meta}>{det.notes || t('job.noNotesYet')}</Text>
+                {canWork && <Button label={det.notes ? t('job.editNotes') : t('job.addNotes')} variant="ghost" onPress={() => { setNotesDraft(det.notes); setEditingNotes(true); }} />}
               </>
             ) : (
               <>
@@ -478,36 +479,36 @@ export default function JobDetailScreen() {
                   multiline
                   value={notesDraft}
                   onChangeText={setNotesDraft}
-                  placeholder="Notes for whoever works this job…"
+                  placeholder={t('job.notesPlaceholder')}
                   placeholderTextColor={Colors.gray}
-                  accessibilityLabel="Job notes"
+                  accessibilityLabel={t('job.notesA11y')}
                 />
-                <Button label={cmd.busy ? 'Saving…' : 'Save notes'} onPress={saveNotes} disabled={cmd.busy} />
-                <Button label="Cancel" variant="ghost" onPress={() => setEditingNotes(false)} />
+                <Button label={cmd.busy ? t('job.saving') : t('job.saveNotes')} onPress={saveNotes} disabled={cmd.busy} />
+                <Button label={t('job.cancel')} variant="ghost" onPress={() => setEditingNotes(false)} />
               </>
             )}
           </Card>
         </>
       )}
 
-      <SectionLabel>Crew on this visit</SectionLabel>
+      <SectionLabel>{t('job.crewOnVisit')}</SectionLabel>
       <Card>
         {job.assignees.length === 0 ? (
-          <Text style={styles.meta}>No one assigned yet.</Text>
+          <Text style={styles.meta}>{t('job.noOneAssignedYet')}</Text>
         ) : (
           job.assignees.map((a) => (
             <View key={a.user_id} style={styles.assigneeRow}>
               <Text style={styles.assigneeName}>{a.name}</Text>
-              <Badge label={a.role === 'lead' ? 'Lead' : 'Member'} tone={a.role === 'lead' ? 'success' : 'info'} />
+              <Badge label={a.role === 'lead' ? t('job.lead') : t('job.member')} tone={a.role === 'lead' ? 'success' : 'info'} />
               <Text style={styles.meta}>
-                {a.clock_out_at ? 'clocked out' : a.clock_in_at ? 'on the clock' : 'not clocked in'}
+                {a.clock_out_at ? t('job.clockedOut') : a.clock_in_at ? t('job.onTheClock') : t('job.notClockedIn')}
               </Text>
             </View>
           ))
         )}
         {myAssignment && !myAssignment.clock_out_at && (
           <Button
-            label={cmd.busy ? 'Working…' : myAssignment.clock_in_at ? 'Clock out' : 'Clock in'}
+            label={cmd.busy ? t('job.working') : myAssignment.clock_in_at ? t('job.clockOut') : t('job.clockIn')}
             variant="secondary"
             onPress={() => void cmd.run(myAssignment.clock_in_at ? 'job.clockOut' : 'job.clockIn', { jobId: job.id })}
             disabled={cmd.busy}
@@ -517,29 +518,29 @@ export default function JobDetailScreen() {
 
       {canWork && (
         <>
-          <SectionLabel>Photos</SectionLabel>
+          <SectionLabel>{t('job.photos')}</SectionLabel>
           <Card>
-            <Text style={styles.helper}>Before/after shots — proof of work, and what a customer sees on their visit summary once you mark one "Show to customer".</Text>
+            <Text style={styles.helper}>{t('job.photosHelper')}</Text>
             {photoErr ? <ErrorNote message={photoErr} onRetry={() => setPhotoErr(null)} /> : null}
             <View style={styles.addRow}>
-              <Button label={uploading ? 'Uploading…' : 'Take photo'} variant="secondary" onPress={() => void addPhoto('camera')} disabled={uploading} />
-              <Button label="Choose photo" variant="ghost" onPress={() => void addPhoto('library')} disabled={uploading} />
+              <Button label={uploading ? t('job.uploading') : t('job.takePhoto')} variant="secondary" onPress={() => void addPhoto('camera')} disabled={uploading} />
+              <Button label={t('job.choosePhoto')} variant="ghost" onPress={() => void addPhoto('library')} disabled={uploading} />
             </View>
-            {photos.rows.length === 0 && !uploading ? <Text style={styles.meta}>No photos yet.</Text> : null}
+            {photos.rows.length === 0 && !uploading ? <Text style={styles.meta}>{t('job.noPhotosYet')}</Text> : null}
             <View style={styles.photoGrid}>
               {photos.rows.map((p) => (
                 <View key={p.id} style={styles.photoTile}>
                   {photoUrls[p.storage_path] ? <Image source={{ uri: photoUrls[p.storage_path] }} style={styles.photoThumb} /> : <View style={styles.photoThumb} />}
-                  {p.customer_visible ? <Badge label="Customer can see this" tone="success" /> : null}
+                  {p.customer_visible ? <Badge label={t('job.customerCanSee')} tone="success" /> : null}
                   <View style={styles.photoActions}>
                     {canDispatch && (
                       <Pressable onPress={() => void cmd.run('photo.setVisibility', { photoId: p.id, customerVisible: !p.customer_visible })} disabled={cmd.busy}>
-                        <Text style={styles.photoAction}>{p.customer_visible ? 'Hide from customer' : 'Show to customer'}</Text>
+                        <Text style={styles.photoAction}>{p.customer_visible ? t('job.hideFromCustomer') : t('job.showToCustomer')}</Text>
                       </Pressable>
                     )}
                     {(canDispatch || p.created_by === me?.actorId) && (
                       <Pressable onPress={() => void cmd.run('photo.remove', { photoId: p.id })} disabled={cmd.busy}>
-                        <Text style={[styles.photoAction, styles.photoRemove]}>Remove</Text>
+                        <Text style={[styles.photoAction, styles.photoRemove]}>{t('job.remove')}</Text>
                       </Pressable>
                     )}
                   </View>
@@ -552,13 +553,13 @@ export default function JobDetailScreen() {
 
       {canDispatch && !['completed', 'invoiced', 'paid'].includes(job.status) && (
         <>
-          <SectionLabel>Dispatch — pick a day & time</SectionLabel>
+          <SectionLabel>{t('job.dispatchPickTime')}</SectionLabel>
           <Card>
             <View style={styles.dayNavRow}>
               <Pressable
                 onPress={() => { setGridDate((d) => addDaysStr(d, -1)); setPending(null); }}
                 accessibilityRole="button"
-                accessibilityLabel="Previous day"
+                accessibilityLabel={t('job.previousDay')}
                 style={styles.dayNavBtn}
               >
                 <Text style={styles.dayNavText}>‹</Text>
@@ -567,7 +568,7 @@ export default function JobDetailScreen() {
               <Pressable
                 onPress={() => { setGridDate((d) => addDaysStr(d, 1)); setPending(null); }}
                 accessibilityRole="button"
-                accessibilityLabel="Next day"
+                accessibilityLabel={t('job.nextDay')}
                 style={styles.dayNavBtn}
               >
                 <Text style={styles.dayNavText}>›</Text>
@@ -585,20 +586,20 @@ export default function JobDetailScreen() {
             {pending && (
               <View style={styles.confirmBox}>
                 <Text style={styles.confirmText}>
-                  {(techs.rows.find((t) => t.id === pending.techId)?.name) ?? 'This person'} at {formatDayLabel(gridDate)}, {pending.slot}?
+                  {t('job.confirmAt', { name: (techs.rows.find((tech) => tech.id === pending.techId)?.name) ?? t('job.thisPerson'), day: formatDayLabel(gridDate), slot: pending.slot })}
                 </Text>
                 {conflict && (
                   <Text style={styles.conflictText}>
-                    ⚠ Already has "{conflict.title}" that overlaps this time — confirming will double-book them.
+                    {t('job.doubleBookWarn', { title: conflict.title })}
                   </Text>
                 )}
                 <Button
-                  label={cmd.busy ? 'Working…' : conflict ? 'Double-book anyway' : 'Confirm'}
+                  label={cmd.busy ? t('job.working') : conflict ? t('job.doubleBookAnyway') : t('job.confirm')}
                   variant={conflict ? 'danger' : 'primary'}
                   onPress={() => void confirmPick()}
                   disabled={cmd.busy}
                 />
-                <Button label="Cancel" variant="ghost" onPress={() => setPending(null)} />
+                <Button label={t('job.cancel')} variant="ghost" onPress={() => setPending(null)} />
               </View>
             )}
           </Card>

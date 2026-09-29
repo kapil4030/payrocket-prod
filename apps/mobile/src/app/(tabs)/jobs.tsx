@@ -18,6 +18,7 @@ import { useCommand, useSelect } from '@/lib/data';
 import { notify } from '@/lib/notice';
 import { useSession } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
+import { t } from '@/lib/i18n';
 import { Badge, Button, Card, Empty, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
 
 export interface Assignee {
@@ -51,22 +52,22 @@ export const STATUS_TONE: Record<BoardRow['status'], 'info' | 'success' | 'warni
 };
 
 export const STATUS_LABEL: Record<BoardRow['status'], string> = {
-  unscheduled: 'Unscheduled', scheduled: 'Scheduled', en_route: 'En route', in_progress: 'In progress',
-  completed: 'Completed', invoiced: 'Invoiced', paid: 'Paid',
+  unscheduled: t('jobStatus.unscheduled'), scheduled: t('jobStatus.scheduled'), en_route: t('jobStatus.enRoute'), in_progress: t('jobStatus.inProgress'),
+  completed: t('jobStatus.completed'), invoiced: t('jobStatus.invoiced'), paid: t('jobStatus.paid'),
 };
 
 function dayLabel(date: string | null, today: string): string {
-  if (!date) return 'Needs a slot';
-  if (date === today) return 'Today';
-  const t = new Date(`${today}T00:00:00`);
-  t.setDate(t.getDate() + 1);
-  if (date === t.toISOString().slice(0, 10)) return 'Tomorrow';
+  if (!date) return t('dayLabel.needsSlot');
+  if (date === today) return t('dayLabel.today');
+  const tomorrowDate = new Date(`${today}T00:00:00`);
+  tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+  if (date === tomorrowDate.toISOString().slice(0, 10)) return t('dayLabel.tomorrow');
   return new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
 export function JobCard({ job, onPress }: { job: BoardRow; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`Open job ${job.title}`}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={t('jobCard.openJob', { title: job.title })}>
       <Card>
         <View style={styles.row}>
           <View style={[styles.crewDot, { backgroundColor: job.crew_color ?? Colors.line }]} />
@@ -75,7 +76,7 @@ export function JobCard({ job, onPress }: { job: BoardRow; onPress: () => void }
             <Text style={styles.meta}>
               {job.customer_name}
               {job.crew_name ? ` · ${job.crew_name}` : ''}
-              {job.assignees.length > 0 ? ` · ${job.assignees.map((a) => a.name.split(' ')[0]).join(', ')}` : ' · no one assigned'}
+              {job.assignees.length > 0 ? ` · ${job.assignees.map((a) => a.name.split(' ')[0]).join(', ')}` : ` · ${t('jobCard.noOneAssigned')}`}
             </Text>
           </View>
           <Badge label={STATUS_LABEL[job.status]} tone={STATUS_TONE[job.status]} />
