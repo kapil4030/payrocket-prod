@@ -18,13 +18,15 @@ import { notify } from '@/lib/notice';
 import { useSession } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 import { Button, Card, ErrorNote, Loading, SectionLabel } from '@/lib/ui';
-import type { BusinessHours, SocialLink } from './site/[slug]';
+import type { BusinessHours, SiteReview, SocialLink } from './site/[slug]';
 
 interface TenantRow { id: string; name: string; slug: string; trades: string[] }
 interface SettingsSiteRow {
   site_published: boolean; site_tagline: string; site_about: string; site_phone: string;
   site_service_area: string; site_logo: string; site_brand_color: string; site_accent_color: string;
   site_hours: BusinessHours; site_social_links: SocialLink[];
+  /** O23 (0030). */
+  site_reviews: SiteReview[]; site_license: string; site_financing_enabled: boolean;
 }
 
 const TRADES = ['HVAC', 'Plumbing', 'Electrical', 'General'];
@@ -67,6 +69,8 @@ export default function WebsiteScreen() {
   const [brandHex, setBrandHex] = useState('#16213A');
   const [accentHex, setAccentHex] = useState('#D9631E');
   const [hours, setHours] = useState<BusinessHours>(DEFAULT_HOURS);
+  const [reviews, setReviews] = useState<SiteReview[]>([]);
+  const [license, setLicense] = useState('');
   const [hydrated, setHydrated] = useState(false);
 
   // Local editable copies hydrate once from the server rows, then edit
@@ -82,6 +86,8 @@ export default function WebsiteScreen() {
     setBrandHex(s?.site_brand_color ?? '#16213A');
     setAccentHex(s?.site_accent_color ?? '#D9631E');
     setHours(s && Object.keys(s.site_hours ?? {}).length > 0 ? s.site_hours : DEFAULT_HOURS);
+    setReviews(s?.site_reviews ?? []);
+    setLicense(s?.site_license ?? '');
     setHydrated(true);
   }, [t, s, hydrated]);
 
@@ -100,6 +106,34 @@ export default function WebsiteScreen() {
   const socialLinks = s?.site_social_links ?? [];
   const published = s?.site_published ?? false;
   const logo = s?.site_logo ?? '';
+  const financingEnabled = s?.site_financing_enabled ?? false;
+
+  function commitReviews(next: SiteReview[]) {
+    // Drop drafts the owner hasn't finished (name/text still blank) rather than
+    // erroring on every blur while they're mid-edit; a finished row is what
+    // customers see. site.update replaces the whole list, same as socialLinks.
+    void cmd.run('site.update', { reviews: next.filter((r) => r.name.trim() && r.text.trim()) });
+  }
+  function updateReview(i: number, patch: Partial<SiteReview>): SiteReview[] {
+    const next = reviews.map((r, idx) => (idx === i ? { ...r, ...patch } : r));
+    setReviews(next);
+    return next;
+  }
+  function addReview() {
+    if (reviews.length >= 10) return;
+    setReviews([...reviews, { name: '', stars: 5, text: '', city: '' }]);
+  }
+  function removeReview(i: number) {
+    const next = reviews.filter((_, idx) => idx !== i);
+    setReviews(next);
+    commitReviews(next);
+  }
+  function setStars(i: number, stars: number) {
+    commitReviews(updateReview(i, { stars }));
+  }
+  function toggleFinancing() {
+    void cmd.run('site.update', { financingEnabled: !financingEnabled });
+  }
 
   function toggleTrade(trade: string) {
     const next = services.includes(trade) ? services.filter((x) => x !== trade) : [...services, trade];
@@ -322,6 +356,64 @@ export default function WebsiteScreen() {
         </View>
       </Card>
 
+      <SectionLabel>Reviews &amp; trust</SectionLabel>
+      <Card>
+        <Field label="Contractor license">
+          <TextInput
+            style={styles.input} value={license} onChangeText={setLicense}
+            onBlur={() => void cmd.run('site.update', { license })}
+            placeholder="e.g. WA Lic. SUMMIHA812KQ (leave blank to hide)" placeholderTextColor={Colors.gray}
+          />
+        </Field>
+        <View style={styles.publishRow}>
+          <View style={{ flex: 1, paddingRight: Spacing.md }}>
+            <Text style={styles.publishTitle}>Financing strip</Text>
+            <Text style={styles.publishDesc}>Shows an "ask us about monthly payments" line on your public site.</Text>
+          </View>
+          <Switch value={financingEnabled} onValueChange={toggleFinancing} trackColor={{ false: Colors.line, true: Colors.navy }} thumbColor={Colors.white} accessibilityLabel="Financing strip" disabled={cmd.busy} />
+        </View>
+
+        <Text style={[styles.fieldLabel, { marginTop: Spacing.lg }]}>Reviews</Text>
+        <Text style={[styles.publishDesc, { marginBottom: Spacing.sm }]}>Up to 10 testimonials. Only finished reviews (name + words) show on your site.</Text>
+        {reviews.length === 0 ? <Text style={styles.emptyText}>No reviews yet. Add one below.</Text> : null}
+        {reviews.map((r, i) => (
+          <View key={i} style={[styles.socialRow, styles.socialRowBorder]}>
+            <View style={styles.socialTop}>
+              <View style={styles.starRow}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <Pressable key={n} onPress={() => setStars(i, n)} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${n} star${n > 1 ? 's' : ''}`}>
+                    <Ionicons name={n <= r.stars ? 'star' : 'star-outline'} size={18} color={Colors.accent} />
+                  </Pressable>
+                ))}
+              </View>
+              <Pressable onPress={() => removeReview(i)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Remove review">
+                <Ionicons name="trash-outline" size={16} color={Colors.danger} />
+              </Pressable>
+            </View>
+            <TextInput
+              style={[styles.input, { marginTop: Spacing.sm }]} value={r.name}
+              onChangeText={(v) => updateReview(i, { name: v })} onBlur={() => commitReviews(reviews)}
+              placeholder="Customer name" placeholderTextColor={Colors.gray}
+            />
+            <TextInput
+              style={[styles.input, { marginTop: Spacing.sm }]} value={r.city ?? ''}
+              onChangeText={(v) => updateReview(i, { city: v })} onBlur={() => commitReviews(reviews)}
+              placeholder="City (optional)" placeholderTextColor={Colors.gray}
+            />
+            <TextInput
+              style={[styles.input, styles.multiline, { marginTop: Spacing.sm }]} value={r.text}
+              onChangeText={(v) => updateReview(i, { text: v })} onBlur={() => commitReviews(reviews)}
+              placeholder="What did they say?" placeholderTextColor={Colors.gray} multiline numberOfLines={3} textAlignVertical="top" maxLength={400}
+            />
+          </View>
+        ))}
+        {reviews.length < 10 ? (
+          <View style={{ marginTop: reviews.length ? Spacing.md : 0 }}>
+            <Button label="Add review" variant="secondary" onPress={addReview} />
+          </View>
+        ) : null}
+      </Card>
+
       <SectionLabel>Publishing</SectionLabel>
       <Card>
         <View style={styles.publishRow}>
@@ -414,6 +506,7 @@ const styles = StyleSheet.create({
   platformChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: Spacing.sm, paddingVertical: 6, borderRadius: Radius.pill, borderWidth: 1, borderColor: Colors.line, backgroundColor: Colors.white },
   platformChipSelected: { backgroundColor: Colors.navy, borderColor: Colors.navy },
   platformChipText: { fontSize: 11, fontWeight: '700', color: Colors.slate },
+  starRow: { flexDirection: 'row', gap: 2, alignItems: 'center' },
 
   publishRow: { flexDirection: 'row', alignItems: 'center' },
   publishTitle: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.ink },

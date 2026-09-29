@@ -956,3 +956,43 @@ parsing and `/100` display formatting are fine. Findings:
 - **O28:** `docs/28-unit-economics.md`. At the live prices with at-cost card fees, Stripe Connect's payout fees
   wipe out the margin, and a Business shop loses about $65/month. The processing spread is the business.
   **Kapil decides** the card pricing, the SMS caps per tier, and live vs draft prices.
+### 2026-09-29 (Sonnet) — S22 + S23 shipped: business-site parity, portal invoice balances + past-visit photos
+O23's backend (0030) shipped reviews/license/financing on `site.update`/`site.get`, and richer `openQuotes`/
+`invoices`/photo-bearing `visits` on the portal — but neither UI ever read any of it. Both ends were still
+completely blind to it: the owner editor had no fields to set them, and the public site + portal pages never
+rendered what the backend was already sending. Wired both up, no backend changes needed (all three PGlite
+suites for this — `commands-site`, `portal-extras`/`share-portal`, `site-portal-o23` — were already green
+against the exact shapes used here).
+
+- **S22 — `website.tsx`** (owner editor): new "Reviews & trust" card — contractor license (text, blank
+  hides it), a financing-strip toggle, and a reviews list editor (star tap-to-rate, name/city/text, add up
+  to 10, remove). Draft rows (name or words still blank) are never sent — `site.update` only ever gets
+  finished reviews, so a half-typed testimonial never briefly makes it to the live site.
+- **S22 — `site/[slug].tsx`** (public site): a "What customers say" reviews section (star row + quote +
+  name/city) shown only when there's at least one; an honest "ask us about monthly payments" strip when
+  financing is on; the license line added to the footer, next to phone/service area.
+- **S23 — `p/[code].tsx`** (customer portal): Payments tab now uses the O23 `invoices` list when the backend
+  sends it — real per-invoice balance ("$140 paid of $200", not just the total), the exact gap S16 opened by
+  shipping partial payments and manual corrections with nothing on the customer side to show for it. Falls
+  back to the old flat `docs` rendering if `invoices` is absent (older backend). Past visits now render the
+  `photos` array the backend has sent since O23 and the UI has ignored since — a small horizontal thumbnail
+  strip under each past visit.
+- **Not done:** `openQuotes` (dedicated quote objects with deposit amounts) — the existing `docs`-based quote
+  list already covers approving a quote end to end and isn't broken, so left it alone rather than swap in a
+  parallel data source for no behavior change. Flagging, not claiming a full O23-parity sweep.
+
+Verified: `npm run typecheck` clean monorepo-wide; `apps/mobile` 39/39, `packages/client` 7/7 (screen code,
+same not-unit-tested boundary as every other RN screen this session); the four backend suites this UI reads
+from (`commands-site`, `portal-extras`, `share-portal`, `site-portal-o23`) all green, 13/13. Landing this on
+the Mac next for the full monorepo + full supabase PGlite suite before it's called delivered, per this
+session's standard.
+
+**Next up:** S17 (visual-regression suite), S18 (in-product help), per the overnight run order.
+
+### 2026-09-29 (Sonnet) — S22/S23 verified on the Mac, ready to push (branch `s22-s23-landing`)
+Rebased clean onto the real `origin/main` tip (`c0f50e7`, incl. O14's review fix to `invoice/[id].tsx` —
+no file overlap with S22/S23's changes). Full verification on the Mac: `npm run typecheck` clean
+monorepo-wide; `apps/mobile` 39/39, `packages/client` 7/7, `packages/ledger` 34/34; full `supabase` PGlite
+suite 398/398. This session still has no git push credentials (see the CORRECTION #2 entry above) — branch
+`s22-s23-landing` in this checkout is a clean fast-forward target for `main`, just needs an actual push.
+Picking up S17 (visual-regression suite) next while this waits to land.

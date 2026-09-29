@@ -18,7 +18,7 @@
 // (no `visits` in the payload), only the document list renders.
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { customerStatus } from '@/lib/customer-status';
 import { fmtDay, fmtVisitWhen } from '@/lib/dates';
@@ -39,9 +39,16 @@ interface PortalDoc {
 interface PortalVisit {
   id: string; title: string; status: string; startAt: string | null; endAt: string | null;
   address: string; techs: string[]; summaryCode: string | null;
+  /** O23: past visits only — staff-marked customer-visible photos, signed per render. */
+  photos?: { url: string; caption: string | null }[];
 }
 interface PortalPlan { name: string; cadenceMonths: number; nextVisitOn: string; visitPriceCents: number; status: string }
 interface PortalMessage { id: string; from: 'you' | 'business'; body: string; at: string }
+/** O23: invoice history with what's left on each (0029/0031 balances) — richer than the flat `docs` row. */
+interface PortalInvoice {
+  id: string; title: string; status: string; issuedOn: string | null; dueOn: string | null;
+  totalCents: number; paidCents: number; balanceCents: number; code: string;
+}
 interface PortalView {
   businessName: string;
   customerName: string;
@@ -50,6 +57,7 @@ interface PortalView {
   business?: { phone: string; siteSlug: string | null };
   customer?: { address: string; accessNotes: string };
   balanceDueCents?: number;
+  invoices?: PortalInvoice[];
   visits?: { upcoming: PortalVisit[]; past: PortalVisit[] };
   plans?: PortalPlan[];
   messages?: PortalMessage[];
@@ -428,15 +436,24 @@ function VisitsTab({ view, open, act, busy }: TabCtx) {
         <Card><Text style={styles.muted}>No past visits yet.</Text></Card>
       ) : (
         <Card>
-          {past.map((v) => (
-            <Pressable key={v.id} onPress={() => v.summaryCode && open(v.summaryCode)} accessibilityRole="link"
-              accessibilityLabel={`Visit summary: ${v.title}`} style={({ pressed }) => [styles.row, pressed && { backgroundColor: Colors.paper }]}>
-              <View style={styles.rowMain}>
-                <Text style={styles.rowKind}>{fmtDay(v.endAt ?? v.startAt) || 'Visit'}{v.techs.length ? ` · ${v.techs.join(', ')}` : ''}</Text>
-                <Text style={styles.rowTitle} numberOfLines={1}>{v.title}</Text>
-              </View>
-              <Text style={styles.linkText}>Summary →</Text>
-            </Pressable>
+          {past.map((v, i) => (
+            <View key={v.id} style={i < past.length - 1 ? styles.pastVisitBorder : undefined}>
+              <Pressable onPress={() => v.summaryCode && open(v.summaryCode)} accessibilityRole="link"
+                accessibilityLabel={`Visit summary: ${v.title}`} style={({ pressed }) => [styles.row, pressed && { backgroundColor: Colors.paper }]}>
+                <View style={styles.rowMain}>
+                  <Text style={styles.rowKind}>{fmtDay(v.endAt ?? v.startAt) || 'Visit'}{v.techs.length ? ` · ${v.techs.join(', ')}` : ''}</Text>
+                  <Text style={styles.rowTitle} numberOfLines={1}>{v.title}</Text>
+                </View>
+                <Text style={styles.linkText}>Summary →</Text>
+              </Pressable>
+              {v.photos && v.photos.length > 0 ? (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.photoStrip} contentContainerStyle={{ gap: Spacing.xs }}>
+                  {v.photos.map((p, pi) => (
+                    <Image key={pi} source={{ uri: p.url }} style={styles.photoThumb} accessibilityLabel={p.caption ?? `Photo from ${v.title}`} />
+                  ))}
+                </ScrollView>
+              ) : null}
+            </View>
           ))}
         </Card>
       )}
@@ -454,9 +471,41 @@ function VisitsTab({ view, open, act, busy }: TabCtx) {
   );
 }
 
+/** O23: an invoice row with what's actually left on it — never just the total,
+ * since a partial payment (S16) or a manual adjustment can leave a balance
+ * well under the invoice total. Falls back to the flat DocRow when the
+ * backend hasn't sent the richer `invoices` list. */
+function InvoiceRow({ inv, open }: { inv: PortalInvoice; open: (c: string) => void }) {
+  const open_ = inv.status === 'sent' || inv.status === 'overdue';
+  const partial = open_ && inv.paidCents > 0;
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={`Invoice: ${inv.title}, ${fmtCents(inv.balanceCents || inv.totalCents)}${partial ? ' balance' : ''}, ${customerStatus('invoice', inv.status)}`}
+      onPress={() => open(inv.code)}
+      style={({ pressed }) => [styles.row, pressed && { backgroundColor: Colors.paper }]}
+    >
+      <View style={styles.rowMain}>
+        <Text style={styles.rowKind}>Invoice{inv.issuedOn ? ` · ${fmtDay(inv.issuedOn)}` : ''}</Text>
+        <Text style={styles.rowTitle} numberOfLines={1}>{inv.title}</Text>
+        {partial ? <Text style={styles.muted}>{fmtCents(inv.paidCents)} paid of {fmtCents(inv.totalCents)}</Text> : null}
+      </View>
+      <View style={styles.rowRight}>
+        <Text style={styles.amt}>{fmtCents(open_ ? inv.balanceCents : inv.totalCents)}</Text>
+        <Badge label={partial ? 'partially paid' : customerStatus('invoice', inv.status)} tone={partial ? 'info' : toneFor(inv.status)} />
+      </View>
+    </Pressable>
+  );
+}
+
 function PaymentsTab({ view, open }: TabCtx) {
-  const toPay = view.docs.filter((d) => d.kind === 'invoice' && (d.status === 'sent' || d.status === 'overdue'));
-  const paid = view.docs.filter((d) => d.kind === 'invoice' && d.status === 'paid');
+  const invoices = view.invoices;
+  const toPay = invoices
+    ? invoices.filter((i) => i.status === 'sent' || i.status === 'overdue')
+    : view.docs.filter((d) => d.kind === 'invoice' && (d.status === 'sent' || d.status === 'overdue'));
+  const paid = invoices
+    ? invoices.filter((i) => i.status === 'paid')
+    : view.docs.filter((d) => d.kind === 'invoice' && d.status === 'paid');
   const due = view.balanceDueCents ?? 0;
   return (
     <>
@@ -469,14 +518,24 @@ function PaymentsTab({ view, open }: TabCtx) {
       {toPay.length > 0 && (
         <>
           <Label>To pay</Label>
-          <Card>{toPay.map((d) => <DocRow key={d.id} d={d} open={open} />)}</Card>
+          <Card>
+            {invoices
+              ? (toPay as PortalInvoice[]).map((i) => <InvoiceRow key={i.id} inv={i} open={open} />)
+              : (toPay as PortalDoc[]).map((d) => <DocRow key={d.id} d={d} open={open} />)}
+          </Card>
         </>
       )}
 
       <Label>Receipts</Label>
-      {paid.length === 0
-        ? <Card><Text style={styles.muted}>No paid invoices yet.</Text></Card>
-        : <Card>{paid.map((d) => <DocRow key={d.id} d={d} open={open} />)}</Card>}
+      {paid.length === 0 ? (
+        <Card><Text style={styles.muted}>No paid invoices yet.</Text></Card>
+      ) : (
+        <Card>
+          {invoices
+            ? (paid as PortalInvoice[]).map((i) => <InvoiceRow key={i.id} inv={i} open={open} />)
+            : (paid as PortalDoc[]).map((d) => <DocRow key={d.id} d={d} open={open} />)}
+        </Card>
+      )}
     </>
   );
 }
@@ -569,4 +628,7 @@ const styles = StyleSheet.create({
   oopsTitle: { fontSize: FontSizes.xl, fontWeight: '700', color: Colors.navy, marginBottom: Spacing.sm },
   oopsBody: { color: Colors.slate, textAlign: 'center' },
   footer: { color: Colors.gray, fontSize: FontSizes.sm, textAlign: 'center', marginTop: Spacing.xl },
+  pastVisitBorder: { borderBottomWidth: 1, borderBottomColor: Colors.line, marginBottom: Spacing.xs, paddingBottom: Spacing.xs },
+  photoStrip: { marginTop: -4, marginBottom: Spacing.xs, paddingHorizontal: Spacing.xs },
+  photoThumb: { width: 72, height: 72, borderRadius: Radius.md, backgroundColor: Colors.line },
 });
