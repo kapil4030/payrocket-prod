@@ -40,12 +40,16 @@ Android works today. iOS waits on Xcode.
    emulator and internal testers.
 2. Run `apps/mobile/scripts/android-smoke-local.sh`: it boots the emulator, installs the APK, screenshots sign-in and the public-site deep link into `native-smoke/`, and runs the Maestro flows if Maestro is installed.
 
-**iOS:** blocked on Kapil.
+**iOS works too** (Sep 29): Xcode 27 plus the iOS 27 Simulator platform (`xcodebuild -downloadPlatform iOS`) and CocoaPods.
 
-- Xcode.app isn't installed: only the Command Line Tools are, and `xcodebuild` refuses to run.
-- The Mac has about 22 GB free, and Xcode needs about 40 GB to install. Free space first, then install Xcode from
-  the App Store, then `sudo xcodebuild -license accept`.
-- After that, `npx expo run:ios` builds straight into the Simulator; no Apple account is needed for Simulator builds.
+- `apps/mobile/scripts/build-ios-local.sh` builds a Release simulator app. It needs no Apple account and no signing.
+- `apps/mobile/scripts/ios-smoke-local.sh` installs it on an iPhone simulator and screenshots it.
+- **Gotcha that the first build caught:** the iOS 27 SDK refuses to launch an app that hasn't adopted the UIScene
+  life cycle. Expo 57's template launched straight back to the home screen. The local config plugin
+  `apps/mobile/plugins/with-uiscene-lifecycle.js` (in app.json, tested against the real template) fixes every
+  prebuild, EAS included. Remove it once Expo's template adopts scenes.
+- **If the Simulator says "Download the … runtime"** right after the platform install, the runtime's disk image
+  remounted at a new path. Quit Simulator, run `killall -9 com.apple.CoreSimulator.CoreSimulatorService`, then boot again.
 
 ## 1. Accounts → IDs
 

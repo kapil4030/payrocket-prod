@@ -927,3 +927,19 @@ parsing and `/100` display formatting are fine. Findings:
   `subtotalCents` to the share view; the receipt should read it from a server field too (0032 if a view is needed).
 - **P3:** "Pay $X by card" always sends `amountCents = balance`. That's correct (it settles), and a stale tab gets a
   clean `overpay` refusal, never a double charge. OK as is.
+
+### 2026-09-29 (Opus) — O17 iOS: Payrocket launches on the iOS 27 Simulator; O24 failure-mode suite
+- **iOS native build works** (Xcode 27 installed by Kapil). Scripts: `build-ios-local.sh`, `ios-smoke-local.sh`.
+  The first build **would not launch at all**: the iOS 27 SDK requires the UIScene life cycle, and Expo 57's
+  AppDelegate template doesn't adopt it. Fixed for every prebuild (local and EAS) by
+  `apps/mobile/plugins/with-uiscene-lifecycle.js`: a SceneDelegate makes the window from the scene and forwards
+  deep links. Tested against the real template (`apps/mobile/tests/uiscene-plugin.test.ts`). Sign-in renders on
+  an iPhone 18 Pro simulator.
+  **Sonnet (S15):** any Expo module relying on AppDelegate URL/notification hooks should be re-checked under
+  scenes, especially push-tap routing from S13.
+- **O24:** `supabase/tests/failure-modes.test.ts`, 5 outage cases; 4 failed before the fixes. Twilio down → the
+  message send refuses (`sms_unavailable`) and the row rolls back, while a payment still lands when the owner
+  ping can't go out. Storage down → `storage_unavailable`. Stripe down → Pay refuses with no pending row, and a
+  card refund rolls back whole (`rails_unavailable`). Customer-facing text never leaks vendor internals.
+  Pool exhaustion isn't reproducible on PGlite; covered by the O18 burst row once someone runs it with a session.
+- **Fable:** redeploy `commands` + `share` for O24's refusals.
