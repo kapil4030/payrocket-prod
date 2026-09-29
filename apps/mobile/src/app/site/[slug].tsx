@@ -22,6 +22,8 @@ const MaxContentWidth = 640;
 export interface BusinessHoursDay { open: string; close: string; closed?: boolean }
 export type BusinessHours = Record<string, BusinessHoursDay>;
 export interface SocialLink { platform: string; url: string }
+/** O23: an owner-entered testimonial. `city` is optional. */
+export interface SiteReview { name: string; stars: number; text: string; city?: string }
 
 interface PublicSite {
   slug: string;
@@ -36,6 +38,10 @@ interface PublicSite {
   accentColor: string;
   businessHours: BusinessHours;
   socialLinks: SocialLink[];
+  /** O23 (0030): reviews/license/financing — rendered only when the owner has filled them in. */
+  reviews: SiteReview[];
+  license: string;
+  financingEnabled: boolean;
 }
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -296,6 +302,33 @@ export default function PublicBusinessSiteScreen() {
             ))}
           </View>
 
+          {site.reviews.length > 0 && (
+            <>
+              <Text style={[styles.sectionEyebrow, { marginTop: Spacing.xl }]}>What customers say</Text>
+              <Text style={styles.sectionTitle}>Reviews</Text>
+              <View style={styles.reviewList}>
+                {site.reviews.map((r, i) => (
+                  <View key={i} style={styles.reviewCard}>
+                    <View style={styles.reviewStars}>
+                      {Array.from({ length: 5 }).map((_, s) => (
+                        <Ionicons key={s} name={s < r.stars ? 'star' : 'star-outline'} size={14} color={accent} />
+                      ))}
+                    </View>
+                    <Text style={styles.reviewText}>"{r.text}"</Text>
+                    <Text style={styles.reviewAuthor}>{r.name}{r.city ? ` · ${r.city}` : ''}</Text>
+                  </View>
+                ))}
+              </View>
+            </>
+          )}
+
+          {site.financingEnabled ? (
+            <View style={[styles.financingStrip, { borderColor: brand }]}>
+              <Ionicons name="card-outline" size={18} color={brand} />
+              <Text style={[styles.financingText, { color: brand }]}>Ask us about monthly payments — flexible financing available.</Text>
+            </View>
+          ) : null}
+
           {site.serviceArea ? (
             <View style={styles.areaRow}>
               <Ionicons name="location-outline" size={16} color={Colors.slate} />
@@ -369,6 +402,7 @@ export default function PublicBusinessSiteScreen() {
               </View>
             ) : null}
             <Text style={styles.footerContact}>{[site.phone, site.serviceArea].filter(Boolean).join(' · ')}</Text>
+            {site.license ? <Text style={styles.footerLicense}>{site.license}</Text> : null}
             <Text style={styles.poweredBy}>Powered by Payrocket</Text>
           </View>
         </View>
@@ -424,6 +458,15 @@ const styles = StyleSheet.create({
   whyTitle: { fontSize: FontSizes.sm, fontWeight: '800', color: Colors.ink, marginBottom: 2 },
   whyBody: { fontSize: FontSizes.xs, color: Colors.slate, lineHeight: 16 },
 
+  reviewList: { gap: Spacing.md },
+  reviewCard: { backgroundColor: Colors.white, borderRadius: Radius.lg, padding: Spacing.lg, borderWidth: 1, borderColor: Colors.line },
+  reviewStars: { flexDirection: 'row', gap: 2, marginBottom: Spacing.xs },
+  reviewText: { fontSize: FontSizes.sm, color: Colors.ink, lineHeight: 20, fontStyle: 'italic' },
+  reviewAuthor: { fontSize: FontSizes.xs, color: Colors.slate, fontWeight: '700', marginTop: Spacing.sm },
+
+  financingStrip: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginTop: Spacing.xl, padding: Spacing.md, borderRadius: Radius.lg, borderWidth: 1, backgroundColor: Colors.white },
+  financingText: { flex: 1, fontSize: FontSizes.sm, fontWeight: '700' },
+
   areaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: Spacing.xl },
   areaText: { fontSize: FontSizes.sm, color: Colors.slate },
   divider: { height: 1, backgroundColor: Colors.line, marginVertical: Spacing.xl },
@@ -450,5 +493,6 @@ const styles = StyleSheet.create({
   socialRow: { flexDirection: 'row', gap: Spacing.md },
   socialBtn: { width: 36, height: 36, borderRadius: Radius.pill, backgroundColor: Colors.white, borderWidth: 1, borderColor: Colors.line, alignItems: 'center', justifyContent: 'center' },
   footerContact: { fontSize: FontSizes.xs, color: Colors.slate },
+  footerLicense: { fontSize: FontSizes.xs, color: Colors.gray, marginTop: 2 },
   poweredBy: { fontSize: FontSizes.xs, color: Colors.gray },
 });
