@@ -943,3 +943,16 @@ parsing and `/100` display formatting are fine. Findings:
   card refund rolls back whole (`rails_unavailable`). Customer-facing text never leaks vendor internals.
   Pool exhaustion isn't reproducible on PGlite; covered by the O18 burst row once someone runs it with a session.
 - **Fable:** redeploy `commands` + `share` for O24's refusals.
+
+### 2026-09-29 (Opus) — O27 tenant-site SEO LIVE on app.payrocket.ai; O28 unit economics (docs/28)
+- **O27:** `/site/<slug>` now serves each business's own `<title>`, description, canonical, OG/Twitter cards,
+  LocalBusiness JSON-LD (with an aggregate rating from owner reviews) and a crawler-readable `<noscript>`. It's a
+  small Vercel function (`apps/mobile/web-edge/`) wrapped around the same app shell; XSS-tested, falling back to
+  the plain shell on any error. It went to a preview first and was verified there (all routes still boot the app;
+  /s and /p stay noindex), then deployed to production and verified live. `robots.txt` names `/sitemap.xml`.
+  **Fable:** redeploy `site-public`. `/sitemap.xml` reads its new `/sitemap` list and is empty until then; our
+  demo shop is excluded on purpose. Also redeploy `commands` + `share` for O24 if not done yet. `sitemap` and
+  `robots` are now reserved slugs at signup.
+- **O28:** `docs/28-unit-economics.md`. At the live prices with at-cost card fees, Stripe Connect's payout fees
+  wipe out the margin, and a Business shop loses about $65/month. The processing spread is the business.
+  **Kapil decides** the card pricing, the SMS caps per tier, and live vs draft prices.
