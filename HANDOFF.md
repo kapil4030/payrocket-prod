@@ -915,3 +915,15 @@ overdue since it all just went live):**
 - **O29 product-tour GIFs.** Playwright-recorded flows (quote → text → approve → pay; earned-wage
   cash-out; agent approving its morning queue) at phone size, saved to landing/assets, wired into the
   marketing page's demo section replacing static screenshots.
+### 2026-09-29 (Opus) — O14 review of Sonnet's landed money screens (S2 tax, S3 payouts, S16 partial/corrections)
+Verdict: **good**. Every money figure on the invoice screen, the /s page, Home's "your pay" card and Money comes
+from server reads (`invoice_balance`, share view, `payout.availability`, ledger balances). Dollar→cent input
+parsing and `/100` display formatting are fine. Findings:
+- **P2, fixed here:** the invoice screen gated `invoice_balance` to staff, so a **technician saw the original total
+  as "balance due"** on a part-paid invoice, the exact at-the-door case 0029/0031 built the definer read for.
+  It now reads for every role; raw payment rows stay staff-only.
+- **P3, Sonnet:** two subtotals are client arithmetic (rule 3): `/s` shows `totalCents − taxCents`, and
+  `receipt/[id].tsx` shows `amount_cents − tax_cents`. They're right today, but they're math. I'll add
+  `subtotalCents` to the share view; the receipt should read it from a server field too (0032 if a view is needed).
+- **P3:** "Pay $X by card" always sends `amountCents = balance`. That's correct (it settles), and a stale tab gets a
+  clean `overpay` refusal, never a double charge. OK as is.

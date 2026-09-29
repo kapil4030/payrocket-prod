@@ -46,9 +46,11 @@ export default function InvoiceDetailScreen() {
   const store = useSessionStore();
   const canManage = session.actor?.role !== 'technician';
   const isOwner = session.actor?.role === 'owner';
-  // O16/0031: the balance view and the raw payment rows — techs can't read
-  // either (role_money_read), so these only fire for staff.
-  const balances = useSelect<BalanceRow>('invoice_balance', canManage ? `invoice_id=eq.${id}` : 'invoice_id=eq.__none__');
+  // O16/0031: the balance view is readable by EVERY role for invoices their
+  // RLS shows them (0029/0031: totals via a tenant-scoped definer function) —
+  // a tech at the door must see what's still owed, not the original total
+  // (O14 review). Raw payment rows stay staff-only (role_money_read).
+  const balances = useSelect<BalanceRow>('invoice_balance', `invoice_id=eq.${id}`);
   const payments = useSelect<PayRow>(
     'payment', canManage ? `invoice_id=eq.${id}&select=id,method,amount_cents,status,created_at&order=created_at` : 'invoice_id=eq.__none__',
   );
