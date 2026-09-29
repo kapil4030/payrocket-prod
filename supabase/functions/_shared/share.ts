@@ -7,7 +7,7 @@
 // recorded actor is the tenant owner (the system-attribution convention from
 // agent-worker) with the description noting the customer decided via link.
 
-import { balanceDue } from '@field-os/ledger';
+import { balanceDue, documentSubtotal } from '@field-os/ledger';
 import type { Q } from './commands/context.ts';
 import type { CommandCtx } from './commands/context.ts';
 import { CommandError, emitOutbox, logActivity } from './commands/context.ts';
@@ -116,6 +116,8 @@ export interface ShareView {
   /** Sales tax included in totalCents (0023), with the rate for display. */
   taxCents?: number;
   taxRateBps?: number;
+  /** Pre-tax subtotal when the document carries tax (ledger-derived; screens never subtract). */
+  subtotalCents?: number;
   /** Invoices only (O16): settled so far, what's still owed, and whether the
    * customer may pay part of it from the link (shop setting; never a deposit). */
   paidCents?: number;
@@ -146,6 +148,7 @@ export async function loadShare(db: Q, secret: string, code: string, nowMs = Dat
       depositCents: Number(r.deposit_cents) > 0 ? Number(r.deposit_cents) : undefined,
       taxCents: Number(r.tax_cents) > 0 ? Number(r.tax_cents) : undefined,
       taxRateBps: Number(r.tax_cents) > 0 ? Number(r.tax_rate_bps) : undefined,
+      subtotalCents: Number(r.tax_cents) > 0 ? documentSubtotal(Number(r.total_cents), Number(r.tax_cents)) : undefined,
     };
   }
   if (c.st === 'job_change') {
@@ -187,6 +190,7 @@ export async function loadShare(db: Q, secret: string, code: string, nowMs = Dat
     decidable: false,
     taxCents: Number(r.tax_cents) > 0 ? Number(r.tax_cents) : undefined,
     taxRateBps: Number(r.tax_cents) > 0 ? Number(r.tax_rate_bps) : undefined,
+    subtotalCents: Number(r.tax_cents) > 0 ? documentSubtotal(Number(r.amount_cents), Number(r.tax_cents)) : undefined,
     paidCents: Number(r.paid_cents),
     balanceCents: r.status === 'sent' || r.status === 'overdue' ? balanceDue(Number(r.amount_cents), Number(r.credited_cents)) : 0,
     partialAllowed: !!r.allow_partial && !r.is_deposit,

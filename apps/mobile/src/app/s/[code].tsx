@@ -31,6 +31,8 @@ interface ShareView {
   taxRateBps?: number;
   /** Invoices only (O16): settled so far, what's still owed, and whether a
    * customer may pay less than the balance (shop setting; never a deposit). */
+  /** server-derived pre-tax subtotal (O14: no client money math) */
+  subtotalCents?: number;
   paidCents?: number;
   balanceCents?: number;
   partialAllowed?: boolean;
@@ -266,7 +268,7 @@ export default function CustomerSharePage() {
         {view.taxCents ? (
           <View style={styles.itemRow}>
             <Text style={styles.itemDesc}>Subtotal</Text>
-            <Text style={styles.itemAmt}>{fmtCents(view.totalCents - view.taxCents)}</Text>
+            <Text style={styles.itemAmt}>{fmtCents(view.subtotalCents ?? view.totalCents)}</Text>
           </View>
         ) : null}
         {view.taxCents ? (

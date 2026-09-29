@@ -74,3 +74,10 @@ test('balanceDue: total minus settled, never negative, refuses nonsense', () => 
   assert.throws(() => balanceDue(10_000, 10_001), /paid exceeds/);
   assert.throws(() => balanceDue(10.5, 0), /integer cents/);
 });
+
+test('documentSubtotal: total minus document tax; refuses tax above the total', async () => {
+  const { documentSubtotal } = await import('../src/index.ts');
+  assert.equal(documentSubtotal(11_000, 1_000), 10_000);
+  assert.equal(documentSubtotal(5_000, 0), 5_000);
+  assert.throws(() => documentSubtotal(100, 101), /exceeds/);
+});

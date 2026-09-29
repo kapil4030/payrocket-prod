@@ -141,3 +141,11 @@ export function balanceDue(totalCents: number, paidCents: number): number {
   if (paidCents > totalCents) throw new Error('balanceDue: paid exceeds the invoice total');
   return totalCents - paidCents;
 }
+
+/** A document's pre-tax subtotal from its stored total and tax (display on /s
+ * and receipts) — so no screen subtracts money itself. */
+export function documentSubtotal(totalCents: number, taxCents: number): number {
+  if (!isCents(totalCents) || !isCents(taxCents) || taxCents < 0) throw new Error('documentSubtotal: integer cents, tax ≥ 0');
+  if (taxCents > Math.max(totalCents, 0)) throw new Error('documentSubtotal: tax exceeds the total');
+  return totalCents - taxCents;
+}
