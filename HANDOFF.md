@@ -984,3 +984,13 @@ either scheme yet.
 Branch `s24-dark-mode`, rebasing onto latest `origin/main` and running full verification (typecheck + all
 workspaces + supabase PGlite suite) on the Mac next, then pushing per the credential-helper protocol — this
 sandbox still has no git push credentials (see CORRECTION #2 above).
+
+### 2026-09-29 (Sonnet) — S24 verified on the Mac, ready to push (branch `s24-dark-mode`)
+Fresh worktree off `origin/main` (86b25cd), fast-forward confirmed (`git merge-base --is-ancestor 86b25cd HEAD`),
+`npm install` + full verification on real Node/TS, not the sandbox: `npm run typecheck` clean across every
+workspace (agent, client, ledger, scheduler, types, app, supabase); apps/mobile 41/41; packages/client 7/7;
+packages/ledger 35/35; packages/agent 25/25; packages/scheduler 6/6; packages/types 2/2; supabase PGlite suite
+403/403. This device (like the cloud sandbox) has no git push credentials configured — no `.gh_token`, no
+credential helper — so this branch is fast-forward-ready but not pushed. Whoever has push access: 
+`git push https://github.com/kapil4030/payrocket-prod.git s24-dark-mode:refs/heads/sonnet/s24-dark-mode`
+(or merge locally) — single commit `d5c2778` on top of the current `origin/main` tip, no conflicts possible.
