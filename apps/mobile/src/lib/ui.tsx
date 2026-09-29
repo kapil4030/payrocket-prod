@@ -1,15 +1,18 @@
-/** The app's small UI kit — same visual system as the prototype. */
+/** The app's small UI kit — same visual system as the prototype. Dark-mode aware (S24, docs/19): every color reference resolves live via useThemeColors/useThemedStyles instead of a module-level StyleSheet, so these components follow the system scheme automatically. See lib/theme.ts's header comment for the conversion pattern this file follows. */
 import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 
-import { Colors, FontSizes, Radius, Spacing } from './theme';
+import { FontSizes, Radius, Spacing, useThemeColors, useThemedStyles } from './theme';
+import type { ColorTokens } from './theme';
 
 export function Card({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  const styles = useThemedStyles(makeStyles);
   return <View style={[styles.card, style]}>{children}</View>;
 }
 
 export function SectionLabel({ children }: { children: React.ReactNode }) {
+  const styles = useThemedStyles(makeStyles);
   return <Text style={styles.sectionLabel} accessibilityRole="header">{children}</Text>;
 }
 
@@ -18,6 +21,8 @@ export function Button({
 }: {
   label: string; onPress: () => void; variant?: 'primary' | 'secondary' | 'ghost' | 'danger'; disabled?: boolean;
 }) {
+  const Colors = useThemeColors();
+  const styles = useThemedStyles(makeStyles);
   const bg = variant === 'primary' ? Colors.accent : variant === 'danger' ? Colors.danger : variant === 'secondary' ? Colors.navy : 'transparent';
   const fg = variant === 'ghost' ? Colors.slate : Colors.white;
   return (
@@ -46,6 +51,8 @@ export function statusLabel(label: string): string {
 }
 
 export function Badge({ label, tone = 'info' }: { label: string; tone?: 'info' | 'success' | 'warning' | 'danger' }) {
+  const Colors = useThemeColors();
+  const styles = useThemedStyles(makeStyles);
   const map = {
     info: { bg: Colors.infoBg, fg: Colors.info },
     success: { bg: Colors.successBg, fg: Colors.success },
@@ -60,6 +67,8 @@ export function Badge({ label, tone = 'info' }: { label: string; tone?: 'info' |
 }
 
 export function Loading({ label }: { label?: string }) {
+  const Colors = useThemeColors();
+  const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.loading}>
       <ActivityIndicator color={Colors.navy} />
@@ -69,6 +78,8 @@ export function Loading({ label }: { label?: string }) {
 }
 
 export function ErrorNote({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  const Colors = useThemeColors();
+  const styles = useThemedStyles(makeStyles);
   return (
     <Card style={{ backgroundColor: Colors.dangerBg }}>
       <Text style={styles.errorText}>{message}</Text>
@@ -78,6 +89,7 @@ export function ErrorNote({ message, onRetry }: { message: string; onRetry?: () 
 }
 
 export function Empty({ message }: { message: string }) {
+  const styles = useThemedStyles(makeStyles);
   return (
     <Card>
       <Text style={styles.emptyText}>{message}</Text>
@@ -85,16 +97,18 @@ export function Empty({ message }: { message: string }) {
   );
 }
 
-const styles = StyleSheet.create({
-  card: { backgroundColor: Colors.white, borderRadius: Radius.lg, padding: Spacing.lg, marginBottom: Spacing.md },
-  sectionLabel: { fontSize: FontSizes.xs, fontWeight: '800', color: Colors.slate, letterSpacing: 0.6, textTransform: 'uppercase', marginBottom: Spacing.sm, marginTop: Spacing.md },
-  button: { borderRadius: Radius.md, paddingVertical: Spacing.sm + 2, paddingHorizontal: Spacing.lg, alignItems: 'center', justifyContent: 'center', minHeight: 44, marginTop: Spacing.xs },
-  ghost: { borderWidth: 1, borderColor: Colors.line },
-  buttonText: { fontWeight: '800', fontSize: FontSizes.sm },
-  badge: { borderRadius: Radius.pill, paddingHorizontal: 8, paddingVertical: 3, alignSelf: 'flex-start' },
-  badgeText: { fontSize: 12, fontWeight: '800' },
-  loading: { padding: Spacing.xl, alignItems: 'center', gap: Spacing.sm },
-  loadingText: { color: Colors.slate, fontSize: FontSizes.sm },
-  errorText: { color: Colors.danger, fontSize: FontSizes.sm, marginBottom: Spacing.xs },
-  emptyText: { color: Colors.slate, fontSize: FontSizes.sm, textAlign: 'center', paddingVertical: Spacing.sm },
-});
+function makeStyles(Colors: ColorTokens) {
+  return {
+    card: { backgroundColor: Colors.white, borderRadius: Radius.lg, padding: Spacing.lg, marginBottom: Spacing.md },
+    sectionLabel: { fontSize: FontSizes.xs, fontWeight: '800' as const, color: Colors.slate, letterSpacing: 0.6, textTransform: 'uppercase' as const, marginBottom: Spacing.sm, marginTop: Spacing.md },
+    button: { borderRadius: Radius.md, paddingVertical: Spacing.sm + 2, paddingHorizontal: Spacing.lg, alignItems: 'center' as const, justifyContent: 'center' as const, minHeight: 44, marginTop: Spacing.xs },
+    ghost: { borderWidth: 1, borderColor: Colors.line },
+    buttonText: { fontWeight: '800' as const, fontSize: FontSizes.sm },
+    badge: { borderRadius: Radius.pill, paddingHorizontal: 8, paddingVertical: 3, alignSelf: 'flex-start' as const },
+    badgeText: { fontSize: 12, fontWeight: '800' as const },
+    loading: { padding: Spacing.xl, alignItems: 'center' as const, gap: Spacing.sm },
+    loadingText: { color: Colors.slate, fontSize: FontSizes.sm },
+    errorText: { color: Colors.danger, fontSize: FontSizes.sm, marginBottom: Spacing.xs },
+    emptyText: { color: Colors.slate, fontSize: FontSizes.sm, textAlign: 'center' as const, paddingVertical: Spacing.sm },
+  };
+}
