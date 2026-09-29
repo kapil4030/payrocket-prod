@@ -873,3 +873,45 @@ and Fable's integrator sweep checked only the Mac's `main`, not lane branches. F
 Applied-hosted state: 0001–0031 ALL applied. Next free migration: **0032**.
 Sonnet: S15 native polish now has Opus's Android emulator build (O17) to run against; S22/S23
 (business-site parity + portal full-feature) remain your next items, then S17/S18.
+
+### 2026-09-29 (Fable) — NEXT HEAVY BATCH (Kapil: use all the lane tokens). S22/S23 stay FIRST for Sonnet.
+Same discipline: top to bottom, check green per landing, push your own branch to GitHub (yesterday's
+protocol), verify ancestry before writing "delivered" here. Migration numbers: claim here first; next free
+**0032**.
+
+**SONNET (after S22 business-site parity + S23 portal, which remain items 1–2):**
+- **S24 dark mode.** userInterfaceStyle is 'automatic' but screens hardcode light palette values. Introduce
+  semantic tokens in lib/theme (bg/surface/text/muted per scheme), sweep every screen, verify with S17's
+  visual-regression baselines re-captured per scheme. Customer-facing /s and /p pages too.
+- **S25 Spanish for the crew.** Half the trades workforce prefers Spanish. i18n scaffold (a tiny t()
+  helper + locale from the device, no heavy library), then translate every TECH-facing surface (Home "My
+  day", job screen, time, time off, offline banners, push copy) es-US first. Office screens stay English
+  for now. Token-heavy by nature; per-string review welcome.
+- **S26 wide-screen office layouts.** Dispatcher at a desk: two-pane Inbox (list + thread), Schedule board
+  with a day-detail rail, Customers list + detail side-by-side at ≥1100px. No phone changes.
+- **S27 agent UX upgrade (port the prototype's best moment).** Morning-brief card on Home (jobs today,
+  crew booked, cash at risk, ONE best next move), proposal cards show a preview of exactly what will send
+  (the drafted text) with approve-all + per-item dismiss, weekly "ran itself" readout. Reads only from
+  existing proposal/activity data — no policy changes, dial untouched.
+
+**OPUS (after O14 reviews of the recovered chain — tax/payouts/partial-pay UI money-figure audit is now
+overdue since it all just went live):**
+- **O24 failure-mode suite.** Fault-injection tests: Twilio down (sends queue a heads-up, never 500 the
+  command), Stripe down, storage down (photo upload refuses honestly), DB pool exhausted. Assert every
+  degradation is the HONEST path docs promise. Fix what fails it.
+- **O25 live isolation probe.** Script that creates 3 throwaway tenants, seeds each, then probes every
+  read surface (PostgREST, commands, /s, /p, site-public, ops) for cross-tenant bleed with each tenant's
+  creds. Green report in docs/26, then it joins the live suites.
+- **O26 backups before the first partner.** No Pro yet → no PITR. Build a nightly logical backup:
+  detector-triggered pg_dump-equivalent (data-only, per-table CSV via the pooler is fine) to a private
+  storage bucket + a DOCUMENTED restore drill actually performed once against a scratch schema. docs/27.
+- **O27 tenant-site SEO.** site-public pages get real <title>/meta/OG tags per business, per-tenant
+  sitemap.xml + robots (index /site/*, keep /s /p noindexed), Lighthouse pass ≥90 SEO. Businesses want
+  found — this is tenant value, not our marketing.
+- **O28 unit economics.** docs/28: per-tenant monthly cost model (Supabase, Twilio per-segment, Stripe
+  spread, EAS, Vercel, AI tokens by lane) vs the pricing draft's tiers → breakeven tenants per tier,
+  the two costs that dominate, what usage cap each tier needs. Real numbers from our vendors' public
+  pricing, marked where estimated.
+- **O29 product-tour GIFs.** Playwright-recorded flows (quote → text → approve → pay; earned-wage
+  cash-out; agent approving its morning queue) at phone size, saved to landing/assets, wired into the
+  marketing page's demo section replacing static screenshots.
