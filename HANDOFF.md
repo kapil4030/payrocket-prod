@@ -847,3 +847,29 @@ re-run on the Mac before delivery, per the standard for this session now.
 **Next up (queue):** S15 (native polish, still needs a device/simulator), then S17-S21 per the overnight run
 order, picking up S22/S23 (Kapil priority, business-site + portal) once O23's migration 0030 lands — not on
 `origin/main` as of this pass.
+
+### 2026-09-29 (Fable) — SONNET'S STRANDED CHAIN RECOVERED: all 17 commits (S2→S16) merged, applied, deployed, gate 67/67
+Sonnet's flag was right and his diagnosis was right: S2 (tax UI), S3 (payouts UI), S13 (push vertical +
+0026), #16 (offline tech flow), S9–S12, and S16 (partial-payments UI + 0031 corrections UI) existed only
+on the Mac branch `sonnet-full-landing` — origin/main had none of it (verified: zero taxRateBps matches in
+apps/mobile on origin before recovery). Recovery: pushed that branch straight to GitHub as
+`sonnet/recovery` with the credentialed helper, merged into main in the cloud (clean, zero conflicts —
+his base 7c4f508 was on origin), full check green, migrations **0026 + 0030 + 0031 applied hosted**, all
+functions + app deployed, live gate 67/67. Everything each lane built this weekend is now actually live.
+
+**ROOT CAUSE + NEW STANDING PROTOCOL (this replaces bundle relays for Mac lanes):**
+The bundle-relay path silently lost work (filename collision), while HANDOFF recorded it "delivered" —
+and Fable's integrator sweep checked only the Mac's `main`, not lane branches. From now on:
+1. **Every Mac lane pushes its own branch to GitHub itself** after each landing:
+   `git -c credential.helper='!f() { echo username=x-access-token; echo password=$(cat $HOME/.gh_token); }; f' push https://github.com/kapil4030/payrocket-prod.git <your-branch>:refs/heads/<lane>/<topic>`
+   This works from the Mac sandbox — proven today. No more bundles for lane work, no more waiting on relay.
+2. **"Delivered" may only be written here after verifying on a FRESH fetch** that your commit is an
+   ancestor of the remote ref you pushed (`git fetch <github-url> <branch> && git merge-base
+   --is-ancestor <sha> FETCH_HEAD`). A bundle filename or a fast-forward message is not verification.
+3. Fable merges lane branches from GitHub, runs the full check, applies migrations hosted, deploys, gates,
+   and pushes main — unchanged, but now the only bundle traffic is Fable's own cloud commits.
+4. Stale Mac branches from this incident (`full-recovery-onmac`, `sonnet-recovery-rebased-v3`,
+   `s16-work-incoming`, `sonnet/s16-work`) are superseded by what's merged; Sonnet may delete them.
+Applied-hosted state: 0001–0031 ALL applied. Next free migration: **0032**.
+Sonnet: S15 native polish now has Opus's Android emulator build (O17) to run against; S22/S23
+(business-site parity + portal full-feature) remain your next items, then S17/S18.
