@@ -154,11 +154,12 @@ test('portal: open quotes to approve, invoice history with balances and pay code
 
 test('O27 sitemap list: published business sites only; our own demo shop and its archives stay out', async () => {
   await db.exec(`
-    insert into tenant (id, name, slug) values ('t-demo', 'Demo', 'payrocket-demo'), ('t-arch', 'Old demo', 'payrocket-demo-archived-2026-w39-x'), ('t-off', 'Draft Co', 'draft-co');
-    insert into business_settings (tenant_id, site_published) values ('t-demo', true), ('t-arch', true), ('t-off', false);
+    insert into tenant (id, name, slug) values ('t-demo', 'Demo', 'payrocket-demo'), ('t-arch', 'Old demo', 'payrocket-demo-archived-2026-w39-x'), ('t-off', 'Draft Co', 'draft-co'),
+      ('t-e2e', 'Gate shop', 'e2e-site-202609281137'), ('t-spine', 'Gate shop 2', 'spine-1790687848405');
+    insert into business_settings (tenant_id, site_published) values ('t-demo', true), ('t-arch', true), ('t-off', false), ('t-e2e', true), ('t-spine', true);
   `);
   await inTx((q) => updateSite(ctx(q), { published: true }));
   const slugs = (await inTx((q) => listPublishedSites(q))).map((s) => s.slug);
   assert.ok(slugs.includes('summit'));
-  for (const hidden of ['payrocket-demo', 'payrocket-demo-archived-2026-w39-x', 'draft-co']) assert.ok(!slugs.includes(hidden), hidden);
+  for (const hidden of ['payrocket-demo', 'payrocket-demo-archived-2026-w39-x', 'draft-co', 'e2e-site-202609281137', 'spine-1790687848405']) assert.ok(!slugs.includes(hidden), hidden);
 });

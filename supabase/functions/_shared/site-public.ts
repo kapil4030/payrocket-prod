@@ -58,12 +58,15 @@ export async function loadPublicSite(db: Q, slug: string): Promise<PublicSite | 
 }
 
 /** O27: every published business site for sitemap.xml. Our own demo shop (and its weekly archives)
- * stays out of search results — it's a sales tool, not a business anyone should find on Google. */
+ * stays out of search results — it's a sales tool, not a business anyone should find on Google.
+ * So do the live-gate's throwaway tenants (slugs starting spine- or e2e-): a test shop published
+ * mid-run must never become a Google result (found live in the sitemap, Sep 29). */
 export async function listPublishedSites(db: Q): Promise<{ slug: string; updatedAt: string | null }[]> {
   const { rows } = await db.query<{ slug: string; updated_at: string | null }>(
     `select t.slug, bs.updated_at::text as updated_at
        from tenant t join business_settings bs on bs.tenant_id = t.id
-      where bs.site_published = true and t.slug not like 'payrocket%'
+      where bs.site_published = true
+        and t.slug not like 'payrocket%' and t.slug not like 'e2e-%' and t.slug not like 'spine-%'
       order by bs.updated_at desc nulls last
       limit 50000`,
   );
