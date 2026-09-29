@@ -82,7 +82,8 @@
         {
           "color": "#0F2B46"
         }
-      ]
+      ],
+      "./plugins/with-uiscene-lifecycle.js"
     ],
     "experiments": {
       "typedRoutes": false
