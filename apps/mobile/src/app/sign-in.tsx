@@ -5,6 +5,9 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 
+/** Trades the website editor offers; the wizard's pick is applied only when it is one of these. */
+const SITE_TRADES = ['HVAC', 'Plumbing', 'Electrical', 'General'];
+
 export default function SignInScreen() {
   const store = useSessionStore();
   const session = useSession();
@@ -13,8 +16,14 @@ export default function SignInScreen() {
   // the business/owner/email the visitor already typed there, so they land
   // straight in signup mode instead of the blank sign-in screen (was a 404
   // to a never-deployed file before this fix -- see WHILE-YOU-SLEPT 2026-09-22).
-  const params = useLocalSearchParams<{ mode?: string; business?: string; owner?: string; email?: string; code?: string }>();
+  const params = useLocalSearchParams<{ mode?: string; business?: string; owner?: string; email?: string; code?: string; trade?: string }>();
   const initialSignup = params.mode === 'signup';
+  // Kapil, Oct 1: arriving from the wizard and being asked for email again on what looked like a second signup
+  // form was "very confusing". When the wizard already has the business, owner and email, this screen is just
+  // "finish setting up": a password and a phone, with everything else shown as settled (and editable on request).
+  const str = (v: unknown) => (typeof v === 'string' ? v : '');
+  const handoff = initialSignup && Boolean(str(params.business).trim() && str(params.owner).trim() && str(params.email).trim());
+  const [editDetails, setEditDetails] = useState(false);
   const [email, setEmail] = useState(typeof params.email === 'string' ? params.email : '');
   const [password, setPassword] = useState('');
   const [devToken, setDevToken] = useState('');
@@ -42,12 +51,16 @@ export default function SignInScreen() {
         : mode === 'join'
           ? await store.joinTeam(email.trim(), password, inviteCode.trim())
           : await store.signIn(email.trim(), password);
+    if (ok && mode === 'signup' && SITE_TRADES.includes(str(params.trade))) {
+      // the trade picked in the wizard becomes the first service on their website; best-effort, never blocks entry
+      try { await store.client().command('site.update', { services: [str(params.trade)] }); } catch { /* owner can set it in Website */ }
+    }
     setBusy(false);
     if (ok) router.replace('/home');
   }
 
   const signupReady =
-    mode === 'signup' ? Boolean(biz.businessName.trim() && biz.ownerName.trim() && biz.phone.trim())
+    mode === 'signup' ? Boolean(email.trim() && password && biz.businessName.trim() && biz.ownerName.trim() && biz.phone.trim())
     : mode === 'join' ? inviteCode.trim().length > 0
     : true;
 
@@ -55,9 +68,47 @@ export default function SignInScreen() {
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.card}>
         <Text style={styles.logo}>Payrocket</Text>
-        <Text style={styles.tagline}>The operating system for your field business</Text>
+        {handoff && mode === 'signup' && !editDetails ? (
+          <>
+            <Text style={styles.finishTitle}>Finish setting up {biz.businessName.trim()}</Text>
+            <Text style={styles.tagline}>Last step — choose a password and add your mobile number, then you’re in.</Text>
+            <View style={styles.summary}>
+              <Text style={styles.summaryLine} numberOfLines={1}>{biz.ownerName.trim()} · {email.trim()}</Text>
+              <Pressable onPress={() => setEditDetails(true)} accessibilityRole="button" hitSlop={8}>
+                <Text style={styles.summaryEdit}>Edit</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.label}>Create a password</Text>
+            <TextInput
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              autoFocus
+              autoComplete="new-password"
+              placeholder="At least 8 characters"
+              placeholderTextColor={Colors.gray}
+              style={styles.input}
+              accessibilityLabel="Create a password"
+            />
+            <Text style={styles.label}>Mobile number</Text>
+            <TextInput
+              value={biz.phone}
+              onChangeText={(t) => setBiz((b) => ({ ...b, phone: t }))}
+              placeholder="+1 512 555 0100"
+              placeholderTextColor={Colors.gray}
+              keyboardType="phone-pad"
+              style={styles.input}
+              accessibilityLabel="Mobile number"
+              autoComplete="tel"
+              onSubmitEditing={submit}
+            />
+            <Text style={styles.fieldHint}>For job alerts and your sign-in. We never share it.</Text>
+          </>
+        ) : (
+          <Text style={styles.tagline}>The operating system for your field business</Text>
+        )}
 
-        {!showDev ? (
+        {handoff && mode === 'signup' && !editDetails ? null : !showDev ? (
           <>
             <Text style={styles.label}>Email</Text>
             <TextInput
@@ -100,7 +151,7 @@ export default function SignInScreen() {
           </>
         )}
 
-        {mode === 'signup' && (
+        {mode === 'signup' && !(handoff && !editDetails) && (
           <>
             <Text style={styles.label}>Business name</Text>
             <TextInput
@@ -158,9 +209,11 @@ export default function SignInScreen() {
         {/* Signup/join are gated on fields the marketing handoff doesn't always
             supply (e.g. phone) -- without this, an incomplete form just left
             the button inert with zero feedback (reported live 2026-09-22). */}
-        {mode === 'signup' && !signupReady && (email || biz.businessName || biz.ownerName) && (
+        {mode === 'signup' && !signupReady && !(handoff && !editDetails) && (email || biz.businessName || biz.ownerName) && (
           <Text style={styles.hint}>
-            {!biz.businessName.trim() ? 'Add a business name to continue.'
+            {!email.trim() ? 'Add your email to continue.'
+              : !password ? 'Choose a password to continue.'
+              : !biz.businessName.trim() ? 'Add a business name to continue.'
               : !biz.ownerName.trim() ? 'Add your name to continue.'
               : 'Add a phone number to continue.'}
           </Text>
@@ -171,7 +224,7 @@ export default function SignInScreen() {
 
         <Pressable style={[styles.button, (busy || !signupReady) && { opacity: 0.6 }]} onPress={submit} disabled={busy || !signupReady} accessibilityRole="button">
           <Text style={styles.buttonText}>
-            {busy ? 'Working…' : mode === 'signup' ? 'Create my business' : mode === 'join' ? 'Join the team' : 'Sign in'}
+            {busy ? 'Working…' : mode === 'signup' ? (handoff ? 'Open my account' : 'Create my business') : mode === 'join' ? 'Join the team' : 'Sign in'}
           </Text>
         </Pressable>
         {mode === 'signup' || mode === 'join' ? (
@@ -198,7 +251,7 @@ export default function SignInScreen() {
         )}
         {mode !== 'signin' && (
           <Pressable onPress={() => setMode('signin')} accessibilityRole="button">
-            <Text style={styles.devLink}>Back to sign in</Text>
+            <Text style={styles.devLink}>{handoff ? 'Already have an account? Sign in' : 'Back to sign in'}</Text>
           </Pressable>
         )}
         {mode === 'signin' && __DEV__ && (
@@ -216,6 +269,11 @@ const styles = StyleSheet.create({
   card: { width: '100%', maxWidth: 420, backgroundColor: Colors.white, borderRadius: Radius.lg, padding: Spacing.xxl },
   logo: { fontSize: FontSizes.xxl, fontWeight: '900', color: Colors.navy, textAlign: 'center' },
   tagline: { fontSize: FontSizes.sm, color: Colors.slate, textAlign: 'center', marginTop: Spacing.xs, marginBottom: Spacing.xl },
+  finishTitle: { fontSize: FontSizes.lg, fontWeight: '900', color: Colors.ink, textAlign: 'center', marginTop: Spacing.md },
+  summary: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, backgroundColor: Colors.paper, borderRadius: Radius.md, paddingHorizontal: Spacing.md, paddingVertical: 10, marginBottom: Spacing.sm },
+  summaryLine: { flex: 1, fontSize: FontSizes.sm, color: Colors.ink, fontWeight: '600' },
+  summaryEdit: { color: Colors.info, fontWeight: '700', fontSize: FontSizes.xs },
+  fieldHint: { marginTop: 4, color: Colors.slate, fontSize: FontSizes.xs },
   label: { fontSize: FontSizes.xs, fontWeight: '700', color: Colors.slate, marginBottom: Spacing.xs, marginTop: Spacing.sm },
   input: {
     borderWidth: 1, borderColor: Colors.line, borderRadius: Radius.md, paddingHorizontal: Spacing.md,

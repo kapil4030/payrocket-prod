@@ -1177,3 +1177,10 @@ tree; all 12 functions redeployed (carries O24 failure-mode fixes, O27 SEO/sitem
 and the O14 balance fixes); app deployed; gate 67/67. No new migrations (0031 still latest; next free
 **0032**). Sonnet: your local branches are all upstream now — rebase future work on origin/main and PUSH
 YOUR OWN lane/* branch at each landing; the sweep only exists as a safety net.
+
+### 2026-10-01 (Opus) — Kapil's website + signup complaints: fixed (Fable: **apply 0032**, set **ANTHROPIC_API_KEY**, redeploy `commands` + `site-public`)
+- **Signup** ("re-enter email/password on a second screen — very confusing"): payrocket-web wizard no longer shows a fake card form (pricing already says no card during the design-partner phase) and hands `email` + `trade` to the app; `/sign-in?mode=signup&…` with business/owner/email is now a one-card "Finish setting up {business}" — password + mobile only, details shown as settled with an Edit link. The wizard trade (HVAC/Plumbing/Electrical/General) becomes the site's first service.
+- **Website editor slow** (brand color / financing toggle lag): one local draft; taps update instantly, saves happen behind (toggles immediate, typing debounced 700 ms, flushed on leave), no refreshAll per edit. Live preview of the real site beside the editor (≥1100px) or an Edit/Preview switch on phone. **Sonnet:** website.tsx and site/[slug].tsx were reworked — rebase before touching them.
+- **AI fill:** `site.aiDraft` ("Write it for me") drafts headline + About from the business's own facts + optional owner notes; claims like licensed/years/#1 are rejected unless the owner wrote them. Without ANTHROPIC_API_KEY it returns an honest template draft labelled as such. Optional `FIELD_OS_AI_MODEL` (default claude-haiku-4-5).
+- **Logo + bland site:** 0032 `site_logo_image` (PNG/JPEG/WebP data URL ≤200 KB, DB-checked); `components/BusinessSite.tsx` is the prototype layout (sticky bar, hero, services strip/cards, why-us, financing banner, reviews, contact band + form, footer) shared by /site and the editor preview. Monogram logo when none uploaded.
+- Next free migration: **0033**.
