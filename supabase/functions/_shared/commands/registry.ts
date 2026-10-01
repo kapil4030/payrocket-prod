@@ -13,6 +13,7 @@ import { tightenTrust, updateSettings } from './settings.ts';
 import { getSite, updateSite } from './site.ts';
 import { createInvoice, createInvoiceFromJob, recordPayment, sendInvoice, voidInvoice, refundInvoice } from './invoices.ts';
 import { adjustInvoice, reversePayment } from './adjustments.ts';
+import { draftSiteCopy } from './site-ai.ts';
 import { approveProposal, dismissProposal } from './proposals.ts';
 import { draftFromWords, savePriceBookItem } from './pricebook.ts';
 import { logExpense } from './expenses.ts';
@@ -101,6 +102,7 @@ export const COMMANDS: Record<string, Handler> = {
   'settings.trust': (ctx, i) => tightenTrust(ctx, i),
   'site.get': (ctx) => getSite(ctx),
   'site.update': (ctx, i) => updateSite(ctx, i ?? {}),
+  'site.aiDraft': (ctx, i) => draftSiteCopy(ctx, i ?? {}),
   'job.updateDetails': (ctx, i) => updateJobDetails(ctx, i?.jobId, i?.patch ?? {}),
   'job.clockIn': (ctx, i) => clockIn(ctx, i?.jobId),
   'job.clockOut': (ctx, i) => clockOut(ctx, i?.jobId),

@@ -40,6 +40,10 @@ export interface CommandCtx {
      * transaction: a vendor failure throws and rolls the books back. */
     stripeRefund?: (paymentIntentId: string, amountCents: number, metadata: Record<string, string>) => Promise<{ id: string }>;
   };
+  /** A text-generation model, INJECTED by the transport (_shared/ai.ts reads
+   * ANTHROPIC_API_KEY). Absent → AI-assisted commands fall back to their
+   * deterministic drafts and say so; nothing pretends a model ran. */
+  ai?: { complete: (system: string, user: string, maxTokens?: number) => Promise<string> };
   /** Supabase Storage calls, INJECTED by the transport (commands/index.ts
    * builds them from env, same pattern as vendor above) — job photos
    * (docs/19 #3). Absent → photo.requestUpload refuses honestly. */

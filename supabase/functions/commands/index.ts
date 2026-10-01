@@ -26,6 +26,7 @@ import { createShareLink } from '../_shared/share.ts';
 import { messagingFromEnv } from '../_shared/messaging.ts';
 import { vendorFromEnv } from '../_shared/vendor.ts';
 import { storageFromEnv } from '../_shared/storage.ts';
+import { aiFromEnv } from '../_shared/ai.ts';
 import { pushFromEnv } from '../_shared/push.ts';
 import { afterResponse, captureException, logFailure, obsFromEnv, spineEventFor, track } from '../_shared/observability.ts';
 
@@ -123,6 +124,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           rails: messagingFromEnv((k) => Deno.env.get(k)),
           vendor: vendorFromEnv((k) => Deno.env.get(k)),
           storage: storageFromEnv((k) => Deno.env.get(k)),
+          ai: aiFromEnv((k) => Deno.env.get(k)),
           push: pushFromEnv((k) => Deno.env.get(k)),
         }, input);
         if (idemKey) await storeIdempotentResult(q, actor.tenantId, idemKey, r ?? null);

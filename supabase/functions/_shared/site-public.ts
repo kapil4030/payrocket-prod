@@ -23,18 +23,20 @@ export interface PublicSite {
   reviews: SiteReview[];
   license: string;
   financingEnabled: boolean;
+  /** 0032: uploaded logo (raster data URL) or ''. */
+  logoImage: string;
 }
 
 export async function loadPublicSite(db: Q, slug: string): Promise<PublicSite | null> {
   const { rows } = await db.query<{
     business_name: string; slug: string; trades: string[]; site_tagline: string; site_about: string; site_phone: string;
     site_service_area: string; site_logo: string; site_brand_color: string; site_accent_color: string; site_hours: unknown;
-    site_social_links: unknown; site_reviews: unknown; site_license: string; site_financing_enabled: boolean;
+    site_social_links: unknown; site_reviews: unknown; site_license: string; site_financing_enabled: boolean; site_logo_image: string | null;
   }>(
     `select t.name as business_name, t.slug, t.trades,
             bs.site_tagline, bs.site_about, bs.site_phone, bs.site_service_area,
             bs.site_logo, bs.site_brand_color, bs.site_accent_color,
-            bs.site_hours, bs.site_social_links, bs.site_reviews, bs.site_license, bs.site_financing_enabled
+            bs.site_hours, bs.site_social_links, bs.site_reviews, bs.site_license, bs.site_financing_enabled, bs.site_logo_image
        from tenant t
        join business_settings bs on bs.tenant_id = t.id
       where t.slug = $1 and bs.site_published = true
@@ -54,6 +56,7 @@ export async function loadPublicSite(db: Q, slug: string): Promise<PublicSite | 
     logo: r.site_logo ?? '', brandColor: r.site_brand_color, accentColor: r.site_accent_color,
     businessHours: (r.site_hours ?? {}) as BusinessHours, socialLinks: (r.site_social_links ?? []) as SocialLink[],
     reviews, license: r.site_license ?? '', financingEnabled: Boolean(r.site_financing_enabled),
+    logoImage: /^data:image\/(png|jpeg|webp);base64,/.test(r.site_logo_image ?? '') ? (r.site_logo_image as string) : '',
   };
 }
 

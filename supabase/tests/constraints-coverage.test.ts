@@ -87,6 +87,7 @@ const CASES: Record<string, () => [string, RegExp]> = {
   ops_action_four_eyes: () => [`insert into ops_action (id, tenant_id, kind, reason, requested_by, status, decided_by, decided_at) values (${id()}, '${T}', 'site.unpublish', 'spam site', 'a@x.com', 'approved', 'A@x.com', now())`, /ops_action_four_eyes/],
   ops_action_decided_iff: () => [`insert into ops_action (id, tenant_id, kind, reason, requested_by, status, decided_by) values (${id()}, '${T}', 'site.unpublish', 'spam site', 'a@x.com', 'pending', 'b@x.com')`, /ops_action_decided_iff/],
   site_reviews_is_small_array: () => [`update business_settings set site_reviews = (select jsonb_agg(x) from generate_series(1, 11) x) where tenant_id = '${T}'`, /site_reviews_is_small_array/],
+  site_logo_image_is_raster_data_url: () => [`update business_settings set site_logo_image = 'data:image/svg+xml;base64,PHN2Zz4=' where tenant_id = '${T}'`, /site_logo_image_is_raster_data_url/],
   site_license_short: () => [`update business_settings set site_license = repeat('x', 121) where tenant_id = '${T}'`, /site_license_short/],
 
   lead_contactable: () => [`insert into lead (id, tenant_id, source, name) values (${id()}, '${T}', 'website', 'No contact')`, /lead_contactable/],

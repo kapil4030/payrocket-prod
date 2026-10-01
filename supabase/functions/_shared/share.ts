@@ -206,7 +206,8 @@ export async function decideShare(
   note = '',
   now: () => string = () => new Date().toISOString(),
 ): Promise<{ approved: boolean; jobId?: string; depositInvoiceId?: string; depositShareCode?: string; depositTexted?: boolean }> {
-  const c = await verifyShare(secret, code, Date.now());
+  // The injected clock, not Date.now() (playbook) — a test minted on a fixed date became a time bomb on Oct 1.
+  const c = await verifyShare(secret, code, Date.parse(now()));
   await assertLinkFresh(db, c);
   if (c.st !== 'estimate' && c.st !== 'job_change') throw new CommandError('invalid_link', 'this link cannot be decided');
 
