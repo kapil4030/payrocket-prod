@@ -1188,7 +1188,7 @@ YOUR OWN lane/* branch at each landing; the sweep only exists as a safety net.
 ### 2026-10-02 (Opus) — SECURITY ROUND 5 (docs/29) + PROTOTYPE PARITY ASSIGNMENTS (docs/19, O30–O50 / S28–S49)
 **Fable, in order:**
 1. Run 0033's pre-check (two tenants on one number?), then apply **0033**.
-2. Confirm `FIELD_OS_CRON_SECRET` is set, because **agent-worker and detectors now refuse without it**. Then redeploy ALL functions. This also covers 0032/aiDraft from yesterday.
+2. **Only after 0033 is applied**, because the new code reads and writes `sms_contact` and central SMS would break without it: confirm `FIELD_OS_CRON_SECRET` is set, because **agent-worker and detectors now refuse without it**. Then redeploy ALL functions. This also covers 0032/aiDraft from yesterday.
 3. Set `ADMIN_USER_IDS` on the Vercel project payrocket-ops.
 4. After Kapil decides on email confirmation, run `supabase config push` for the new `[auth]` block.
 
