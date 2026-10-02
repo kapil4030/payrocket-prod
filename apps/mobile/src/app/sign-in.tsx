@@ -300,7 +300,7 @@ export default function SignInScreen() {
               }}
             >
               <Text style={styles.demoBtnText}>Explore the demo shop →</Text>
-              <Text style={styles.demoBtnSub}>Bansal HVAC & Plumbing · sample data, no sign-up</Text>
+              <Text style={styles.demoBtnSub}>A sample business · no sign-up</Text>
             </Pressable>
             <Pressable onPress={() => router.push('/forgot-password')} accessibilityRole="button">
               <Text style={styles.devLink}>Forgot password?</Text>

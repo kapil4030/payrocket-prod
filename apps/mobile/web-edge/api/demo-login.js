@@ -1,5 +1,5 @@
 // "Explore the demo shop" (Kapil, Oct 2): one tap on /sign-in signs a visitor into the shared demo business
-// (Bansal HVAC & Plumbing, reseeded every Monday). The demo password lives ONLY in this function's server env
+// (Summit Heating & Air (demo), reseeded every Monday). The demo password lives ONLY in this function's server env
 // (Vercel project env DEMO_LOGIN_EMAIL / DEMO_LOGIN_PASSWORD) — never in the app bundle. Off (404) when unset.
 // The demo login can't publish the website, invite people, change settings or send real texts — the commands
 // door and the messaging rail refuse those for the demo tenant (docs/29).
