@@ -287,6 +287,21 @@ export default function SignInScreen() {
 
         {mode === 'signin' && (
           <>
+            {/* Kapil, Oct 2: one tap into the sample business — the password stays on the server (/api/demo-login) */}
+            <Pressable
+              style={[styles.demoBtn, busy && { opacity: 0.6 }]}
+              disabled={busy}
+              accessibilityRole="button"
+              onPress={async () => {
+                setBusy(true);
+                const ok = await store.signInWithDemo(Platform.OS === 'web' ? '/api/demo-login' : 'https://app.payrocket.ai/api/demo-login');
+                setBusy(false);
+                if (ok) router.replace('/home');
+              }}
+            >
+              <Text style={styles.demoBtnText}>Explore the demo shop →</Text>
+              <Text style={styles.demoBtnSub}>Bansal HVAC & Plumbing · sample data, no sign-up</Text>
+            </Pressable>
             <Pressable onPress={() => router.push('/forgot-password')} accessibilityRole="button">
               <Text style={styles.devLink}>Forgot password?</Text>
             </Pressable>
@@ -336,5 +351,8 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.md, alignItems: 'center',
   },
   buttonText: { color: Colors.white, fontWeight: '800', fontSize: FontSizes.base },
+  demoBtn: { marginTop: Spacing.md, borderWidth: 1.5, borderColor: Colors.navy, borderRadius: Radius.md, paddingVertical: Spacing.sm, alignItems: 'center' },
+  demoBtnText: { color: Colors.navy, fontWeight: '800', fontSize: FontSizes.base },
+  demoBtnSub: { color: Colors.slate, fontSize: FontSizes.xs, marginTop: 2 },
   devLink: { marginTop: Spacing.lg, textAlign: 'center', color: Colors.info, fontSize: FontSizes.xs, fontWeight: '600' },
 });

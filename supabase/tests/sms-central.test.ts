@@ -174,3 +174,20 @@ test('guard: every sendSms call in the functions names its sender (brand + numbe
   walk(root);
   assert.deepEqual(offenders, [], 'pass { db, tenantId } so the text is branded and sent from the right number');
 });
+
+test('the public demo business never reaches Twilio, and its login is refused the megaphone commands', async () => {
+  const { twilioMessaging } = await import('../functions/_shared/messaging.ts');
+  const { assertDemoAllowed } = await import('../functions/_shared/demo-guard.ts');
+  const DEMO = newId();
+  await db.exec(`insert into tenant (id, name, slug) values ('${DEMO}', 'Bansal HVAC & Plumbing', 'payrocket-demo')`);
+  let called = 0;
+  const tw = twilioMessaging({ accountSid: 'AC', authToken: 't', fromNumber: CENTRAL }, { mode: 'live', shareBaseUrl: 'x', shareSecret: 's' },
+    (async () => { called++; return new Response('{"sid":"SM1"}'); }) as typeof fetch);
+  assert.equal((await tw.sendSms('+12065551234', 'hi', { db: q, tenantId: DEMO })).id, 'demo-suppressed');
+  assert.equal(called, 0);
+  await tw.sendSms('+12065551234', 'hi', { db: q, tenantId: A });
+  assert.equal(called, 1, 'real tenants still send');
+  assert.throws(() => assertDemoAllowed('demo-uid', 'demo-uid', 'site.update'), /shared demo/);
+  assert.doesNotThrow(() => assertDemoAllowed('demo-uid', 'demo-uid', 'job.advance'));
+  assert.doesNotThrow(() => assertDemoAllowed('real-uid', 'demo-uid', 'site.update'));
+});

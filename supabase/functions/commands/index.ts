@@ -27,6 +27,7 @@ import { messagingFromEnv } from '../_shared/messaging.ts';
 import { vendorFromEnv } from '../_shared/vendor.ts';
 import { storageFromEnv } from '../_shared/storage.ts';
 import { aiFromEnv } from '../_shared/ai.ts';
+import { assertDemoAllowed } from '../_shared/demo-guard.ts';
 import { pushFromEnv } from '../_shared/push.ts';
 import { afterResponse, captureException, logFailure, obsFromEnv, spineEventFor, track } from '../_shared/observability.ts';
 
@@ -84,6 +85,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const result = await sql.begin(async (tx) => acceptInvite(asQ(tx), secret, sub, code));
       return json({ ok: true, result }, 200);
     }
+    assertDemoAllowed(sub, Deno.env.get('FIELD_OS_DEMO_AUTH_USER'), name);
     if (name === 'user.invite') {
       const userId = (input as { userId?: string })?.userId ?? '';
       const result = await sql.begin(async (tx) => {

@@ -40,16 +40,18 @@ export function brandSmsBody(businessName: string, body: string, viaCentral: boo
 /** Resolve the sending number + branded body for a tenant. A tenant's
  * business_settings.inbound_number is its DEDICATED number (the upgrade) —
  * unless it equals the central number, which no tenant may own. */
-export async function composeTenantSms(sender: SmsSender, centralNumber: string, body: string): Promise<{ from: string; body: string; viaCentral: boolean }> {
-  const { rows } = await sender.db.query<{ name: string; inbound_number: string | null }>(
-    `select t.name, bs.inbound_number from tenant t left join business_settings bs on bs.tenant_id = t.id where t.id = $1`,
+export async function composeTenantSms(sender: SmsSender, centralNumber: string, body: string): Promise<{ from: string; body: string; viaCentral: boolean; demo?: boolean }> {
+  const { rows } = await sender.db.query<{ name: string; slug: string; inbound_number: string | null }>(
+    `select t.name, t.slug, bs.inbound_number from tenant t left join business_settings bs on bs.tenant_id = t.id where t.id = $1`,
     [sender.tenantId],
   );
+  // The public demo business never texts real phones (anyone can sign into it from /sign-in).
+  const demo = (rows[0]?.slug ?? '') === 'payrocket-demo';
   const name = rows[0]?.name ?? '';
   const own = (rows[0]?.inbound_number ?? '').trim();
   const dedicated = own !== '' && !sameNumber(own, centralNumber) ? own : '';
   const viaCentral = dedicated === '';
-  return { from: dedicated || centralNumber, body: brandSmsBody(name, body, viaCentral), viaCentral };
+  return { from: dedicated || centralNumber, body: brandSmsBody(name, body, viaCentral), viaCentral, demo };
 }
 
 /** Remember that this business texted this phone from the CENTRAL number. A reply to the central number routes
@@ -124,9 +126,10 @@ export function twilioMessaging(
     ...base,
     centralNumber: cfg.fromNumber,
     async sendSms(to, rawBody, sender) {
-      const { from, body, viaCentral } = sender
+      const { from, body, viaCentral, demo } = sender
         ? await composeTenantSms(sender, cfg.fromNumber, rawBody)
-        : { from: cfg.fromNumber, body: rawBody, viaCentral: false };
+        : { from: cfg.fromNumber, body: rawBody, viaCentral: false, demo: false };
+      if (demo) return { id: 'demo-suppressed' };
       const res = await fetchImpl(`https://api.twilio.com/2010-04-01/Accounts/${cfg.accountSid}/Messages.json`, {
         method: 'POST',
         headers: {

@@ -1199,3 +1199,9 @@ Fixed and tested this round: technicians reading link codes and command results 
 Open security items are ranked in docs/29. P-H3 (SMS caps, signup abuse, Stripe Connect) blocks flipping live rails. **Next free migration: 0034.**
 
 **Sonnet:** your new queue is S28–S49 in docs/19, starting with S38 → S37 → S49 (no backend needed). Also take `expo-secure-store` for native tokens plus `android.allowBackup: false` (docs/29 L-misc). sign-in.tsx, reset-password.tsx and session.ts changed today (r5): rebase first.
+
+### 2026-10-02 (Opus) — "Explore the demo shop" on /sign-in (Kapil); ops nav shows real tenants first
+- **/sign-in button** calls the app's own Vercel function `/api/demo-login`. The function signs into `demo@payrocket.ai` server-side, using `DEMO_LOGIN_EMAIL`/`DEMO_LOGIN_PASSWORD` from the payrocket-app Vercel env (set by Opus from .env.local; never in the bundle). It is throttled per IP.
+- **Fable: redeploy `commands`** (it goes in the same batch as 0033) so that `_shared/demo-guard.ts` is live. The guard refuses these for the demo login: site.update/aiDraft, invites, user create/rate/notify/push, settings, trust, import, portal links. Separately, the messaging rail never texts from the `payrocket-demo` tenant (tested).
+- **Known gap:** any demo visitor can change the demo password via GoTrue (`PUT /auth/v1/user`), which breaks the button for everyone. Fix: the Monday reseed resets the password via the admin API with a `FIELD_OS_DEMO_LOGIN_PASSWORD` secret. That's Fable's call, since it is backend with the service role.
+- **Ops console:** "Tenants (live)" is now first. The design-preview screens sit under a "demo data" heading; Kapil had looked for real signups under the sample Tenants page.

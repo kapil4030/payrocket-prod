@@ -60,7 +60,7 @@ R
 # into the same app shell (web-edge/). /sitemap.xml lists every published business site.
 mkdir -p dist/api
 cp web-edge/site-seo.cjs dist/site-seo.cjs
-cp web-edge/api/site.js web-edge/api/sitemap.js dist/api/
+cp web-edge/api/site.js web-edge/api/sitemap.js web-edge/api/demo-login.js dist/api/
 printf "module.exports = { SUPABASE_URL: %s, ANON: %s };\n" \
   "$(node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$EXPO_PUBLIC_SUPABASE_URL")" \
   "$(node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$EXPO_PUBLIC_SUPABASE_ANON_KEY")" > dist/api/_config.cjs

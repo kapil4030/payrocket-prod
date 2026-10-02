@@ -146,6 +146,21 @@ export class SessionStore {
     }
   }
 
+  /** One-tap demo: the app's own /api/demo-login signs into the shared demo business server-side (the password
+   * never reaches this bundle) and hands back a session. */
+  async signInWithDemo(endpoint: string): Promise<boolean> {
+    this.set({ error: null });
+    try {
+      const res = await this.deps.fetch(endpoint, { method: 'POST' });
+      const j = (await res.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; expires_in?: number; error?: string };
+      if (!res.ok || !j.access_token) { this.set({ error: j.error ?? 'The demo isn’t available right now.' }); return false; }
+      return this.completeSignIn({ access_token: j.access_token, refresh_token: j.refresh_token ?? '', expires_in: j.expires_in ?? 3600 });
+    } catch {
+      this.set({ error: 'Couldn’t reach the demo — check your connection.' });
+      return false;
+    }
+  }
+
   /** Back out of "check your email" (wrong address, start over). */
   dismissConfirmation(): void {
     this.set({ awaitingConfirmation: null });
