@@ -64,7 +64,22 @@ cp web-edge/api/site.js web-edge/api/sitemap.js dist/api/
 printf "module.exports = { SUPABASE_URL: %s, ANON: %s };\n" \
   "$(node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$EXPO_PUBLIC_SUPABASE_URL")" \
   "$(node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$EXPO_PUBLIC_SUPABASE_ANON_KEY")" > dist/api/_config.cjs
+# r5 M1: a script-restricting CSP. Shipped Report-Only first (violations show in the console, nothing breaks);
+# switch the header name to Content-Security-Policy once a release runs clean. Origins come from this build's env.
+export CSP_CONNECT="$EXPO_PUBLIC_SUPABASE_URL ${EXPO_PUBLIC_POSTHOG_HOST:-https://us.i.posthog.com} https://*.ingest.sentry.io https://*.ingest.us.sentry.io https://api.stripe.com https://challenges.cloudflare.com"
+export CSP_IMG="$EXPO_PUBLIC_SUPABASE_URL"
 node -e '
+const csp = [
+  "default-src '\''self'\''",
+  "script-src '\''self'\'' https://js.stripe.com https://challenges.cloudflare.com",
+  "style-src '\''self'\'' '\''unsafe-inline'\''",
+  "img-src '\''self'\'' data: blob: " + process.env.CSP_IMG,
+  "font-src '\''self'\'' data:",
+  "connect-src '\''self'\'' " + process.env.CSP_CONNECT,
+  "frame-src https://js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com",
+  "worker-src '\''self'\'' blob:",
+  "object-src '\''none'\''", "base-uri '\''none'\''", "form-action '\''self'\''", "frame-ancestors '\''none'\''",
+].join("; ");
 const sec = [
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -72,6 +87,7 @@ const sec = [
   { key: "Content-Security-Policy", value: "frame-ancestors '\''none'\''; base-uri '\''none'\''; object-src '\''none'\''" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(self), payment=(self)" },
+  { key: "Content-Security-Policy-Report-Only", value: csp },
 ];
 const noindex = [{ key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" }, { key: "Referrer-Policy", value: "no-referrer" }];
 require("fs").writeFileSync("dist/vercel.json", JSON.stringify({
@@ -97,5 +113,6 @@ mkdir -p "$STAGE/.vercel"
 echo '{"projectId":"prj_CEeaYPKb9kLxWvpjAhEFMWceEA7w","orgId":"team_HvBreTqM0SMx5IKPiezVV9c6","projectName":"payrocket-app"}' > "$STAGE/.vercel/project.json"
 # PREVIEW=1: deploy a preview (not the live domain) to check risky changes first; prints its URL.
 PROD_FLAG="--prod"; [ "${PREVIEW:-}" = "1" ] && PROD_FLAG=""
-(cd "$STAGE" && npx -y vercel@latest deploy $PROD_FLAG --yes --token "$(env_get VERCEL_TOKEN)" 2>&1 | grep -E 'Production|Preview|https://|Error|error' | grep -v -i token)
+# token via env, never argv (r5 L7: argv is visible to every process on the machine)
+(cd "$STAGE" && VERCEL_TOKEN="$(env_get VERCEL_TOKEN)" npx -y vercel@latest deploy $PROD_FLAG --yes 2>&1 | grep -E 'Production|Preview|https://|Error|error' | grep -v -i token)
 echo "deployed from $STAGE"

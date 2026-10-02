@@ -14,7 +14,7 @@ import type { PaymentMethod } from '@field-os/ledger';
 import type { LedgerEvent } from '@field-os/ledger';
 
 import type { CommandCtx, LineItemIn, Q } from './context.ts';
-import { CommandError, emitOutbox, logActivity, normalizeLineItems, requireRole, tenantTaxRateBps } from './context.ts';
+import { CommandError, emitOutbox, logActivity, normalizeLineItems, requireOnJob, requireRole, tenantTaxRateBps } from './context.ts';
 import { notifyTeam } from './notify.ts';
 
 export interface InvoiceRow {
@@ -68,6 +68,7 @@ export async function writeLedger(ctx: CommandCtx, ev: LedgerEvent, idempotencyK
 /** Completed work → a draft invoice carrying the job's line items. */
 export async function createInvoiceFromJob(ctx: CommandCtx, jobId: string): Promise<InvoiceRow> {
   requireRole(ctx, ['owner', 'dispatcher', 'technician']);
+  await requireOnJob(ctx, jobId);
   const { rows: jobs } = await ctx.db.query<{
     id: string; customer_id: string; estimate_id: string | null; title: string; status: string; line_items: unknown;
   }>(
@@ -192,6 +193,12 @@ export async function createInvoice(ctx: CommandCtx, input: { customerId: string
  */
 export async function sendInvoice(ctx: CommandCtx, invoiceId: string): Promise<InvoiceRow> {
   requireRole(ctx, ['owner', 'dispatcher', 'technician']);
+  if (ctx.actorRole === 'technician') {
+    // a tech sends only the invoice of a job they're on — never the office's standalone invoices (r5 M4)
+    const { rows } = await ctx.db.query<{ job_id: string | null }>(`select job_id from invoice where tenant_id = $1 and id = $2`, [ctx.tenantId, invoiceId]);
+    if (!rows[0]?.job_id) throw new CommandError('forbidden', 'only the office can send this invoice');
+    await requireOnJob(ctx, rows[0].job_id);
+  }
   const { rows: found } = await ctx.db.query<InvoiceRow>(
     `select ${RETURNING} from invoice where tenant_id = $1 and id = $2 for update`,
     [ctx.tenantId, invoiceId],

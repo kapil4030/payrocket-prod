@@ -132,6 +132,7 @@ test('sign out clears state and storage; dev token path resolves the actor', asy
   assert.equal(await s.signInWithToken('jwt-dev'), true);
   assert.equal(s.getState().actor?.tenantName, 'Bansal HVAC');
   await s.signOut();
+  assert.ok(d.calls.some((u) => u.endsWith('/auth/v1/logout?scope=local')), 'r5 M2: sign-out revokes the session server-side');
   assert.equal(s.getState().status, 'signed_out');
   assert.equal(s.getState().token, '');
   assert.equal(d.storageMap.size, 0);

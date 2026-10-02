@@ -49,7 +49,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
       jwksUrl: supabaseUrl ? `${supabaseUrl}/auth/v1/.well-known/jwks.json` : undefined,
     })).sub;
   } catch (e) {
-    return json({ error: e instanceof Error ? e.message : 'unauthorized' }, 401);
+    // never echo verifier internals (alg names, JWKS fetch status) to the caller — r5 L3
+    console.warn('commands: token rejected:', e instanceof Error ? e.message : String(e));
+    return json({ error: 'unauthorized — please sign in again' }, 401);
   }
 
   let input: unknown = {};

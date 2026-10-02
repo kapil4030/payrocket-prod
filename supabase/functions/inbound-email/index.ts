@@ -7,6 +7,7 @@
 // shared secret — set INBOUND_EMAIL_SECRET and configure the provider to POST
 // to .../inbound-email?secret=<value>. Only FIELD_OS_ENV=local may skip the
 // check (docs/18 P0-1) — the rail no longer decides.
+import { safeEqual } from '../_shared/secret-auth.ts';
 import { sql } from '../_shared/db.ts';
 import { asQ } from '../_shared/q-adapter.ts';
 import { CommandError } from '../_shared/commands/context.ts';
@@ -46,7 +47,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     console.warn('inbound-email refused: no INBOUND_EMAIL_SECRET configured and not local');
     return json({ error: 'forbidden' }, 403);
   }
-  if (auth.mode === 'verify' && new URL(req.url).searchParams.get('secret') !== secret) {
+  if (auth.mode === 'verify' && !safeEqual(new URL(req.url).searchParams.get('secret') ?? '', secret)) {
     console.warn('inbound-email rejected: bad secret');
     return json({ error: 'forbidden' }, 403);
   }

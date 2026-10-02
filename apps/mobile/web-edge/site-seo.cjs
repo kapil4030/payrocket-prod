@@ -88,8 +88,10 @@ function injectSite(indexHtml, site) {
   if (!/<title>[^<]*<\/title>/.test(indexHtml) || !/<noscript>[\s\S]*?<\/noscript>/.test(indexHtml)) return indexHtml;
   const { title, head } = siteHead(site);
   return indexHtml
-    .replace(/<title>[^<]*<\/title>/, `<title>${esc(title)}</title>\n    ${head}`)
-    .replace(/<noscript>[\s\S]*?<\/noscript>/, `<noscript>\n      ${siteNoscript(site)}\n    </noscript>`);
+    // function replacers: tenant text containing `$'`, `$&` or `` $` `` must be inserted literally, never
+    // expanded as a replacement pattern (security review r5, L2)
+    .replace(/<title>[^<]*<\/title>/, () => `<title>${esc(title)}</title>\n    ${head}`)
+    .replace(/<noscript>[\s\S]*?<\/noscript>/, () => `<noscript>\n      ${siteNoscript(site)}\n    </noscript>`);
 }
 
 /** sitemap.xml for every published business site. */

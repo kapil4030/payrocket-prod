@@ -75,6 +75,19 @@ export function requireRole(ctx: CommandCtx, roles: CommandCtx['actorRole'][]): 
   }
 }
 
+/** Technicians act only on jobs they are on — directly (job.technician_id) or through job_assignment; office
+ * roles pass. Security review r5 (M4): several job-scoped commands checked the role but not the job, so any tech
+ * could add change orders, bill, log expenses or read internal photos on any job in the shop. */
+export async function requireOnJob(ctx: CommandCtx, jobId: string): Promise<void> {
+  if (ctx.actorRole !== 'technician') return;
+  const { rows } = await ctx.db.query<{ ok: number }>(
+    `select 1 as ok from job j where j.tenant_id = $1 and j.id = $2
+       and (j.technician_id = $3 or exists (select 1 from job_assignment ja where ja.tenant_id = j.tenant_id and ja.job_id = j.id and ja.user_id = $3))`,
+    [ctx.tenantId, jobId, ctx.actorId],
+  );
+  if (rows.length === 0) throw new CommandError('forbidden', 'you are not on this job');
+}
+
 /** One activity_log row per command — rule 4: no unlogged action. */
 export async function logActivity(
   ctx: CommandCtx,

@@ -56,6 +56,24 @@ export interface Jwk {
 
 let jwksCache: { url: string; keys: Jwk[]; at: number } | null = null;
 const JWKS_TTL_MS = 10 * 60 * 1000;
+const FORCED_REFETCH_MIN_MS = 60 * 1000;
+let lastForcedRefetch = 0;
+
+/**
+ * Session-token rules on top of the signature (security review r5, M1): our own share/invite codes are HS256
+ * tokens signed with FIELD_OS_JWT_SECRET — the same secret the legacy HS256 session path verifies with — so a
+ * customer's /s code must never pass as a login. Session tokens: no `kind` claim, an expiry, and (when present)
+ * the Supabase audience/role.
+ */
+function sessionClaims(claims: JwtClaims): JwtClaims {
+  if (claims.kind !== undefined || claims.st !== undefined) throw new Error('not a session token');
+  if (typeof claims.exp !== 'number') throw new Error('token has no expiry');
+  if (claims.aud !== undefined && claims.aud !== 'authenticated' && !(Array.isArray(claims.aud) && claims.aud.includes('authenticated'))) {
+    throw new Error('wrong audience');
+  }
+  if (claims.role !== undefined && claims.role !== 'authenticated') throw new Error('not a user session');
+  return claims;
+}
 
 async function fetchJwks(url: string): Promise<Jwk[]> {
   if (jwksCache && jwksCache.url === url && Date.now() - jwksCache.at < JWKS_TTL_MS) return jwksCache.keys;
@@ -85,14 +103,17 @@ export async function verifySessionJwt(
 
   if (header.alg === 'HS256') {
     if (!opts.secret) throw new Error('no HS256 secret configured');
-    return verifyJwt(token, opts.secret, nowSec);
+    return sessionClaims(await verifyJwt(token, opts.secret, nowSec));
   }
   if (header.alg !== 'ES256') throw new Error(`unsupported alg: ${header.alg}`);
 
   let keys = opts.jwks ?? (opts.jwksUrl ? await fetchJwks(opts.jwksUrl) : []);
   let jwk = keys.find((k) => k.kty === 'EC' && (!header.kid || k.kid === header.kid));
-  if (!jwk && opts.jwksUrl && !opts.jwks) {
-    jwksCache = null; // unknown kid: the keys may have rotated — refetch once
+  if (!jwk && opts.jwksUrl && !opts.jwks && Date.now() - lastForcedRefetch > FORCED_REFETCH_MIN_MS) {
+    // unknown kid: the keys may have rotated — refetch once, but at most once a minute, so a stream of
+    // junk kids can't turn every request into a JWKS fetch (security review r5, L3)
+    lastForcedRefetch = Date.now();
+    jwksCache = null;
     keys = await fetchJwks(opts.jwksUrl);
     jwk = keys.find((k) => k.kty === 'EC' && (!header.kid || k.kid === header.kid));
   }
@@ -115,7 +136,7 @@ export async function verifySessionJwt(
   const claims = JSON.parse(new TextDecoder().decode(b64urlToBytes(p))) as JwtClaims;
   if (typeof claims.exp === 'number' && claims.exp <= nowSec) throw new Error('token expired');
   if (!claims.sub) throw new Error('token has no subject');
-  return claims;
+  return sessionClaims(claims);
 }
 
 /** The secret for OUR OWN HS256 codes (invites, share links) — independent of

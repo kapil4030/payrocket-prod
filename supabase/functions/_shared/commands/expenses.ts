@@ -8,7 +8,7 @@ import { expenseLogged } from '@field-os/ledger';
 import type { LedgerEvent } from '@field-os/ledger';
 
 import type { CommandCtx } from './context.ts';
-import { CommandError, logActivity, requireRole } from './context.ts';
+import { CommandError, logActivity, requireOnJob, requireRole } from './context.ts';
 
 export interface LogExpenseInput {
   jobId: string;
@@ -53,6 +53,7 @@ async function writeLedger(ctx: CommandCtx, ev: LedgerEvent, idempotencyKey: str
 
 export async function logExpense(ctx: CommandCtx, input: LogExpenseInput): Promise<LogExpenseResult> {
   requireRole(ctx, ['owner', 'dispatcher', 'technician']);
+  await requireOnJob(ctx, input.jobId);
   const description = input.description?.trim();
   if (!description) throw new CommandError('invalid_expense', 'say what the money went to');
   if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {

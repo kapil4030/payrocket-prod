@@ -78,13 +78,34 @@ test('mock rail records the branded body and the sending number', async () => {
   });
 });
 
-test('a reply to the central number goes to the business that dealt with the sender most recently', async () => {
+test('a reply to the central number goes to the business that TEXTED the sender most recently', async () => {
+  // r5 H1: having a customer row with this phone is not contact — nothing was sent yet, so nobody owns the reply.
+  await db.exec(`delete from sms_contact`);
+  assert.deepEqual(await tenantsForSender(q, PHONE), []);
+  await db.exec(`insert into sms_contact (tenant_id, phone10, last_sent_at) values
+    ('${A}', '5125550777', now() - interval '300 days'), ('${B}', '5125550777', now() - interval '2 days')`);
   assert.deepEqual(await tenantsForSender(q, PHONE), [B, A]);
   assert.equal(await resolveInboundTenant(q, undefined, CENTRAL, { from: PHONE, centralNumber: CENTRAL }), B);
-  // A sends an invoice today → A is now the freshest contact.
-  await db.exec(`insert into invoice (id, tenant_id, customer_id, title, amount_cents, status)
-                 values ('inv-a', '${A}', 'cust-a', 'Water heater', 120000, 'sent')`);
+  // A texts them today (any central send records the contact) → A is now the freshest sender.
+  await mockMessaging({ centralNumber: CENTRAL }).sendSms(PHONE, 'Your invoice is ready', { db: q, tenantId: A });
   assert.equal(await resolveInboundTenant(q, undefined, CENTRAL, { from: PHONE, centralNumber: CENTRAL }), A);
+});
+
+test('r5 H1: a free signup that types in a stranger\'s number (customer or lead) does not capture their replies', async () => {
+  const EVIL = newId();
+  await db.exec(`
+    insert into tenant (id, name, slug) values ('${EVIL}', 'Evil Co', 'evil');
+    insert into customer (id, tenant_id, name, phone) values ('cust-evil', '${EVIL}', 'Dana', '${PHONE}');
+    insert into lead (id, tenant_id, name, phone, source) values ('${newId()}', '${EVIL}', 'Dana', '${PHONE}', 'website');
+  `);
+  assert.ok(!(await tenantsForSender(q, PHONE)).includes(EVIL));
+  assert.equal(await resolveInboundTenant(q, undefined, CENTRAL, { from: PHONE, centralNumber: CENTRAL }), A);
+});
+
+test('r5 H2: no business can self-assign a dedicated number; the same number in another format is still one number', async () => {
+  const ctx: CommandCtx = { db: q, tenantId: A, actorId: OWNER_A, actorRole: 'owner', now: () => new Date().toISOString(), rails: mockMessaging({ centralNumber: CENTRAL }) };
+  await assert.rejects(updateSettings(ctx, { inboundNumber: '(206) 555-0100' }), (e: unknown) => e instanceof CommandError && e.code === 'forbidden');
+  await assert.rejects(db.exec(`insert into business_settings (tenant_id, inbound_number) values ('${A}', '(206) 555-0100')`), /unique|duplicate/i);
 });
 
 test('a dedicated number routes to its owner, whoever the sender is', async () => {

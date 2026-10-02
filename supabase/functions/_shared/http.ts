@@ -1,3 +1,4 @@
+import { safeEqual } from './secret-auth.ts';
 /** Browser apps call the commands door cross-origin (app.payrocket.ai → the
  * functions host), so every JSON response carries CORS headers. Auth is the
  * bearer token, not cookies, so a wildcard origin is safe. */
@@ -18,5 +19,6 @@ export function requireServiceRole(req: Request): boolean {
   if (!key) return false;
   const auth = req.headers.get('authorization') ?? '';
   const apikey = req.headers.get('apikey') ?? '';
-  return auth.includes(key) || apikey === key;
+  // exact, constant-time match (r5: `includes` accepted any header that merely contained the key)
+  return safeEqual(auth.replace(/^Bearer\s+/i, ''), key) || safeEqual(apikey, key);
 }

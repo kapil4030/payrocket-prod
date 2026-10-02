@@ -60,7 +60,7 @@ export default function SignInScreen() {
   }
 
   const signupReady =
-    mode === 'signup' ? Boolean(email.trim() && password && biz.businessName.trim() && biz.ownerName.trim() && biz.phone.trim())
+    mode === 'signup' ? Boolean(email.trim() && password.length >= 8 && biz.businessName.trim() && biz.ownerName.trim() && biz.phone.trim())
     : mode === 'join' ? inviteCode.trim().length > 0
     : true;
 
@@ -73,7 +73,9 @@ export default function SignInScreen() {
             <Text style={styles.finishTitle}>Finish setting up {biz.businessName.trim()}</Text>
             <Text style={styles.tagline}>Last step — choose a password and add your mobile number, then you’re in.</Text>
             <View style={styles.summary}>
-              <Text style={styles.summaryLine} numberOfLines={1}>{biz.ownerName.trim()} · {email.trim()}</Text>
+              {/* the full address, never truncated: a look-alike domain hidden by an ellipsis is how a pre-made
+                  account gets handed to someone (r5 M3) */}
+              <Text style={styles.summaryLine}>{biz.ownerName.trim()}{'\n'}{email.trim()}</Text>
               <Pressable onPress={() => setEditDetails(true)} accessibilityRole="button" hitSlop={8}>
                 <Text style={styles.summaryEdit}>Edit</Text>
               </Pressable>
@@ -212,7 +214,7 @@ export default function SignInScreen() {
         {mode === 'signup' && !signupReady && !(handoff && !editDetails) && (email || biz.businessName || biz.ownerName) && (
           <Text style={styles.hint}>
             {!email.trim() ? 'Add your email to continue.'
-              : !password ? 'Choose a password to continue.'
+              : password.length < 8 ? 'Choose a password of at least 8 characters.'
               : !biz.businessName.trim() ? 'Add a business name to continue.'
               : !biz.ownerName.trim() ? 'Add your name to continue.'
               : 'Add a phone number to continue.'}

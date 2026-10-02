@@ -21,6 +21,8 @@ function parseRecoveryToken(): { accessToken: string | null; isRecovery: boolean
   const params = new URLSearchParams(hash);
   const accessToken = params.get('access_token');
   const type = params.get('type');
+  // r5 M2: the recovery tokens must not stay in the address bar / browser history once read
+  if (hash) window.history.replaceState(null, '', window.location.pathname + window.location.search);
   return { accessToken, isRecovery: type === 'recovery' && Boolean(accessToken) };
 }
 
@@ -46,8 +48,8 @@ export default function ResetPasswordScreen() {
 
   async function submit() {
     if (busy || !accessToken) return;
-    if (password.length < 6) {
-      setError('Use at least 6 characters.');
+    if (password.length < 8) {
+      setError('Use at least 8 characters.');
       return;
     }
     if (password !== confirm) {
@@ -72,6 +74,10 @@ export default function ResetPasswordScreen() {
         setBusy(false);
         return;
       }
+      // a password change ends every other session of this login (r5 M2): a thief's refresh token dies here
+      await fetch(`${SUPABASE_URL.replace(/\/+$/, '')}/auth/v1/logout?scope=global`, {
+        method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, authorization: `Bearer ${accessToken}` },
+      }).catch(() => undefined);
       setDone(true);
       setTimeout(() => router.replace('/sign-in'), 1600);
     } catch {

@@ -1184,3 +1184,16 @@ YOUR OWN lane/* branch at each landing; the sweep only exists as a safety net.
 - **AI fill:** `site.aiDraft` ("Write it for me") drafts headline + About from the business's own facts + optional owner notes; claims like licensed/years/#1 are rejected unless the owner wrote them. Without ANTHROPIC_API_KEY it returns an honest template draft labelled as such. Optional `FIELD_OS_AI_MODEL` (default claude-haiku-4-5).
 - **Logo + bland site:** 0032 `site_logo_image` (PNG/JPEG/WebP data URL ≤200 KB, DB-checked); `components/BusinessSite.tsx` is the prototype layout (sticky bar, hero, services strip/cards, why-us, financing banner, reviews, contact band + form, footer) shared by /site and the editor preview. Monogram logo when none uploaded.
 - Next free migration: **0033**.
+
+### 2026-10-02 (Opus) — SECURITY ROUND 5 (docs/29) + PROTOTYPE PARITY ASSIGNMENTS (docs/19, O30–O50 / S28–S49)
+**Fable, in order:**
+1. Run 0033's pre-check (two tenants on one number?), then apply **0033**.
+2. Confirm `FIELD_OS_CRON_SECRET` is set, because **agent-worker and detectors now refuse without it**. Then redeploy ALL functions. This also covers 0032/aiDraft from yesterday.
+3. Set `ADMIN_USER_IDS` on the Vercel project payrocket-ops.
+4. After Kapil decides on email confirmation, run `supabase config push` for the new `[auth]` block.
+
+Fixed and tested this round: technicians reading link codes and command results over `/rest/v1`; central-SMS reply capture by a stranger's tenant; self-assigned dedicated numbers; ops admin gate (confirmed email, optional id pin + MFA; deployed); photo path traversal; tech job-scoping (change orders, invoices, expenses, photos); definer money helpers; share/invite codes accepted as logins; cron fail-open; constant-time secret compares; logout and reset revocation; Report-Only CSP; password min 8.
+
+Open security items are ranked in docs/29. P-H3 (SMS caps, signup abuse, Stripe Connect) blocks flipping live rails. **Next free migration: 0034.**
+
+**Sonnet:** your new queue is S28–S49 in docs/19, starting with S38 → S37 → S49 (no backend needed). Also take `expo-secure-store` for native tokens plus `android.allowBackup: false` (docs/29 L-misc). sign-in.tsx, reset-password.tsx and session.ts changed today (r5): rebase first.

@@ -84,3 +84,48 @@ the command/schema core then hands the whole surface to Sonnet in HANDOFF.
 - **O:** #6 queued halves, sales-tax adversarial review (rounding, deposit-credit edges), #9 QuickBooks CSV,
   #21 observability, #22 ops-on-real-data, #25 demo reseed.
 - **K:** #5 vendor flips + #24 MFA — everything on our side is waiting on keys.
+
+## Prototype parity sweep (Opus, Oct 2): every remaining gap, assigned
+Kapil: "see if there are any gaps from the prototype that are not built yet; assign all between Sonnet and Opus."
+Screen-by-screen read of `field-os/src/app` (prototype) against `apps/mobile` + the command registry. Already-shipped
+parity (site, portal, partial pay, corrections, photos, tax, push, search, dark mode) is not repeated.
+
+Not gaps (deliberate cuts or blocked on vendors): banking, cards, bills, working capital, BNPL, live card/ACH,
+Tap to Pay, autopay, payroll/pay stubs, subscription billing, map, marketplace/QuickBooks sync, developer API,
+referrals, help center, in-app customer role, the 7-item nav, and Spanish on tech screens only.
+
+Ranked by what an HVAC owner notices first. Opus ships the command/migration (Fable applies migrations), then
+Sonnet builds the screen. A Sonnet item that depends on an Opus item says so.
+
+| Opus (backend) | Sonnet (app UI) | Gap |
+|---|---|---|
+| **O30** `job.create` (+ priority, arrival window, parent job for callbacks/warranty) | **S28** "+ Job" on Jobs, Schedule, customer and job screens (after O30) | Booking a job without an approved quote (service call, diagnostic, emergency, site visit). Today the only path is a $0 quote. |
+| **O31** "On my way" / "running late" texts on `en_route`, plus the at-risk detector that emits `job.at_risk` | (none) | Customers get no arrival texts |
+| **O32** Appointment reminders (day before / 2h before): setting + detector | **S29** reminder toggle in More | No reminders |
+| **O33** Job cancel (`cancelled` status + command) | **S30** Cancel on the job screen | Jobs can't be cancelled |
+| **O34** Deactivate teammate / change role (`app_user.active`, enforced in auth + RLS, sign-out). **Security M3: do first.** | **S31** Team row actions | A departed tech keeps their login |
+| **O35** Audited timesheet corrections + owner approval | **S32** Edit sheet (tech) + approve view (owner) | Forgotten clock-outs can't be fixed; pay derives from them |
+| (none) | **S33** Week/month schedule, crew/person lanes, unassigned queue with suggested tech | Day view only |
+| **O36** Tips at payment → tech payable (ledger event) | **S34** Tip chips on `/s` and record-payment | No tips |
+| **O37** E-sign: signature + timestamp + IP on approval (PRD step 2c), quote validity setting, job sign-off | **S35** Sign box on `/s`, threshold setting, "Signed by" | Approvals carry no signature |
+| **O38** Equipment on file (migration + commands) | **S36** Customer equipment section + tech job card | No equipment records |
+| (none: commands exist) | **S37** Edit/deactivate crew; assign a whole crew to a job | `crew.update`/`deactivate`/`job.assignCrew` unused |
+| (none: command exists) | **S38** Customer CSV import screen | `customer.import` has no screen |
+| **O39** Approve-with-edits (logged) for agent drafts | **S39** Edit-before-send, approve-all, one-tap sweeps (with S27) | Agent drafts can't be edited |
+| **O40** `customer.update` sets flags (VIP / don't auto-contact); agent-worker passes flag, next appointment, balance | **S40** Flag picker | Frustrated-customer guard and "what do I owe" auto-replies never fire |
+| **O41** Multiple properties per customer (`customer_property`, `job.property_id`) | **S41** Property list + picker | Commercial accounts |
+| **O42** Cash-flow forecast derivation (ledger) + `cashflow.negative` | **S42** Forecast widget on Money | No forecast |
+| **O43** Tech working hours | **S43** Availability screen | Who's-free ignores hours |
+| **O44** Time-off request/approve states | **S44** Approve/deny view + "Call out today" | No approvals |
+| (none: `plan.list` exists) | **S49** Membership roster | Plans visible only per customer |
+| **O45** Plain-English quick-add intent parse | **S45** Quick-add bar + dictation | Only quote-line drafting exists |
+| **O46** Non-job expenses (optional job, category) | **S46** Expense entry without a job | Fuel/tools can't be logged |
+| **O47** Report command (period, by trade, top customers/services, drill-down; moves client-side sums into the ledger, rule 3) | **S47** Period picker + drill-downs | Fixed windows, totals only |
+| **O48** Ops: suspend/reactivate tenant (`tenant.status` enforced), notes, entitlement view | (none) | Console tenant page is demo data |
+| **O49** Ops on real data: money-ops queue, agent oversight, audit log; read-only view-as after a security review | (none) | Demo-only screens |
+| **O50** Ops broadcasts (migration + api) | **S48** In-app banner | No incident/release banner |
+
+Order:
+
+- **Opus:** O34 (security) → O30 → O31 → O33 → O37 → O40 → O35 → O32 → O36 → O38 → O39 → O42 → O47 → O44 → O46 → O43 → O41 → O45 → O48–O50. The open security items in docs/29 interleave, P-H3 first.
+- **Sonnet:** S38 → S37 → S49 (no backend needed), then each S item as its Opus half lands (S28 → S30 → S31 …), S33 any time.

@@ -5,6 +5,7 @@
 // the admin console charts (tenants, GPV, work, agent) — the one read that
 // deliberately crosses tenants, which is exactly why it lives behind this
 // door and not the app's.
+import { safeEqual } from '../_shared/secret-auth.ts';
 import { sql } from '../_shared/db.ts';
 import { json } from '../_shared/http.ts';
 import { asQ } from '../_shared/q-adapter.ts';
@@ -14,7 +15,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== 'GET') return json({ error: 'GET only' }, 405);
   const secret = Deno.env.get('FIELD_OS_OPS_SECRET') ?? '';
   const given = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
-  if (!secret || given !== secret) return json({ error: 'unauthorized' }, 401);
+  if (!secret || !safeEqual(given, secret)) return json({ error: 'unauthorized' }, 401);
 
   const leaf = new URL(req.url).pathname.split('/').filter(Boolean).pop();
   if (leaf === 'metrics') {

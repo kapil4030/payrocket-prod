@@ -13,6 +13,9 @@
 
 import type { CommandCtx } from './commands/context.ts';
 
+/** Encode each segment so `..`, `?` or `#` in a stored path can never re-target a storage request (r5 M2). */
+const encodePath = (p: string): string => p.split('/').map((seg) => (seg === '.' || seg === '..' ? '_' : encodeURIComponent(seg))).join('/');
+
 export const JOB_PHOTOS_BUCKET = 'job-photos';
 
 /** Signed read URLs live this long; every consumer re-signs per render. */
@@ -59,7 +62,7 @@ export function storageFromEnv(env: (k: string) => string | undefined, fetchImpl
   return {
     signUpload: async (path: string) => {
       await ensureBucket();
-      const res = await fetchImpl(`${base}/object/upload/sign/${JOB_PHOTOS_BUCKET}/${path}`, {
+      const res = await fetchImpl(`${base}/object/upload/sign/${JOB_PHOTOS_BUCKET}/${encodePath(path)}`, {
         method: 'POST',
         headers: { ...auth, 'content-type': 'application/json' },
         body: JSON.stringify({}),
@@ -85,7 +88,7 @@ export function storageFromEnv(env: (k: string) => string | undefined, fetchImpl
       return out;
     },
     remove: async (path: string) => {
-      const res = await fetchImpl(`${base}/object/${JOB_PHOTOS_BUCKET}/${path}`, { method: 'DELETE', headers: auth });
+      const res = await fetchImpl(`${base}/object/${JOB_PHOTOS_BUCKET}/${encodePath(path)}`, { method: 'DELETE', headers: auth });
       if (res.ok || res.status === 404) return;
       const body = await res.text().catch(() => '');
       throw new Error(`storage remove: ${res.status} ${body}`);

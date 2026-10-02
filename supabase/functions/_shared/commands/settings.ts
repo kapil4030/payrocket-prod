@@ -85,11 +85,14 @@ export async function updateSettings(ctx: CommandCtx, patch: UpdateSettingsInput
   if (patch.taxRateBps !== undefined && (!Number.isInteger(patch.taxRateBps) || patch.taxRateBps < 0 || patch.taxRateBps > 2000)) {
     throw new CommandError('invalid_settings', 'taxRateBps must be integer basis points 0–2000 (1025 = 10.25%)');
   }
-  if (patch.inboundNumber !== undefined && patch.inboundNumber.trim() !== '' && patch.inboundNumber.replace(/\D/g, '').length < 10) {
-    throw new CommandError('invalid_settings', 'inboundNumber needs at least 10 digits (or blank to release it)');
-  }
+  // Security review r5 (H2): a business could type in ANY number — another shop's, or one Payrocket bought but
+  // hasn't assigned — and receive its texts and send "from" it. Dedicated numbers are assigned by Payrocket
+  // (provisioning/ops, checked against our Twilio account), never self-declared. The central number stays refused.
   if (patch.inboundNumber !== undefined && sameNumber(patch.inboundNumber, ctx.rails?.centralNumber)) {
     throw new CommandError('number_taken', "that's Payrocket's shared texting number — it can't belong to one business");
+  }
+  if (patch.inboundNumber !== undefined) {
+    throw new CommandError('forbidden', 'a dedicated texting number is set up by Payrocket support — contact us to add one');
   }
   if (patch.allowPartialPayments !== undefined && typeof patch.allowPartialPayments !== 'boolean') {
     throw new CommandError('invalid_settings', 'allowPartialPayments must be true or false');
@@ -116,7 +119,7 @@ export async function updateSettings(ctx: CommandCtx, patch: UpdateSettingsInput
        returning tenant_id, commission_split, any_member_can_close, review_link, inbound_number, tax_rate_bps, allow_partial_payments`,
       [ctx.tenantId, patch.commissionSplit ?? null, patch.anyMemberCanClose ?? null, ctx.now(),
        patch.reviewLink === undefined ? null : patch.reviewLink.trim(),
-       patch.inboundNumber === undefined ? null : patch.inboundNumber.trim(),
+       null, // inbound_number: provisioning-only since r5 (see above); coalesce keeps the assigned one
        patch.taxRateBps ?? null, patch.allowPartialPayments ?? null],
     ));
   } catch (e) {

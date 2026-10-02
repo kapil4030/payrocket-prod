@@ -52,6 +52,19 @@ export async function composeTenantSms(sender: SmsSender, centralNumber: string,
   return { from: dedicated || centralNumber, body: brandSmsBody(name, body, viaCentral), viaCentral };
 }
 
+/** Remember that this business texted this phone from the CENTRAL number. A reply to the central number routes
+ * on this record only (inbound-sms tenantsForSender) — security review r5: routing on "a customer row with this
+ * phone exists" let any free signup capture a stranger's replies just by typing their number in. */
+export async function recordCentralContact(sender: SmsSender, to: string, nowIso?: string): Promise<void> {
+  const phone10 = to.replace(/\D/g, '').slice(-10);
+  if (phone10.length < 7) return;
+  await sender.db.query(
+    `insert into sms_contact (tenant_id, phone10, last_sent_at) values ($1, $2, coalesce($3::timestamptz, now()))
+     on conflict (tenant_id, phone10) do update set last_sent_at = excluded.last_sent_at`,
+    [sender.tenantId, phone10, nowIso ?? null],
+  );
+}
+
 export interface Messaging {
   /** 'mock' | 'sandbox' | 'live' — surfaced in logs and summaries. */
   mode: string;
@@ -82,6 +95,7 @@ export function mockMessaging(over: Partial<Pick<Messaging, 'shareBaseUrl' | 'sh
       if (sender) {
         const c = await composeTenantSms(sender, central, body);
         sent.push({ kind: 'sms', to, from: c.from, body: c.body });
+        if (c.viaCentral) await recordCentralContact(sender, to);
       } else {
         sent.push({ kind: 'sms', to, body });
       }
@@ -110,9 +124,9 @@ export function twilioMessaging(
     ...base,
     centralNumber: cfg.fromNumber,
     async sendSms(to, rawBody, sender) {
-      const { from, body } = sender
+      const { from, body, viaCentral } = sender
         ? await composeTenantSms(sender, cfg.fromNumber, rawBody)
-        : { from: cfg.fromNumber, body: rawBody };
+        : { from: cfg.fromNumber, body: rawBody, viaCentral: false };
       const res = await fetchImpl(`https://api.twilio.com/2010-04-01/Accounts/${cfg.accountSid}/Messages.json`, {
         method: 'POST',
         headers: {
@@ -123,6 +137,7 @@ export function twilioMessaging(
       });
       const out = (await res.json().catch(() => ({}))) as { sid?: string; message?: string };
       if (!res.ok) throw new Error(`twilio refused (${res.status}): ${out.message ?? 'unknown'}`);
+      if (sender && viaCentral) await recordCentralContact(sender, to);
       return { id: out.sid ?? 'unknown' };
     },
     // deno-lint-ignore require-await

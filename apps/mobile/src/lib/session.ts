@@ -189,7 +189,17 @@ export class SessionStore {
     }
   }
 
-  async signOut(): Promise<void> {
+  /** Sign out. Revokes the refresh token server-side first (r5 M2: clearing local storage alone left a stolen
+   * refresh token working after "sign out"); `everywhere` ends every session of this login. Best-effort: an
+   * offline sign-out still clears this device. */
+  async signOut(opts: { everywhere?: boolean } = {}): Promise<void> {
+    const token = this.state.token;
+    if (token) {
+      await this.deps.fetch(`${this.deps.url.replace(/\/+$/, '')}/auth/v1/logout?scope=${opts.everywhere ? 'global' : 'local'}`, {
+        method: 'POST',
+        headers: { apikey: this.deps.anonKey, authorization: `Bearer ${token}` },
+      }).catch(() => undefined);
+    }
     await this.deps.storage.removeItem(KEY).catch(() => undefined);
     this.set({ status: 'signed_out', token: '', refreshToken: '', expiresAt: 0, actor: null, error: null });
   }

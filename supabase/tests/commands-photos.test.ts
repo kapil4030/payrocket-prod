@@ -26,6 +26,7 @@ const T = newId();
 const OWNER = newId();
 const TECH = newId();
 const OTHER_TECH = newId();
+const STRANGER = newId();
 const CUST = newId();
 const JOB = newId();
 const SECRET = 'test-secret';
@@ -63,8 +64,10 @@ before(async () => {
       ('${TECH}', '${T}', 'technician', 'Marco', '+15550002'),
       ('${OTHER_TECH}', '${T}', 'technician', 'Sam', '+15550003');
     insert into customer (id, tenant_id, name, phone) values ('${CUST}', '${T}', 'Dana', '+12125550001');
-    insert into job (id, tenant_id, customer_id, title, trade, status) values
-      ('${JOB}', '${T}', '${CUST}', 'Furnace tune-up', 'hvac', 'completed');
+    insert into job (id, tenant_id, customer_id, title, trade, status, technician_id) values
+      ('${JOB}', '${T}', '${CUST}', 'Furnace tune-up', 'hvac', 'completed', '${TECH}');
+    insert into job_assignment (tenant_id, job_id, user_id) values ('${T}', '${JOB}', '${OTHER_TECH}');
+    insert into app_user (id, tenant_id, role, name, phone) values ('${STRANGER}', '${T}', 'technician', 'Off-job', '+15550004');
   `);
 });
 after(async () => { await db.close(); });
@@ -135,12 +138,26 @@ test('loadVisit with no signer injected shows an empty photos list, never a brok
   assert.deepEqual(visit.photos, []);
 });
 
+test('r5 M2: attach refuses traversal and anything but the minted <ULID>.<ext> shape', async () => {
+  const { storage } = fakeStorage();
+  for (const path of [`${T}/${JOB}/../other/${newId()}.jpg`, `${T}/${JOB}/x/../../${T}/J2/${newId()}.jpg`, `${T}/${JOB}/evil.jpg`, `${T}/${JOB}/${newId()}.svg`, `${T}/${JOB}/`]) {
+    await assert.rejects(inTx((q) => attachPhoto(ctx(q, { storage }), { jobId: JOB, path })), (e: Error) => (e as CommandError).code === 'invalid_path', path);
+  }
+});
+
+test('r5 M4: a technician who is not on the job can neither add nor list its photos', async () => {
+  const { storage } = fakeStorage();
+  const off = (q: Q) => ctx(q, { actorId: STRANGER, actorRole: 'technician', storage });
+  await assert.rejects(inTx((q) => requestPhotoUpload(off(q), { jobId: JOB, contentType: 'image/jpeg' })), /not on this job/);
+  await assert.rejects(inTx((q) => listPhotos(off(q), { jobId: JOB })), /not on this job/);
+});
+
 test('remove: a tech may remove only their own photo; the row and (best-effort) the object both go', async () => {
   const { storage, removed } = fakeStorage();
   const mine = await inTx((q) => attachPhoto(ctx(q, { actorId: TECH, actorRole: 'technician', storage }),
-    { jobId: JOB, path: `${T}/${JOB}/mine.jpg` }));
+    { jobId: JOB, path: `${T}/${JOB}/${newId()}.jpg` }));
   const theirs = await inTx((q) => attachPhoto(ctx(q, { actorId: OTHER_TECH, actorRole: 'technician', storage }),
-    { jobId: JOB, path: `${T}/${JOB}/theirs.jpg` }));
+    { jobId: JOB, path: `${T}/${JOB}/${newId()}.jpg` }));
 
   await assert.rejects(
     inTx((q) => removePhoto(ctx(q, { actorId: TECH, actorRole: 'technician' }), { photoId: theirs.id })),
@@ -149,7 +166,7 @@ test('remove: a tech may remove only their own photo; the row and (best-effort) 
 
   const out = await inTx((q) => removePhoto(ctx(q, { actorId: TECH, actorRole: 'technician', storage }), { photoId: mine.id }));
   assert.equal(out.id, mine.id);
-  assert.deepEqual(removed, [`${T}/${JOB}/mine.jpg`]);
+  assert.deepEqual(removed, [mine.path]);
 
   const row = await db.query(`select 1 from job_photo where tenant_id = '${T}' and id = '${mine.id}'`);
   assert.equal(row.rows.length, 0);

@@ -49,8 +49,8 @@ before(async () => {
       ('${OWNER}', '${T}', 'owner', 'Kapil', '+15550001'),
       ('${MARCUS}', '${T}', 'technician', 'Marcus Webb', '+15550002');
     insert into customer (id, tenant_id, name, phone) values ('${CUST}', '${T}', 'Linda Harper', '+15550100');
-    insert into job (id, tenant_id, customer_id, title, trade, status, line_items) values
-      ('${JOB}', '${T}', '${CUST}', 'AC replacement', 'HVAC', 'in_progress',
+    insert into job (id, tenant_id, customer_id, title, trade, status, technician_id, line_items) values
+      ('${JOB}', '${T}', '${CUST}', 'AC replacement', 'HVAC', 'in_progress', '${MARCUS}',
        '[{"description":"Condenser","qty":1,"unit_cents":390000}]');
     insert into price_book_item (tenant_id, id, name, description, trade, unit, unit_price_cents, active) values
       ('${T}', 'pb-1', 'Water heater flush', '', 'plumbing', 'each', 18000, true),
@@ -176,4 +176,15 @@ test('driveway estimating: plain words draft price-book lines; the tankless look
 test('a billed job refuses new change orders', async () => {
   await assert.rejects(inTx((tx) => proposeChange(ctx(tx), { jobId: JOB, description: 'Late add', qty: 1, unitCents: 100 })),
     (e: Error) => e instanceof CommandError && (e as CommandError).code === 'already_invoiced');
+});
+
+test('r5 M4: a technician cannot record the customer\'s yes, and cannot propose on a job they are not on', async () => {
+  const { decideJobChange } = await import('../functions/_shared/commands/changes.ts');
+  await inTx((tx) => proposeChange(ctx(tx, { actorId: MARCUS, actorRole: 'technician' }), { jobId: JOB, description: 'Extra line set', qty: 1, unitCents: 25000 })).catch(() => undefined);
+  await assert.rejects(inTx((tx) => decideJobChange(ctx(tx, { actorId: MARCUS, actorRole: 'technician' }), JOB, true)),
+    (e: Error) => (e as CommandError).code === 'forbidden');
+  const OTHER = newId();
+  await db.exec(`insert into app_user (id, tenant_id, role, name, phone) values ('${OTHER}', '${T}', 'technician', 'Off-job', '+15550009')`);
+  await assert.rejects(inTx((tx) => proposeChange(ctx(tx, { actorId: OTHER, actorRole: 'technician' }), { jobId: JOB, description: 'x', qty: 1, unitCents: 100 })),
+    /not on this job/);
 });

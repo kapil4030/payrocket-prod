@@ -99,7 +99,7 @@ export async function resolveInboundTenant(
     if (digits && !sameNumber(toNumber, opts.centralNumber)) {
       const { rows } = await db.query<{ tenant_id: string }>(
         `select tenant_id from business_settings
-         where inbound_number <> '' and right(regexp_replace(inbound_number, '\\D', '', 'g'), 10) = right($1, 10) limit 1`,
+         where inbound_number <> '' and right(regexp_replace(inbound_number, '\\D', '', 'g'), 10) = right($1, 10)`,
         [digits],
       );
       if (rows.length > 0) return rows[0].tenant_id;
@@ -120,25 +120,37 @@ export async function resolveInboundTenant(
   throw new CommandError('ambiguous_tenant', 'we could not tell which business this was for — please call instead');
 }
 
-/** Every business that knows this phone (as a customer or a lead), most
- * recent contact first: the latest of the customer's thread messages, jobs,
- * quotes and invoices, or the lead's creation. */
+/** The businesses that actually TEXTED this phone from the central number, most recent first: the sms_contact
+ * record every central send writes (0033), or a real message in that business's customer thread. Merely having a
+ * customer or lead row with this phone is NOT evidence — any free signup can type in a stranger's number
+ * (security review r5, H1). Residual risk, by design of one shared number: a business that texts someone becomes
+ * their most recent sender; per-business numbers remove it (docs/29). */
 export async function tenantsForSender(db: Q, from: string): Promise<string[]> {
   const digits = from.replace(/\D/g, '').slice(-10);
   if (digits.length < 7) return [];
   const { rows } = await db.query<{ tenant_id: string }>(
     `select tenant_id from (
-       select c.tenant_id, greatest(
-           c.created_at,
-           (select max(m.created_at) from message m where m.tenant_id = c.tenant_id and m.customer_id = c.id),
-           (select max(j.updated_at) from job j where j.tenant_id = c.tenant_id and j.customer_id = c.id),
-           (select max(e.created_at) from estimate e where e.tenant_id = c.tenant_id and e.customer_id = c.id),
-           (select max(i.created_at) from invoice i where i.tenant_id = c.tenant_id and i.customer_id = c.id)
-         ) as ts
-       from customer c where right(regexp_replace(c.phone, '\\D', '', 'g'), 10) = $1
+       select sc.tenant_id, sc.last_sent_at as ts from sms_contact sc where sc.phone10 = $1
        union all
-       select l.tenant_id, l.created_at from lead l where right(regexp_replace(l.phone, '\\D', '', 'g'), 10) = $1
+       select m.tenant_id, m.created_at from message m
+         join customer c on c.tenant_id = m.tenant_id and c.id = m.customer_id
+       where m.channel = 'sms' and right(regexp_replace(c.phone, '\\D', '', 'g'), 10) = $1
      ) x group by tenant_id order by max(ts) desc`,
+    [digits],
+  );
+  return rows.map((r) => r.tenant_id);
+}
+
+/** Every business that has this phone at all (texted it, or holds it as a customer or lead). Used ONLY to widen
+ * a STOP/START on the central number — opting someone out of too many senders is the safe direction; routing a
+ * reply never uses this list. */
+export async function tenantsKnowingPhone(db: Q, from: string): Promise<string[]> {
+  const digits = from.replace(/\D/g, '').slice(-10);
+  if (digits.length < 7) return [];
+  const { rows } = await db.query<{ tenant_id: string }>(
+    `select tenant_id from sms_contact where phone10 = $1
+     union select tenant_id from customer where right(regexp_replace(phone, '\\D', '', 'g'), 10) = $1
+     union select tenant_id from lead where right(regexp_replace(phone, '\\D', '', 'g'), 10) = $1`,
     [digits],
   );
   return rows.map((r) => r.tenant_id);
@@ -198,7 +210,7 @@ export async function handleInboundSms(
   // (Twilio blocks the number-pair anyway) — record it for all of them so no
   // app screen offers a send that the carrier would refuse.
   const keywordTenants = async (): Promise<string[]> =>
-    opts.viaCentral ? [...new Set([tenantId, ...(await tenantsForSender(db, from))])] : [tenantId];
+    opts.viaCentral ? [...new Set([tenantId, ...(await tenantsKnowingPhone(db, from))])] : [tenantId];
   if (kw === 'stop') {
     for (const t of await keywordTenants()) await recordOptOut(db, t, from);
     return { appended: false, keyword: 'stop' };

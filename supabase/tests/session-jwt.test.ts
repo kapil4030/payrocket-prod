@@ -50,3 +50,17 @@ test('HS256 session token routes through the shared secret', async () => {
   await assert.rejects(verifySessionJwt(token, { secret: 'wrong' }), /bad signature/);
   await assert.rejects(verifySessionJwt(token, {}), /no HS256 secret/);
 });
+
+test('r5 M1: our own share/invite codes never pass as a login, and session tokens must expire', async () => {
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const share = await signJwt({ sub: 'est-1', tid: 't', kind: 'share', st: 'estimate', exp, ep: 0 }, 's3cret');
+  await assert.rejects(verifySessionJwt(share, { secret: 's3cret' }), /not a session token/);
+  const invite = await signJwt({ sub: 'user-1', tid: 't', kind: 'invite', exp }, 's3cret');
+  await assert.rejects(verifySessionJwt(invite, { secret: 's3cret' }), /not a session token/);
+  const forever = await signJwt({ sub: 'u' }, 's3cret');
+  await assert.rejects(verifySessionJwt(forever, { secret: 's3cret' }), /no expiry/);
+  const service = await signJwt({ sub: 'u', exp, role: 'service_role' }, 's3cret');
+  await assert.rejects(verifySessionJwt(service, { secret: 's3cret' }), /not a user session/);
+  const { token, jwk } = await mintEs256({ sub: 'u', exp, aud: 'other-app' }, 'kid-x');
+  await assert.rejects(verifySessionJwt(token, { jwks: [jwk] }), /wrong audience/);
+});

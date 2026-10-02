@@ -6,7 +6,7 @@
 // prototype proved out; nothing pending or declined is ever billable
 // (invoice.createFromJob filters — never lose OR overstate money).
 import type { CommandCtx } from './context.ts';
-import { CommandError, emitOutbox, logActivity, requireRole } from './context.ts';
+import { CommandError, emitOutbox, logActivity, requireOnJob, requireRole } from './context.ts';
 
 export interface ChangeLineItem {
   description: string;
@@ -48,6 +48,7 @@ async function loadJob(ctx: CommandCtx, jobId: string): Promise<{ title: string;
 
 export async function proposeChange(ctx: CommandCtx, input: ProposeChangeInput): Promise<ProposeChangeResult> {
   requireRole(ctx, ['owner', 'dispatcher', 'technician']);
+  await requireOnJob(ctx, input.jobId);
   const description = input.description?.trim();
   if (!description) throw new CommandError('invalid_change', 'describe the added work');
   const qty = Math.trunc(input.qty);
@@ -82,7 +83,9 @@ export async function proposeChange(ctx: CommandCtx, input: ProposeChangeInput):
  * every pending line flips at once — the link was minted for this proposal
  * and a partial yes is a phone call, not a form. */
 export async function decideJobChange(ctx: CommandCtx, jobId: string, approved: boolean): Promise<DecideChangeResult> {
-  requireRole(ctx, ['owner', 'dispatcher', 'technician']);
+  // The customer's own answer arrives through their share link; staff may RECORD one (a phone yes), but never the
+  // tech who proposed it — r5 M4: propose → self-approve → invoice billed a customer with no customer action.
+  requireRole(ctx, ['owner', 'dispatcher']);
   const job = await loadJob(ctx, jobId);
   const pending = job.items.filter((i) => i.approval === 'pending');
   if (pending.length === 0) throw new CommandError('nothing_pending', 'no added work is waiting for a decision');

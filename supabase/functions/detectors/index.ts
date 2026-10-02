@@ -4,6 +4,7 @@
 // then drains whatever these emit, so the full chain is:
 //   time passes → detector emits invoice.overdue → worker maps + decide()
 //   → reminder proposal (auto/draft/human per the escalation policy).
+import { secretMatches } from '../_shared/secret-auth.ts';
 import { sql } from '../_shared/db.ts';
 import { json } from '../_shared/http.ts';
 import { asQ } from '../_shared/q-adapter.ts';
@@ -14,8 +15,8 @@ import { detectEveningDigest, detectExpiredEstimates, detectOverdueInvoices, det
 // this surface drafts invoices and sends messages, not a public button.
 const CRON_SECRET = Deno.env.get('FIELD_OS_CRON_SECRET') ?? '';
 function cronAuthorized(req: Request): boolean {
-  if (!CRON_SECRET) return true; // unset = open (local/dev); hosted sets it
-  return (req.headers.get('x-cron-secret') ?? '') === CRON_SECRET;
+  // fail closed: an unset secret is open only on a laptop (FIELD_OS_ENV=local) — security review r5 M2
+  return secretMatches(req.headers.get('x-cron-secret') ?? '', CRON_SECRET, (k) => Deno.env.get(k));
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {

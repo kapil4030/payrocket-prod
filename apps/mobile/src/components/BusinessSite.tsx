@@ -360,7 +360,7 @@ export function BusinessSite({ site, form, width }: BusinessSiteProps) {
                 <Text style={[s.barName, { color: WHITE }]}>{site.businessName}</Text>
               </View>
               <View style={s.socials}>
-                {site.socialLinks.filter((l) => l.url).map((l) => (
+                {site.socialLinks.filter((l) => /^https?:\/\//i.test(l.url)).map((l) => (
                   <Pressable key={l.platform} style={s.social} onPress={() => void Linking.openURL(l.url)} accessibilityLabel={l.platform}>
                     <Ionicons name={SOCIAL_ICON[l.platform] ?? 'globe-outline'} size={16} color={WHITE} />
                   </Pressable>

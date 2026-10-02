@@ -5,6 +5,7 @@
 // (CLAUDE.md rule 4), then execute the `auto` ones (status='executed' + one
 // activity_log row, invariant 12) and leave draft/human pending for the app's
 // approval surface. Idempotent: unique (outbox_id, action->>'kind').
+import { secretMatches } from '../_shared/secret-auth.ts';
 import { decide } from '@field-os/agent';
 import type { PolicyContext, Proposal } from '@field-os/agent';
 import { newId } from '@field-os/types';
@@ -126,8 +127,8 @@ async function drainOne(tx: Tx, row: OutboxRow, rails: Messaging): Promise<numbe
 // this surface drafts invoices and sends messages, not a public button.
 const CRON_SECRET = Deno.env.get('FIELD_OS_CRON_SECRET') ?? '';
 function cronAuthorized(req: Request): boolean {
-  if (!CRON_SECRET) return true; // unset = open (local/dev); hosted sets it
-  return (req.headers.get('x-cron-secret') ?? '') === CRON_SECRET;
+  // fail closed: an unset secret is open only on a laptop (FIELD_OS_ENV=local) — security review r5 M2
+  return secretMatches(req.headers.get('x-cron-secret') ?? '', CRON_SECRET, (k) => Deno.env.get(k));
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
