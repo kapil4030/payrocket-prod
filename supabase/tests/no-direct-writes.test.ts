@@ -74,3 +74,18 @@ test('tables created AFTER 0028 are born read-only for the API roles too', async
     `select privilege_type from information_schema.role_table_grants where table_name = 'later_table' and grantee = 'authenticated' and privilege_type <> 'SELECT'`);
   assert.deepEqual(rows, []);
 });
+
+test('r5 (0033): server-only tables are unreadable over the API; technicians get no proposals and no money totals for jobs they are not on', async () => {
+  await db.exec(`
+    insert into command_execution (tenant_id, key, command, result) values ('t-a', 'k1', 'ledger.exportJournal', '{"csv":"secret"}');
+    insert into domain_event_outbox (id, tenant_id, type, payload) values ('ob1', 't-a', 'share.created', '{"code":"secret"}');
+    insert into sms_contact (tenant_id, phone10) values ('t-a', '5550101000');
+  `);
+  for (const t of ['command_execution', 'domain_event_outbox', 'sms_contact']) await refused(`select * from ${t}`);
+  await db.exec(`insert into proposal (id, tenant_id, event, action, trust, rationale) values ('pr1', 't-a', '{}', '{"kind":"send_share_link","text":"secret link"}', 'draft', 'r')`);
+  assert.equal((await db.query(`select id from proposal`)).rows.length, 1);
+  assert.deepEqual((await asTech(`select id from proposal`)).rows, [], 'office-only');
+  // invoice i-a has no job the tech is on: the definer helpers must not leak its totals
+  assert.deepEqual((await asTech(`select * from invoice_money_totals()`)).rows, []);
+  assert.equal(Number(((await asTech(`select invoice_paid_cents('i-a') as n`)).rows[0] as { n: number }).n), 0);
+});
