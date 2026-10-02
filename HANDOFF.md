@@ -1190,7 +1190,9 @@ YOUR OWN lane/* branch at each landing; the sweep only exists as a safety net.
 1. Run 0033's pre-check (two tenants on one number?), then apply **0033**.
 2. **Only after 0033 is applied**, because the new code reads and writes `sms_contact` and central SMS would break without it: confirm `FIELD_OS_CRON_SECRET` is set, because **agent-worker and detectors now refuse without it**. Then redeploy ALL functions. This also covers 0032/aiDraft from yesterday.
 3. Set `ADMIN_USER_IDS` on the Vercel project payrocket-ops.
-4. After Kapil decides on email confirmation, run `supabase config push` for the new `[auth]` block.
+4. **Email confirmation: Kapil said YES (Oct 2).** The app side is shipped (`awaitingConfirmation` state, the confirmation link handled on /sign-in, the business created from the login metadata on first confirmed sign-in, tests).
+   - Order matters. Kapil creates a Resend account and verifies payrocket.ai. Fable sets `RESEND_API_KEY`, then runs `supabase config push` (`[auth]`, SMTP and the template).
+   - Do NOT push `enable_confirmations` before SMTP works. The built-in mailer reaches team members only, so every real signup would be stuck.
 
 Fixed and tested this round: technicians reading link codes and command results over `/rest/v1`; central-SMS reply capture by a stranger's tenant; self-assigned dedicated numbers; ops admin gate (confirmed email, optional id pin + MFA; deployed); photo path traversal; tech job-scoping (change orders, invoices, expenses, photos); definer money helpers; share/invite codes accepted as logins; cron fail-open; constant-time secret compares; logout and reset revocation; Report-Only CSP; password min 8.
 

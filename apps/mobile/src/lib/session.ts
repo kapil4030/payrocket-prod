@@ -24,7 +24,17 @@ export interface SessionState {
   actor: Actor | null;
   /** Human-readable failure from the last sign-in attempt. */
   error: string | null;
+  /** Set after a signup when email confirmation is on: the address the confirmation link went to. Not an error —
+   * the business details ride along in the login's metadata and are created on first confirmed sign-in. */
+  awaitingConfirmation?: string | null;
 }
+
+/** What a new owner typed at signup. Stored in the auth user's metadata so it survives email confirmation, even
+ * when the link is opened on another device (Kapil, Oct 2: email confirmation ON — security review r5). */
+export interface PendingBusiness { businessName: string; ownerName: string; phone: string; trade?: string }
+
+/** Trades the website offers; a wizard pick outside these is ignored. */
+const SITE_TRADES = ['HVAC', 'Plumbing', 'Electrical', 'General'];
 
 export interface SessionDeps {
   /** Customer share-link base (the app's /s/ page). */
@@ -102,14 +112,16 @@ export class SessionStore {
   async signUpNewBusiness(
     email: string,
     password: string,
-    biz: { businessName: string; ownerName: string; phone: string },
+    biz: PendingBusiness,
+    opts: { redirectTo?: string } = {},
   ): Promise<boolean> {
-    this.set({ error: null });
+    this.set({ error: null, awaitingConfirmation: null });
     try {
-      const res = await this.deps.fetch(`${this.deps.url.replace(/\/+$/, '')}/auth/v1/signup`, {
+      const qs = opts.redirectTo ? `?redirect_to=${encodeURIComponent(opts.redirectTo)}` : '';
+      const res = await this.deps.fetch(`${this.deps.url.replace(/\/+$/, '')}/auth/v1/signup${qs}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', apikey: this.deps.anonKey },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, data: { pending_business: biz } }),
       });
       const json = (await res.json()) as {
         access_token?: string; refresh_token?: string; expires_in?: number;
@@ -120,19 +132,70 @@ export class SessionStore {
         return false;
       }
       if (!json.access_token) {
-        // Email confirmation is on for this environment — the session arrives
-        // only after the user clicks the link.
-        this.set({ error: 'Check your email to confirm the account, then sign in.' });
+        // Email confirmation is on: the session arrives when they open the link. Not an error.
+        this.set({ awaitingConfirmation: email });
         return false;
       }
       const now = this.deps.now?.() ?? Date.now();
       this.set({ token: json.access_token, refreshToken: json.refresh_token ?? '', expiresAt: now + (json.expires_in ?? 3600) * 1000 });
-      await this.client().signup({ businessName: biz.businessName, ownerName: biz.ownerName, phone: biz.phone, email });
+      await this.createBusiness(biz, email);
       return this.resolveActor();
     } catch (e) {
       this.set({ error: e instanceof Error ? e.message : 'Sign-up failed' });
       return false;
     }
+  }
+
+  /** Back out of "check your email" (wrong address, start over). */
+  dismissConfirmation(): void {
+    this.set({ awaitingConfirmation: null });
+  }
+
+  /** Send the confirmation email again (rate-limited by Supabase Auth). */
+  async resendConfirmation(email: string, opts: { redirectTo?: string } = {}): Promise<boolean> {
+    try {
+      const qs = opts.redirectTo ? `?redirect_to=${encodeURIComponent(opts.redirectTo)}` : '';
+      const res = await this.deps.fetch(`${this.deps.url.replace(/\/+$/, '')}/auth/v1/resend${qs}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', apikey: this.deps.anonKey },
+        body: JSON.stringify({ type: 'signup', email }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /** The confirmation link lands back on the app with the session in the URL fragment
+   * (`#access_token=…&refresh_token=…&expires_in=…&type=signup`). Sign in with it; the business is created from the
+   * login's metadata by resolveActor. Returns false when the fragment isn't an auth redirect. */
+  async completeFromRedirect(fragment: string): Promise<boolean> {
+    const p = new URLSearchParams(fragment.replace(/^#/, ''));
+    const access = p.get('access_token');
+    const type = p.get('type');
+    if (!access || !['signup', 'magiclink', 'invite', 'email_change'].includes(type ?? '')) return false;
+    return this.completeSignIn({ access_token: access, refresh_token: p.get('refresh_token') ?? '', expires_in: Number(p.get('expires_in')) || 3600 });
+  }
+
+  /** tenant.signup + the wizard's trade as the website's first service (best-effort). */
+  private async createBusiness(biz: PendingBusiness, email?: string): Promise<void> {
+    await this.client().signup({ businessName: biz.businessName, ownerName: biz.ownerName, phone: biz.phone, email });
+    if (biz.trade && SITE_TRADES.includes(biz.trade)) {
+      await this.client().command('site.update', { services: [biz.trade] }).catch(() => undefined);
+    }
+  }
+
+  /** A confirmed login with no business yet: create it from the details saved at signup. */
+  private async finishPendingBusiness(): Promise<boolean> {
+    const res = await this.deps.fetch(`${this.deps.url.replace(/\/+$/, '')}/auth/v1/user`, {
+      headers: { apikey: this.deps.anonKey, authorization: `Bearer ${this.state.token}` },
+    }).catch(() => null);
+    if (!res || !res.ok) return false;
+    const user = (await res.json().catch(() => ({}))) as { email?: string; user_metadata?: { pending_business?: Partial<PendingBusiness> } };
+    const b = user.user_metadata?.pending_business;
+    if (!b?.businessName || !b.ownerName || !b.phone) return false;
+    await this.createBusiness({ businessName: b.businessName, ownerName: b.ownerName, phone: b.phone, trade: b.trade }, user.email);
+    return true;
   }
 
   /** Join an existing team: create the login, redeem the invite code the
@@ -229,7 +292,7 @@ export class SessionStore {
     return this.resolveActor();
   }
 
-  private async resolveActor(): Promise<boolean> {
+  private async resolveActor(finishing = false): Promise<boolean> {
     try {
       const actor = await this.client().command('me.get', {});
       this.set({ status: 'signed_in', actor, error: null });
@@ -237,6 +300,11 @@ export class SessionStore {
       await this.deps.storage.setItem(KEY, JSON.stringify({ token, refreshToken, expiresAt, actor })).catch(() => undefined);
       return true;
     } catch (e) {
+      // First sign-in after confirming the email: the login exists but its business doesn't yet.
+      if (!finishing && (e as { code?: string })?.code === 'unauthorized') {
+        const created = await this.finishPendingBusiness().catch(() => false);
+        if (created) return this.resolveActor(true);
+      }
       this.set({
         status: 'signed_out', token: '', refreshToken: '', actor: null,
         error: e instanceof Error ? e.message : 'This login has no Payrocket user',

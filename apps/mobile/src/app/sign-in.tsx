@@ -1,12 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { useSession, useSessionStore } from '@/lib/session-context';
 import { Colors, FontSizes, Radius, Spacing } from '@/lib/theme';
 
-/** Trades the website editor offers; the wizard's pick is applied only when it is one of these. */
-const SITE_TRADES = ['HVAC', 'Plumbing', 'Electrical', 'General'];
+/** Where the confirmation email's link returns to: this screen, which finishes the sign-in from the URL fragment. */
+function confirmRedirect(): string {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') return `${window.location.origin}/sign-in`;
+  return 'https://app.payrocket.ai/sign-in';
+}
 
 export default function SignInScreen() {
   const store = useSessionStore();
@@ -37,7 +40,20 @@ export default function SignInScreen() {
   // have to paste a 200-character token by hand.
   const [inviteCode, setInviteCode] = useState(typeof params.code === 'string' ? params.code : '');
   const [busy, setBusy] = useState(false);
+  const [resent, setResent] = useState<'idle' | 'sent' | 'failed'>('idle');
   const showDev = mode === 'dev';
+
+  // Email confirmation (Kapil, Oct 2): the link in the email lands here with the session in the fragment. Finish
+  // signing in from it (the business is created from the details saved at signup), then wipe the tokens from the
+  // address bar and history.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const hash = window.location.hash ?? '';
+    if (!/access_token=/.test(hash)) return;
+    window.history.replaceState(null, '', window.location.pathname);
+    setBusy(true);
+    void store.completeFromRedirect(hash).then((ok) => { setBusy(false); if (ok) router.replace('/home'); });
+  }, [store, router]);
 
   async function submit() {
     if (busy) return;
@@ -47,14 +63,11 @@ export default function SignInScreen() {
       : mode === 'signup'
         ? await store.signUpNewBusiness(email.trim(), password, {
             businessName: biz.businessName.trim(), ownerName: biz.ownerName.trim(), phone: biz.phone.trim(),
-          })
+            trade: str(params.trade) || undefined,
+          }, { redirectTo: confirmRedirect() })
         : mode === 'join'
           ? await store.joinTeam(email.trim(), password, inviteCode.trim())
           : await store.signIn(email.trim(), password);
-    if (ok && mode === 'signup' && SITE_TRADES.includes(str(params.trade))) {
-      // the trade picked in the wizard becomes the first service on their website; best-effort, never blocks entry
-      try { await store.client().command('site.update', { services: [str(params.trade)] }); } catch { /* owner can set it in Website */ }
-    }
     setBusy(false);
     if (ok) router.replace('/home');
   }
@@ -64,6 +77,40 @@ export default function SignInScreen() {
     : mode === 'join' ? inviteCode.trim().length > 0
     : true;
 
+  if (session.awaitingConfirmation) {
+    const sentTo = session.awaitingConfirmation;
+    return (
+      <View style={styles.screen}>
+        <View style={styles.card}>
+          <Text style={styles.logo}>Payrocket</Text>
+          <Text style={styles.finishTitle}>Check your email</Text>
+          <Text style={styles.tagline}>
+            We sent a link to <Text style={{ fontWeight: '800', color: Colors.ink }}>{sentTo}</Text>.{'\n'}
+            Tap it to confirm it's you{biz.businessName.trim() ? ` and open ${biz.businessName.trim()}` : ''} — your details are saved.
+          </Text>
+          <Pressable
+            style={[styles.button, { marginTop: Spacing.md }]}
+            accessibilityRole="button"
+            onPress={async () => setResent((await store.resendConfirmation(sentTo, { redirectTo: confirmRedirect() })) ? 'sent' : 'failed')}
+          >
+            <Text style={styles.buttonText}>Send it again</Text>
+          </Pressable>
+          {resent !== 'idle' ? (
+            <Text style={styles.hint} accessibilityLiveRegion="polite">
+              {resent === 'sent' ? 'Sent. Check spam if it isn’t there in a minute.' : 'Couldn’t send just now — wait a minute and try again.'}
+            </Text>
+          ) : null}
+          <Pressable onPress={() => { store.dismissConfirmation(); setResent('idle'); setEditDetails(true); }} accessibilityRole="button">
+            <Text style={styles.devLink}>Wrong email? Start again</Text>
+          </Pressable>
+          <Pressable onPress={() => { store.dismissConfirmation(); setMode('signin'); }} accessibilityRole="button">
+            <Text style={styles.devLink}>Already confirmed? Sign in</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.card}>
@@ -71,7 +118,7 @@ export default function SignInScreen() {
         {handoff && mode === 'signup' && !editDetails ? (
           <>
             <Text style={styles.finishTitle}>Finish setting up {biz.businessName.trim()}</Text>
-            <Text style={styles.tagline}>Last step — choose a password and add your mobile number, then you’re in.</Text>
+            <Text style={styles.tagline}>Last step — choose a password and add your mobile number.</Text>
             <View style={styles.summary}>
               {/* the full address, never truncated: a look-alike domain hidden by an ellipsis is how a pre-made
                   account gets handed to someone (r5 M3) */}

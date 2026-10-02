@@ -70,8 +70,12 @@ The commit lists the evidence for each. Every fix has a regression test unless m
 
 ## Decisions and actions for Kapil and Fable
 
-1. **Kapil: turn on email confirmation?** It adds a "confirm your email" step to signup. It also closes account
-   pre-hijacking, signup spam and the ops-admin claim. Recommended: yes, before any real customer.
+1. **Email confirmation: ON (Kapil, Oct 2).**
+   - The app is ready. Signup shows "Check your email", and the business details are saved in the login's metadata.
+   - The link signs the user in and creates the business, on any device.
+   - Branded email template: `supabase/templates/confirmation.html`.
+   - **Prerequisite:** custom SMTP. Supabase's built-in mailer reaches team members only. That means a Resend
+     account with payrocket.ai verified (Kapil), then the `RESEND_API_KEY` secret (Fable), then config push.
 2. **Fable:**
    - Apply 0033. Run its pre-check first; it fails if two tenants already share a number.
    - Set `ADMIN_USER_IDS` on the payrocket-ops Vercel project.

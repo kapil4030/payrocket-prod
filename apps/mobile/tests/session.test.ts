@@ -116,14 +116,45 @@ test('signup: auth account → tenant.signup → signed in as the new owner', as
   assert.ok(calls.some((u) => u.includes('tenant.signup')), 'the business was created');
 });
 
-test('signup with email confirmation on: honest guidance, not a broken session', async () => {
-  const d = deps((url) => {
-    if (url.includes('/auth/v1/signup')) return { status: 200, body: { id: 'auth-1', email: 'x@example.com' } }; // no session
+test('signup with email confirmation on: "check your email", and the business details ride along in the login metadata', async () => {
+  let body: { data?: { pending_business?: Record<string, string> } } = {};
+  let signupUrl = '';
+  const d = deps((url, init) => {
+    if (url.includes('/auth/v1/signup')) { signupUrl = url; body = JSON.parse(String(init?.body)); return { status: 200, body: { id: 'auth-1', email: 'x@example.com' } }; } // no session
     return null;
   });
   const s = new SessionStore(d);
-  assert.equal(await s.signUpNewBusiness('x@example.com', 'pw12345', { businessName: 'B', ownerName: 'X', phone: '+1' }), false);
-  assert.match(s.getState().error ?? '', /confirm/i);
+  assert.equal(await s.signUpNewBusiness('x@example.com', 'pw123456', { businessName: 'B', ownerName: 'X', phone: '+1', trade: 'HVAC' }, { redirectTo: 'https://app.payrocket.ai/sign-in' }), false);
+  assert.equal(s.getState().awaitingConfirmation, 'x@example.com');
+  assert.equal(s.getState().error, null, 'waiting for the email is not an error');
+  assert.deepEqual(body.data?.pending_business, { businessName: 'B', ownerName: 'X', phone: '+1', trade: 'HVAC' });
+  assert.ok(signupUrl.endsWith('?redirect_to=' + encodeURIComponent('https://app.payrocket.ai/sign-in')));
+});
+
+test('first sign-in after confirming (any device): the business is created from the saved details, trade becomes a service', async () => {
+  const calls: string[] = [];
+  let linked = false;
+  const d = deps((url) => {
+    calls.push(url);
+    if (url.includes('grant_type=password')) return { status: 200, body: { access_token: 'jwt-c', refresh_token: 'r', expires_in: 3600 } };
+    if (url.endsWith('/auth/v1/user')) return { status: 200, body: { email: 'x@example.com', user_metadata: { pending_business: { businessName: 'Bansal HVAC', ownerName: 'Kapil', phone: '+15125550001', trade: 'HVAC' } } } };
+    if (url.includes('tenant.signup')) { linked = true; return { status: 200, body: { ok: true, result: { tenantId: 't', actorId: 'u', slug: 'bansal-hvac' } } }; }
+    if (url.includes('site.update')) return { status: 200, body: { ok: true, result: {} } };
+    if (url.includes('me.get')) return linked ? { status: 200, body: { ok: true, result: ME } } : { status: 401, body: { error: 'this login is not linked to a Payrocket user', code: 'unauthorized' } };
+    return null;
+  });
+  const s = new SessionStore(d);
+  assert.equal(await s.signIn('x@example.com', 'pw123456'), true);
+  assert.equal(s.getState().status, 'signed_in');
+  assert.ok(calls.some((u) => u.includes('site.update')), 'wizard trade applied');
+});
+
+test('confirmation link fragment signs in; a non-auth fragment is ignored', async () => {
+  const d = deps((url) => (url.includes('me.get') ? { status: 200, body: { ok: true, result: ME } } : null));
+  const s = new SessionStore(d);
+  assert.equal(await s.completeFromRedirect('#foo=bar'), false);
+  assert.equal(await s.completeFromRedirect('#access_token=jwt-x&refresh_token=r-x&expires_in=3600&token_type=bearer&type=signup'), true);
+  assert.equal(s.getState().token, 'jwt-x');
 });
 
 test('sign out clears state and storage; dev token path resolves the actor', async () => {
