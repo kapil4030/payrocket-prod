@@ -2,15 +2,16 @@
 // The demo LOGIN (an ordinary Supabase auth user, FIELD_OS_DEMO_AUTH_USER) always points at
 // this week's shop. Each new ISO week: last week's tenant is archived (slug + name renamed, the
 // login released) and left intact — the ledger is append-only, nothing is ever deleted — and a
-// fresh tenant is created, seeded with the same example data a new signup gets (seedExamples),
-// published, and given a WA-style tax rate so quotes show tax. Same week = no-op.
+// fresh tenant is created and seeded with a full week of a real-looking business (seedDemoStory,
+// not the thin seedExamples() a brand-new signup gets), published, and given a WA-style tax
+// rate so quotes show tax. Same week = no-op.
 //
 // The slug 'payrocket-demo' is reserved at signup (brand prefix), so only this job can hold it.
 
 import { newId } from '@field-os/types';
 
 import type { CommandCtx, Q } from './commands/context.ts';
-import { seedExamples } from './commands/seed.ts';
+import { seedDemoStory } from './commands/seed-demo.ts';
 
 export const DEMO_SLUG = 'payrocket-demo';
 export const DEMO_NAME = 'Summit Heating & Air (demo)';
@@ -70,6 +71,6 @@ export async function reseedDemo(db: Q, opts: { authUserId: string; now: string;
     [tenantId],
   );
   const ctx: CommandCtx = { db, tenantId, actorId: ownerId, actorRole: 'owner', now: () => opts.now };
-  await seedExamples(ctx);
+  await seedDemoStory(ctx);
   return { action: archivedTenantId ? 'reseeded' : 'created', tenantId, archivedTenantId };
 }

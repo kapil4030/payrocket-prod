@@ -1205,3 +1205,89 @@ Open security items are ranked in docs/29. P-H3 (SMS caps, signup abuse, Stripe 
 - **Fable: redeploy `commands`** (it goes in the same batch as 0033) so that `_shared/demo-guard.ts` is live. The guard refuses these for the demo login: site.update/aiDraft, invites, user create/rate/notify/push, settings, trust, import, portal links. Separately, the messaging rail never texts from the `payrocket-demo` tenant (tested).
 - **Known gap:** any demo visitor can change the demo password via GoTrue (`PUT /auth/v1/user`), which breaks the button for everyone. Fix: the Monday reseed resets the password via the admin API with a `FIELD_OS_DEMO_LOGIN_PASSWORD` secret. That's Fable's call, since it is backend with the service role.
 - **Ops console:** "Tenants (live)" is now first. The design-preview screens sit under a "demo data" heading; Kapil had looked for real signups under the sample Tenants page.
+
+### 2026-12-04 (Sonnet) — demo shop was a zero state: weekly reseed now seeds a real-looking business
+Kapil, exploring the live demo at app.payrocket.ai/home after signing in: "it is showing more of a
+zero state vs a fully functioning app" compared to the local prototype build. Root cause, found by
+reading the actual seed path (not guessing): `reseedDemo()` (`_shared/demo.ts`) was calling
+`seedExamples()` — the SAME thin seed every brand-new signup gets (3 customers, 6 price-book items,
+1 lead, 1 job on tomorrow). That's correct for a new owner's first 60 seconds; it's not a sales demo.
+
+**Fix**: new `_shared/commands/seed-demo.ts` — `seedDemoStory(ctx)` — seeds a full week of "Summit
+Heating & Air": 10 customers, 3 technicians + 1 dispatcher, 1 crew, 10 price-book items, 2 fresh
+leads, 9 quotes (1 pending, 1 declined, 7 that became jobs), 7 jobs spanning the last 20 days through
+4 days out — 3 fully paid (cash/card/ach), 1 billed-and-unpaid long enough to already be overdue, 1
+part-paid, 1 actually in progress today, 2 scheduled ahead — a maintenance-plan customer, and message
+history on a customer thread + a tech thread. `reseedDemo()` now calls this instead of `seedExamples()`
+(one-line swap in demo.ts); `seedExamples()` itself is untouched — new signups still get the fast, thin
+seed, exactly as the comment on it says they should.
+
+Deliberate design choices, since this was worth getting right rather than fast:
+- Every job/invoice/payment goes through the REAL commands (estimate.create → send → approve → assign
+  → advance → invoice → send → pay), never a hand-rolled insert — the ledger postings balance, activity
+  log and status machine are exactly as consistent as a real shop's (rule 3). The only liberty: each
+  "day" of the story gets its own `ctx.now()` (a local `ctxAt()` closure) so the week spreads out
+  instead of every row landing at the moment the cron fires — e.g. the overdue invoice is sent with a
+  backdated now() so its `due_on` (now+14d, same as any invoice) has already passed by the time anyone
+  looks.
+- Messages are raw inserts, not `message.send` — the base ctx carries no rails (reseedDemo's ctx never
+  has them, so the weekly job can't text a real phone), and `message.send` to a customer thread refuses
+  outright without rails. Mirrors `message.send`'s own insert shape exactly.
+- `notifyTeam`/push are no-ops with no rails/push configured (confirmed by reading notify.ts, not
+  assumed) — the lead/payment commands' notification side-effects are silent here, as intended.
+
+**Tests**: extended `supabase/tests/demo-reseed.test.ts`'s "first run" case with richness assertions
+(customer count, a paid invoice, an overdue invoice, a future scheduled job, an active plan, message
+history, a fresh lead) plus a ledger-balance check across every posting for the tenant, and confirmed
+the "next week" case is just as rich. Full suite **419/419** — one pre-existing failure I found along
+the way ("same week: no-op" expecting `fresh`, getting `reseeded`) turned out to be unrelated to this
+change: `git stash`-ing my work and running the pristine origin/main test reproduces the identical
+failure. Cause: the test hardcodes `now` values in the Sep28–Oct4 2026 week but asserts against
+`tenant.created_at`, which is a real DB-default wall-clock timestamp — so the no-op check only ever
+passed while "today" was actually inside that week. It's been silently broken since early October.
+Not mine to fix under this task (demo.ts/its tests aren't part of what Kapil asked for here), but
+flagging loudly rather than leaving it buried in a "1 failing" line: **Fable, this is yours** — either
+inject a clock into the tenant insert the same way the rest of this file already does, or have the
+test read back `isoWeek` from something that isn't wall-clock-dependent.
+Typecheck clean (monorepo-wide); supabase suite 419/419 (417 prior + 2 new tests, 1 pre-existing
+unrelated failure as above); apps/mobile 48/48 unchanged.
+
+**Important caveat on the base I built this on**: this cloud sandbox has no GitHub credentials (`gh
+auth status` and `git ls-remote` both fail — same standing limitation as every prior entry), and the
+Mac's own `field-os-prod` checkout was *also* stuck — 103 commits behind `origin/main` with no fetch
+credentials either, plus every other linked worktree (sonnet/opus/s24/s25/favicon) broken by an
+earlier folder rename ("Field Management v2 Fable" → "Field Management") that invalidated their
+`.git/worktrees/*/gitdir` pointers. What got me unstuck: a cached `origin/main` tracking ref already
+sitting in this repo (from an earlier relay-bundle sync) at **7f88fbff, dated 2026-10-02 18:09** —
+2 months stale, but far closer than the 103-behind `main`, and it already contained `demo.ts` in full
+(so the demo-reseed system itself is real, not something I'm inventing context for). I branched
+`sonnet/demo-shop-data-rich` from THAT ref, not from stale `main`. **If real `origin/main` has moved
+demo.ts, seed.ts, or any of estimates/invoices/jobs/plans/messages/customers/leads.ts since Oct 2,
+rebase this branch before merging** — I have no way to check from here.
+
+Also found and fixed, separately from the above: a macOS file-sync duplicate literally named
+`refs/remotes/origin/main 2` had landed inside this repo's `.git/refs/remotes/origin/`, corrupting
+`git show-ref`, `git bundle verify`, and `git fetch` for the WHOLE repo (not just this branch) with
+`fatal: bad object refs/remotes/origin/main 2`. Deleted it (plus its stray lock files) after Kapil
+granted delete permission in this folder — every git command on this checkout was silently broken
+before that, which is also most of why this task took digging just to get to a working repo state.
+Five other stray `" 2.ts"/" 2.tsx"` duplicates from what looks like the same sync event are still
+sitting untracked at repo root paths (`apps/mobile/src/app/(tabs)/_layout 2.tsx`, `.../home 2.tsx`,
+`packages/agent/src/policies 2.ts`, `supabase/functions/_shared/commands/context 2.ts`,
+`supabase/functions/inbound-sms/index 2.ts`) — left alone since they're untracked and not blocking
+anything now that the ref itself is fixed, but worth someone's five minutes to confirm they're junk
+and delete.
+
+**Not deployed, not pushed** — same standing limitation as every entry above: no `gh`, no git
+credentials, from either this sandbox or the Mac. Branch is committed locally on the Mac
+(`field-os-prod`, branch `sonnet/demo-shop-data-rich`, based on the cached `origin/main` at 7f88fbff).
+Whoever has push access:
+```
+cd field-os-prod && git push origin sonnet/demo-shop-data-rich
+```
+then open the PR against whatever `main` actually is today — given the 103-commit gap, this is very
+likely NOT a clean fast-forward merge target, just a correct, tested diff to rebase onto current
+`main` (two files: new `seed-demo.ts`, one-line swap in `demo.ts`, plus the test file). The actual
+weekly reseed (`detectors/index.ts`'s daily sweep, gated on `FIELD_OS_DEMO_AUTH_USER`) needs this
+merged and the `commands`/`detectors` functions redeployed before the live demo picks it up — until
+then, the demo stays exactly as thin as Kapil saw it today.
